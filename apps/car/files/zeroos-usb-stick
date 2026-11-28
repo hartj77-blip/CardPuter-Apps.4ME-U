@@ -343,19 +343,22 @@ start_ipod() {
     systemctl start "$IPOD_UNIT" || fail "iPod mode didn't start"
 }
 
-# zeroos-car-ipod.service: the client that answers the car as an iPod would,
-# its "button ..." lines pressed as keys, and beside them the sound.
+# zeroos-car-ipod.service: the iPod the car talks to (it tells the car what
+# plays, and its "button ..." lines are pressed as keys), and beside it the
+# sound. What each says goes to the journal: journalctl -u zeroos-car-ipod.
 ipod_daemon() {
     (
         # The driver's sound card takes 44.1 kHz stereo and nothing else,
         # and only one player. Started again if it stops (the car left).
         while :; do
             runuser -u "$UI_USER" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$UI_USER")" "$SELF" ipod-capture |
-                aplay -q -D hw:CARD=iPodUSB,DEV=0 -t raw -f S16_LE -r 44100 -c 2 -B 100000 2>/dev/null
+                { aplay -q -D hw:CARD=iPodUSB,DEV=0 -t raw -f S16_LE -r 44100 -c 2 -B 100000 2>&1 >/dev/null |
+                    sed -u 's/^/sound: /' >&2; }
+            echo "sound: stopped; starting again" >&2
             sleep 2
         done
     ) &
-    "$IPOD_DIR/ipod" serve /dev/iap0 | "$KEYS_BIN"
+    "$IPOD_DIR/ipod" /dev/iap0 | "$KEYS_BIN"
 }
 
 # zeroos-car-ipod.service has stopped. If nobody asked it to, the client

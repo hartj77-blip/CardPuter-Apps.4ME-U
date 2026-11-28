@@ -8,6 +8,7 @@
 //   I  show my device ID: QR code + the ID, to add this Cardputer elsewhere
 //   N  add a device by its ID      R  sync now
 //   B  back up to a USB drive      E  restore from a USB drive
+//   P  set a device's address (an IP or host name, if it isn't found by itself)
 // Enter on a folder looks for changes now.
 #include <algorithm>
 #include <cstdio>
@@ -70,6 +71,26 @@ std::vector<UsbDrive> usb_drives() {
     }
     pclose(p);
     return out;
+}
+
+// What a device is reached at: "automatic", or the fixed address (zeroos-sync address).
+// `live`, if given, gets where it is connected right now (empty when offline).
+std::string device_address(const std::string& id, std::string* live = nullptr) {
+    if (live) live->clear();
+    if (hal().system().simulated) return "automatic";
+    std::string cmd = "zeroos-sync address " + sh_quote(id) + " 2>/dev/null";
+    std::string res;
+    if (FILE* p = popen(cmd.c_str(), "r")) {
+        char line[256];
+        while (fgets(line, sizeof line, p)) {
+            std::string l = line;
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            if (l.rfind("address\t", 0) == 0) res = l.substr(8);
+            else if (live && l.rfind("connected\t", 0) == 0) *live = l.substr(10);
+        }
+        pclose(p);
+    }
+    return res.empty() ? "automatic" : res;
 }
 
 std::string usb_state_path() {
@@ -285,6 +306,8 @@ private:
             a.push_back({"Ignore", 'd', nullptr, [this, f] { ignore(f.i); }});
         } else {
             bool dev = f.kind == RowRef::Device && f.i < st_.devices.size();
+            std::string did = dev ? st_.devices[f.i].id : "", dname = dev ? st_.devices[f.i].name : "";
+            a.push_back({"Set address", 'p', nullptr, [this, did, dname] { ask_address(did, dname); }, dev});
             Action d{"Stop syncing", 'd', nullptr, [this] { remove_focused(false); }, dev, true};
             if (dev) d.confirm = "Stop syncing with " + st_.devices[f.i].name + "?";
             a.push_back(d);
@@ -390,9 +413,10 @@ private:
             const SyncDevice& d = st_.devices[i];
             std::string v = !d.connected ? "off" : d.percent < 100 ? fmt("%d%%", d.percent) : "on";
             int row = list_.add(LV_SYMBOL_DRIVE, d.name, v, [this, i] {
-                if (i < st_.devices.size())
-                    shell_toast(st_.devices[i].name + ": " + (st_.devices[i].connected ? "online" : "offline") +
-                                ", ID " + st_.devices[i].id.substr(0, 7));
+                if (i >= st_.devices.size()) return;
+                std::string live, want = device_address(st_.devices[i].id, &live);
+                shell_toast(st_.devices[i].name + (live.empty() ? ": offline. Looks for it: " + want : ": online at " + live) +
+                            ", ID " + st_.devices[i].id.substr(0, 7));
             });
             list_.set_value_color(row, d.connected ? kGood : kMuted);
             refs_.push_back({RowRef::Device, i});
@@ -463,6 +487,37 @@ private:
         lv_group_focus_obj(sink);
     }
 
+    // Where to reach a device, when finding it by itself doesn't work (another
+    // network or VLAN, a router that keeps devices apart): its IP or name.
+    void ask_address(const std::string& id, const std::string& name) {
+        if (id.empty()) return;
+        shell_set_actions({{"Save", 0, "Enter", nullptr}, {"Back", 0, "Esc", nullptr}});
+        lv_obj_t* o = overlay(88);
+        label(o, ("Where is " + name + "? An IP or name. Blank: find it by itself.").c_str(), &zs_font_12, kMuted);
+        lv_obj_t* ta = lv_textarea_create(o);
+        look::field(ta);
+        lv_textarea_set_one_line(ta, true);
+        lv_obj_set_width(ta, 288);
+        lv_obj_align(ta, LV_ALIGN_BOTTOM_MID, 0, 0);
+        std::string cur = device_address(id);
+        if (cur != "automatic") lv_textarea_set_text(ta, cur.c_str());
+        addr_id_ = id;
+        lv_obj_add_event_cb(ta, [](lv_event_t* e) {
+            auto* self = static_cast<SyncApp*>(lv_event_get_user_data(e));
+            std::string v = lv_textarea_get_text(lv_event_get_target_obj(e));
+            std::string id = self->addr_id_;
+            self->close_overlay();
+            std::string cmd = "zeroos-sync address " + sh_quote(id) + " " + sh_quote(v.empty() ? "automatic" : v) + " >/dev/null 2>&1";
+            bool ok = hal().system().simulated || std::system(cmd.c_str()) == 0;
+            shell_toast(!ok ? "That isn't an address (try 192.168.1.50)"
+                            : v.empty() ? "Finding it by itself" : "Will try " + v + " first");
+            self->dirty_ = true;
+        }, LV_EVENT_READY, this);
+        lv_group_add_obj(group, ta);
+        lv_group_focus_obj(ta);
+        lv_group_set_editing(group, true);
+    }
+
     void ask_id() {
         shell_set_actions({{"Add", 0, "Enter", nullptr}, {"Back", 0, "Esc", nullptr}});
         lv_obj_t* o = overlay(74);
@@ -501,6 +556,7 @@ private:
     SyncStatus st_;
     std::string sig_;
     bool dirty_ = false;
+    std::string addr_id_;   // the device whose address is being typed
     int n_ = 0;
     std::string job_;   // "backup", "restore" or "" (none running)
     int job_pct_ = 0, job_n_ = 0, job_waited_ = 0;

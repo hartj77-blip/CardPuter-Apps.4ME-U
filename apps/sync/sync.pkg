@@ -1,7 +1,7 @@
 # Sync (README.md): Syncthing for Notes, Documents and Recordings.
 NAME="Sync"
 SUMMARY="Keep Notes, Documents and Recordings the same on your PC and phone, and back them up to a USB drive"
-APP_VERSION="1.2.0"
+APP_VERSION="1.3.0"
 DEPENDS="syncthing, python3"
 STOP_ON_REMOVE="syncthing@pi.service"
 payload() {

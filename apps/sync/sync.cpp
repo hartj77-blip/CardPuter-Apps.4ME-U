@@ -7,8 +7,14 @@
 //   D  ignore the request, or stop syncing with the device (asks first); Del too
 //   I  show my device ID: QR code + the ID, to add this Cardputer elsewhere
 //   N  add a device by its ID      R  sync now
+//   B  back up to a USB drive      E  restore from a USB drive
 // Enter on a folder looks for changes now.
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#include <sstream>
 #include <vector>
 
 #include "apps/common.h"
@@ -28,6 +34,49 @@ const char* mode_label(const std::string& m) {
 const char* const kModes[] = {"charging", "always", "manual"};
 const char* const kModeShort[] = {"Charging", "Always", "Asked"};
 
+// A USB drive that is plugged in and mounted (zeroos-sync usb).
+struct UsbDrive {
+    std::string mount, label;
+    long free_mb = 0;
+    bool writable = true;
+    long backup_time = 0;   // when its backup was made; 0 = none
+};
+
+std::string sh_quote(const std::string& s) {
+    std::string r = "'";
+    for (char ch : s) r += ch == '\'' ? std::string("'\\''") : std::string(1, ch);
+    return r + "'";
+}
+
+std::vector<UsbDrive> usb_drives() {
+    std::vector<UsbDrive> out;
+    if (hal().system().simulated) {
+        out.push_back({"/media/STICK", "STICK", 7000, true, 0});
+        return out;
+    }
+    FILE* p = popen("zeroos-sync usb 2>/dev/null", "r");
+    if (!p) return out;
+    char line[1024];
+    while (fgets(line, sizeof line, p)) {
+        std::vector<std::string> f;
+        std::string cur;
+        for (char* c = line; *c && *c != '\n'; ++c) {
+            if (*c == '\t') { f.push_back(cur); cur.clear(); }
+            else cur += *c;
+        }
+        f.push_back(cur);
+        if (f.size() >= 6 && f[0] == "usb")
+            out.push_back({f[1], f[2], atol(f[3].c_str()), f[4] == "1", atol(f[5].c_str())});
+    }
+    pclose(p);
+    return out;
+}
+
+std::string usb_state_path() {
+    const char* h = getenv("HOME");
+    return std::string(h && *h ? h : "/home/pi") + "/.cache/zeroos/usb-job.state";
+}
+
 class SyncApp : public App {
 public:
     void build(lv_obj_t* root) override {
@@ -39,6 +88,7 @@ public:
     void tick() override {
         // Never rebuild under an open box or ID/QR overlay: it would vanish
         // mid-typing. Closing it sets dirty_, so the refresh comes then.
+        if (job_active() && ++job_n_ % 10 == 0) poll_job();   // every second
         if (input_) return;
         if (dirty_) {
             dirty_ = false;
@@ -121,6 +171,96 @@ private:
         }
     }
 
+    // --- USB backup and restore: zeroos-sync does the copying in the
+    // background and writes its progress to a state file we poll.
+    bool job_active() const { return !job_.empty(); }
+
+    void backup_usb() {
+        if (job_active()) { shell_toast("Already " + job_ + "ing"); return; }
+        std::vector<UsbDrive> d = usb_drives();
+        if (d.empty()) {
+            shell_toast("No USB drive found. Plug one in (Host switch)");
+            return;
+        }
+        UsbDrive u;
+        bool any = false;
+        for (auto& x : d)
+            if (x.writable) { u = x; any = true; break; }
+        if (!any) { shell_toast(d[0].label + " is read-only"); return; }
+        shell_confirm("Back up to " + u.label + "?",
+                      fmt("Copies Notes, Documents and Recordings to CardputerBackup. %ld MB free.", u.free_mb),
+                      "Back up", [this, u] { start_job("backup", u.mount); });
+    }
+
+    void restore_usb() {
+        if (job_active()) { shell_toast("Already " + job_ + "ing"); return; }
+        std::vector<UsbDrive> d = usb_drives();
+        if (d.empty()) {
+            shell_toast("No USB drive found. Plug one in (Host switch)");
+            return;
+        }
+        UsbDrive u;
+        bool any = false;
+        for (auto& x : d)
+            if (x.backup_time > 0) { u = x; any = true; break; }
+        if (!any) { shell_toast("No backup on " + d[0].label); return; }
+        char when[32] = "";
+        time_t t = time_t(u.backup_time);
+        strftime(when, sizeof when, "%d %b %Y", localtime(&t));
+        shell_confirm("Restore from " + u.label + "?",
+                      std::string("Backup of ") + when + ". Newer files here stay; older ones are replaced and kept in a trash folder.",
+                      "Restore", [this, u] { start_job("restore", u.mount); });
+    }
+
+    void start_job(const std::string& kind, const std::string& mount) {
+        if (hal().system().simulated) {
+            shell_toast(kind == "backup" ? "Simulated: backed up" : "Simulated: restored");
+            return;
+        }
+        std::remove(usb_state_path().c_str());
+        std::string cmd = "zeroos-sync " + kind + " " + sh_quote(mount) + " >/dev/null 2>&1 &";
+        if (std::system(cmd.c_str()) != 0) { shell_toast("Couldn't start"); return; }
+        job_ = kind;
+        job_pct_ = 0;
+        job_n_ = 0;
+        job_waited_ = 0;
+        shell_toast(kind == "backup" ? "Backing up..." : "Restoring...");
+        dirty_ = true;
+    }
+
+    void poll_job() {
+        std::ifstream f(usb_state_path());
+        std::string line;
+        if (!f || !std::getline(f, line)) {
+            if (++job_waited_ > 8) {   // never wrote a state: it didn't start
+                job_.clear();
+                shell_toast("Couldn't start");
+                dirty_ = true;
+            }
+            return;
+        }
+        std::vector<std::string> p;
+        std::stringstream ss(line);
+        for (std::string x; std::getline(ss, x, '\t');) p.push_back(x);
+        if (p.size() >= 3 && p[0] == "running") {
+            int pct = atoi(p[2].c_str());
+            if (pct != job_pct_) { job_pct_ = pct; dirty_ = true; }
+        } else if (p.size() >= 5 && p[0] == "done") {
+            bool b = p[1] == "backup";
+            int copied = atoi(p[2].c_str()), failed = atoi(p[4].c_str());
+            std::string m = std::string(b ? "Backed up " : "Restored ") + fmt("%d files", copied);
+            if (failed) m += fmt(", %d couldn't be copied", failed);
+            else if (!copied) m = b ? "Backup already up to date" : "Nothing to restore";
+            shell_toast(m);
+            job_.clear();
+            dirty_ = true;
+        } else if (p.size() >= 3 && p[0] == "error") {
+            shell_toast(p[2]);
+            job_.clear();
+            dirty_ = true;
+        }
+    }
+
     void sync_now_run() {
         sync_now();
         shell_toast("Syncing until up to date");
@@ -139,6 +279,8 @@ private:
         a.push_back({"Show my device ID", 'i', nullptr, [this] { show_id(); }, st_.installed});
         a.push_back({"Add device by ID", 'n', nullptr, [this] { ask_id(); }, st_.installed});
         a.push_back({"Sync now", 'r', nullptr, [this] { sync_now_run(); }, st_.installed});
+        a.push_back({"Back up to USB", 'b', nullptr, [this] { backup_usb(); }});
+        a.push_back({"Restore from USB", 'e', nullptr, [this] { restore_usb(); }});
         if (f.kind == RowRef::Request) {
             a.push_back({"Ignore", 'd', nullptr, [this, f] { ignore(f.i); }});
         } else {
@@ -216,6 +358,8 @@ private:
                            : !st_.requests.empty() ? "Someone asks to sync: the request is at the top of the list."
                            : st_.devices.empty() ? "Add this Cardputer in Syncthing on your PC or phone: Show my device ID."
                            : "Notes, Documents and Recordings, the same everywhere.";
+        if (job_active())
+            kv_row(panel, "USB", fmt("%s %d%%", job_ == "backup" ? "Backup" : "Restore", job_pct_).c_str());
         lv_obj_t* h = label(panel, hint, &zs_font_12, st_.requests.empty() ? kMuted : kWarn);
         lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(h, 130);
@@ -263,6 +407,12 @@ private:
                              [](int i) { set_sync_mode(kModes[i]); });
             for (int k = 0; k < 4; ++k) refs_.push_back({RowRef::Other, 0});
         }
+        // USB drive: works without Syncthing, so it is always there.
+        list_.add(LV_SYMBOL_USB, job_ == "backup" ? "Backing up..." : "Back up to USB",
+                  job_ == "backup" ? fmt("%d%%", job_pct_) : std::string(), [this] { backup_usb(); });
+        list_.add(LV_SYMBOL_DOWNLOAD, job_ == "restore" ? "Restoring..." : "Restore from USB",
+                  job_ == "restore" ? fmt("%d%%", job_pct_) : std::string(), [this] { restore_usb(); });
+        for (int k = 0; k < 2; ++k) refs_.push_back({RowRef::Other, 0});
         list_.set_empty_text("Starting...");
         list_.finish();
         if (keep > 0 && list_.size()) list_.focus(std::min(keep, list_.size() - 1));
@@ -352,6 +502,8 @@ private:
     std::string sig_;
     bool dirty_ = false;
     int n_ = 0;
+    std::string job_;   // "backup", "restore" or "" (none running)
+    int job_pct_ = 0, job_n_ = 0, job_waited_ = 0;
 };
 }  // namespace
 

@@ -121,6 +121,11 @@ public:
     const LoRaConfig& lora() const { return lora_; }
     const DeviceConfig& device() const { return device_; }
     const PositionConfig& position_config() const { return position_; }
+    const MqttConfig& mqtt() const { return mqtt_; }
+    // Nodes from the internet: the radio's MQTT link is on and the first
+    // channel takes what the server sends down.
+    bool internet_nodes() const;
+    int mqtt_node_count() const;
     bool has_lora() const { return has_lora_; }
     // No region chosen yet: the radio neither sends nor hears.
     bool needs_region() const { return ready_ && has_lora_ && lora_.region == 0; }
@@ -192,6 +197,13 @@ public:
     void set_lora(const LoRaConfig& lora);
     void set_device(const DeviceConfig& device);
     void set_position_config(const PositionConfig& position);
+    void set_mqtt(const MqttConfig& mqtt);
+    // Hear nodes through Meshtastic's public server (or the one set in
+    // `mqtt`), as well as by radio: the MQTT link on, the first channel's
+    // downlink on, and the radio not ignoring what comes that way. Off
+    // undoes the first two. One save and one restart. Our own messages
+    // still stay off the internet unless a channel's uplink is turned on.
+    void set_internet_nodes(bool on);
     // Several changes, one save and one restart.
     void begin_edit();
     void commit_edit();
@@ -261,6 +273,7 @@ private:
     LoRaConfig lora_;
     DeviceConfig device_;
     PositionConfig position_;
+    MqttConfig mqtt_;
     bool has_lora_ = false;
     LocalStats stats_;
     bool has_stats_ = false;

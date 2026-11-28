@@ -200,6 +200,41 @@ static void test_config() {
     SAME(canon(encode(p)), canon(f.config.raw));
 }
 
+static void test_module_config() {
+    FromRadio f;
+    CHECK(decode(vectors::from_module_mqtt, f));
+    CHECK(f.which == FromRadio::ModuleConfigMsg && f.is_config() && f.module_config.which == ModuleConfig::Mqtt);
+    MqttConfig m;
+    CHECK(decode(f.module_config.raw, m));
+    CHECK(m.enabled && m.address == "mqtt.meshtastic.org" && m.username == "meshdev" && m.password == "large4cats");
+    CHECK(m.encryption_enabled && !m.tls_enabled && m.root == "msh/US" && !m.proxy_to_client && m.map_reporting);
+    // Written back as it came: JSON and the map report settings, which Mesh
+    // doesn't name, kept.
+    SAME(canon(encode(m)), canon(f.module_config.raw));
+    SAME(encode(f), vectors::from_module_mqtt);
+    m.enabled = false;
+    MqttConfig back;
+    CHECK(decode(encode(m), back) && !back.enabled && back.root == "msh/US" && back.map_reporting);
+    CHECK(pb::find_varint(encode(m), 6) == 1 && pb::has_field(encode(m), 11));
+
+    CHECK(decode(vectors::from_module_telemetry, f));
+    CHECK(f.which == FromRadio::ModuleConfigMsg && f.module_config.which == ModuleConfig::TelemetryCfg);
+    SAME(encode(f), vectors::from_module_telemetry);
+
+    AdminMessage a;
+    a.which = AdminMessage::SetModuleConfig;
+    a.module_config.which = ModuleConfig::Mqtt;
+    MqttConfig on;
+    on.enabled = true;
+    on.encryption_enabled = true;
+    on.root = "msh/US";
+    a.module_config.raw = encode(on);
+    SAME(encode(a), vectors::admin_set_module_config_mqtt);
+    AdminMessage d;
+    CHECK(decode(vectors::admin_set_module_config_mqtt, d) && d.which == AdminMessage::SetModuleConfig);
+    CHECK(d.module_config.which == ModuleConfig::Mqtt && decode(d.module_config.raw, m) && m.enabled && m.root == "msh/US");
+}
+
 static void test_traffic() {
     FromRadio f;
     CHECK(decode(vectors::from_text, f));
@@ -506,6 +541,7 @@ int main() {
     test_to_radio();
     test_config_download();
     test_config();
+    test_module_config();
     test_traffic();
     test_payloads();
     test_admin();

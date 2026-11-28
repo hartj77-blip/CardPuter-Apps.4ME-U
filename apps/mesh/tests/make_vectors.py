@@ -14,7 +14,7 @@ Only needed when a vector is added or Meshtastic changes a message:
 """
 import base64
 
-from meshtastic import admin_pb2, apponly_pb2, channel_pb2, config_pb2, mesh_pb2, portnums_pb2, telemetry_pb2
+from meshtastic import admin_pb2, apponly_pb2, channel_pb2, config_pb2, mesh_pb2, module_config_pb2, portnums_pb2, telemetry_pb2
 
 V = []
 
@@ -170,6 +170,24 @@ p.gps_update_interval = 120
 p.position_flags = 811
 p.gps_mode = config_pb2.Config.PositionConfig.NOT_PRESENT
 add("from_config_position", m)
+
+m = mesh_pb2.FromRadio()
+q = m.moduleConfig.mqtt
+q.enabled = True
+q.address = "mqtt.meshtastic.org"
+q.username = "meshdev"
+q.password = "large4cats"
+q.encryption_enabled = True
+q.json_enabled = True
+q.root = "msh/US"
+q.map_reporting_enabled = True
+q.map_report_settings.publish_interval_secs = 3600
+q.map_report_settings.position_precision = 14
+add("from_module_mqtt", m)
+
+m = mesh_pb2.FromRadio()
+m.moduleConfig.telemetry.device_update_interval = 1800
+add("from_module_telemetry", m)
 
 m = mesh_pb2.FromRadio()
 m.config_complete_id = 0x1234ABCD
@@ -418,6 +436,15 @@ def fixed(a):
 
 
 admin("set_fixed_position", fixed)
+
+
+def set_mqtt(a):
+    a.set_module_config.mqtt.enabled = True
+    a.set_module_config.mqtt.encryption_enabled = True
+    a.set_module_config.mqtt.root = "msh/US"
+
+
+admin("set_module_config_mqtt", set_mqtt)
 
 
 def owner_response(a):

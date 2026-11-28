@@ -562,6 +562,47 @@ void test_channels() {
     CHECK(r.radio().channels()[2].role == Channel::Disabled);
 }
 
+void test_internet_nodes() {
+    // Only what the radio hears, at first: nine nodes, one through MQTT
+    // (a gateway someone else runs).
+    Rig r;
+    Client& c = r.c();
+    CHECK(!c.internet_nodes() && c.mqtt().address == "mqtt.meshtastic.org" && !c.mqtt().enabled);
+    CHECK(c.lora().ignore_mqtt);   // Europe: the radio sets it itself
+    CHECK(c.mqtt_node_count() == 1 && c.nodes().size() == 10);
+
+    // On: the MQTT link, the first channel's downlink, and the radio no
+    // longer ignoring MQTT. One save, one restart.
+    c.set_internet_nodes(true);
+    r.run(6000);
+    CHECK(r.radio().restarts() == 1 && c.ready());
+    CHECK(r.radio().mqtt().enabled && !r.radio().mqtt().proxy_to_client && r.radio().mqtt().encryption_enabled);
+    CHECK(r.radio().mqtt().address == "mqtt.meshtastic.org" && r.radio().mqtt().root == "msh/EU_868");   // the rest kept
+    CHECK(r.radio().channels()[0].settings.downlink_enabled && !r.radio().channels()[0].settings.uplink_enabled);
+    CHECK(!r.radio().lora().ignore_mqtt && r.radio().lora().region == 3);
+    CHECK(c.internet_nodes() && c.mqtt().enabled && !c.lora().ignore_mqtt);
+    CHECK(c.mqtt_node_count() == 43 && c.nodes().size() == 52);
+    // Heard through the internet, not in radio range.
+    int far = 0;
+    for (const auto& kv : c.nodes())
+        if (kv.second.via_mqtt && kv.second.has_pos) ++far;
+    CHECK(far >= 28);
+
+    // Off again: the link and the downlink go; the nodes heard stay in the
+    // radio's list until they age out, as on a real radio.
+    c.set_internet_nodes(false);
+    r.run(6000);
+    CHECK(r.radio().restarts() == 2 && c.ready() && !c.internet_nodes());
+    CHECK(!r.radio().mqtt().enabled && !r.radio().channels()[0].settings.downlink_enabled);
+    CHECK(r.radio().mqtt().address == "mqtt.meshtastic.org");
+
+    // With no region, nothing to do yet.
+    Rig none(false);
+    none.c().set_internet_nodes(true);
+    none.run(3000);
+    CHECK(none.radio().restarts() == 1 && none.c().internet_nodes());   // the client doesn't refuse; the app asks for a region first
+}
+
 void test_history() {
     Rig r;
     Client& c = r.c();
@@ -686,6 +727,7 @@ int main() {
     test_requests();
     test_radio_settings();
     test_channels();
+    test_internet_nodes();
     test_history();
     test_simulator_is_lively();
     test_text();

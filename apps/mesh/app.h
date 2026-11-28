@@ -185,6 +185,7 @@ private:
     void pick_hops();
     void edit_name();
     void set_share_level(int level);
+    void set_internet(bool on);
     int share_level();
     bool lan_on();
     void set_lan(bool on);

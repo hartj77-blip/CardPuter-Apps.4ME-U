@@ -57,6 +57,11 @@ public:
     const std::string& long_name() const { return long_name_; }
     const std::string& short_name() const { return short_name_; }
     LoRaConfig lora() const;
+    MqttConfig mqtt() const {
+        MqttConfig m;
+        decode(mqtt_raw_, m);
+        return m;
+    }
     DeviceConfig device() const;
     const std::vector<Channel>& channels() const { return channels_; }
     int texts_taken() const { return texts_taken_; }
@@ -110,6 +115,8 @@ private:
     SimNode* find(uint32_t num);
     const SimNode* find(uint32_t num) const;
     void chatter();
+    bool internet_on() const;
+    void add_internet_nodes();
     void schedule_restart();
     uint32_t rnd();
     uint32_t new_id();
@@ -122,7 +129,8 @@ private:
     std::vector<SimNode> nodes_;
     std::vector<Channel> channels_;
     std::string long_name_ = "Cardputer Zero", short_name_ = "ZERO";
-    std::string lora_raw_, device_raw_, position_raw_;
+    std::string lora_raw_, device_raw_, position_raw_, mqtt_raw_;
+    bool internet_added_ = false;
     bool own_pos_ = false;
     double own_lat_ = 0, own_lon_ = 0;
     int own_alt_ = 0;

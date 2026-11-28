@@ -33,21 +33,95 @@ apps build on.
 | [emu-cardputer-os.4me-u](https://github.com/hartj77-blip/emu-cardputer-os.4me-u) | The browser emulator: the real home screen and apps compiled to WebAssembly, [running here](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) |
 | [M5Stack's app store](https://github.com/CardputerZero/packages) | Not ours: about 190 community apps made for M5's own launcher, which ZeroOS can install too. [Which ones work on ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/M5-APPS.md) |
 
+## Watch the apps guide
+
+A 4-minute video on everything in this README that you do on the device or publish yourself,
+recorded in the [browser simulator](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) with
+every key press shown:
+
+- **Using Apps**: the list and what its labels mean, showing one source at a time, installing,
+  **Update all**, and removing an app
+- **Apps from M5Stack's store**, and doing all of it from a terminal with `zeroos-apps`
+- **Your own sources**: what a source can be, adding a GitHub repo, putting sources in order and
+  removing one, and what you trust when you add one
+- **Publishing your own apps**: starting from this repository, publishing the files yourself, or
+  packaging a standalone program the M5 way
+- **Troubleshooting**
+
+[![The ZeroOS apps guide: a 4-minute video](docs/video/apps-guide.jpg)](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4)
+
+New to ZeroOS? Start with the OS's
+[install and use video](https://github.com/hartj77-blip/CardPuter-OS.4ME-U#install).
+
+## How to
+
+Short clips of each thing you do in **Apps** on the Cardputer. In each one the key being pressed
+is shown large on the right and lights up on the keyboard. They are recorded in the
+[browser simulator](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/), which runs the same
+code. Open Apps by typing `apps` on the home screen and pressing Enter; it needs an internet
+connection.
+
+### Find your way around Apps
+
+Every source's apps are in one list. A tick means installed, **Update** means a newer version is
+waiting, and **M5** marks [M5Stack's store](#apps-from-m5stacks-app-store). On the **Source** row,
+Fn + C shows one source at a time. **Tab** opens the menu: U updates everything, R looks for new
+apps, P manages your sources.
+
+![The Apps list; Fn + C on the Source row shows one source at a time; Tab opens the menu](docs/gifs/browse.gif)
+
+### Install a new app
+
+Type part of its name to filter the list, press Enter for its details, and Enter again to
+install it. It downloads, installs whatever it needs from Debian and appears on the home screen.
+
+![Typing comp filters to Compass; Enter shows its details; Enter installs it](docs/gifs/install.gif)
+
+### Update every app
+
+Row 2, **Update all**, counts the apps with a newer version. Press **2** (or Ctrl + U) to update
+them all.
+
+![Pressing 2 runs Update all; when it finishes it says Apps updated](docs/gifs/update-all.gif)
+
+### Remove an app
+
+Open its details, then **Tab** and **D** (Remove), and confirm with Enter. The extra software it
+brought goes too, unless another app still needs it.
+
+![Car details, Tab, D for Remove, Enter to confirm: Car is removed](docs/gifs/remove.gif)
+
+### Add your own source
+
+**Tab**, then **P** opens Sources, most trusted first: if two sources offer an app with the same
+id, the higher one wins. **Add a GitHub repo** takes an `owner/name` whose newest release holds a
+`zeroos-apps.index`. It asks for your password, because a source's apps can run anything on the
+device, and adds it at the bottom. On a source, Tab then K moves it up, J down and D removes it.
+[What a source can be](#run-your-own-app-repository), and how to publish your own.
+
+![Tab, P opens Sources; 4 is Add a GitHub repo; typing jo/weather-apps, Enter, the password, Enter adds it at the bottom](docs/gifs/add-a-source.gif)
+
 ## Contents
 
-1. [Status: what is tested and what isn't](#status-what-is-tested-and-what-isnt)
-2. [Install an app](#install-an-app)
+1. [How to](#how-to)
+   - [Find your way around Apps](#find-your-way-around-apps)
+   - [Install a new app](#install-a-new-app)
+   - [Update every app](#update-every-app)
+   - [Remove an app](#remove-an-app)
+   - [Add your own source](#add-your-own-source)
+2. [Status: what is tested and what isn't](#status-what-is-tested-and-what-isnt)
+3. [Install an app](#install-an-app)
    - [Apps from M5Stack's app store](#apps-from-m5stacks-app-store)
-3. [The apps](#the-apps)
+4. [The apps](#the-apps)
    - [Everyday](#everyday)
    - [Music, pictures and games](#music-pictures-and-games)
    - [Networks and other computers](#networks-and-other-computers)
    - [Extra hardware](#extra-hardware)
    - [Code and AI](#code-and-ai)
-4. [Where your files go](#where-your-files-go)
-5. [What keeps running after you leave an app](#what-keeps-running-after-you-leave-an-app)
-6. [Troubleshooting](#troubleshooting)
-7. [How it works](#how-it-works)
+5. [Where your files go](#where-your-files-go)
+6. [What keeps running after you leave an app](#what-keeps-running-after-you-leave-an-app)
+7. [Troubleshooting](#troubleshooting)
+8. [How it works](#how-it-works)
    - [An app is a module](#an-app-is-a-module)
    - [What an app can use](#what-an-app-can-use)
    - [One app, several tools: the kit](#one-app-several-tools-the-kit)
@@ -56,15 +130,15 @@ apps build on.
    - [The index](#the-index)
    - [App levels: staying compatible with ZeroOS](#app-levels-staying-compatible-with-zeroos)
    - [How a release is made](#how-a-release-is-made)
-8. [Security and what you are trusting](#security-and-what-you-are-trusting)
-9. [Testing](#testing)
-10. [Repository layout](#repository-layout)
-11. [Building it yourself](#building-it-yourself)
-12. [Work on an app](#work-on-an-app)
-13. [Write a new app](#write-a-new-app)
-14. [Run your own app repository](#run-your-own-app-repository)
-15. [The pinned OS](#the-pinned-os)
-16. [Licence and third-party code](#licence-and-third-party-code)
+9. [Security and what you are trusting](#security-and-what-you-are-trusting)
+10. [Testing](#testing)
+11. [Repository layout](#repository-layout)
+12. [Building it yourself](#building-it-yourself)
+13. [Work on an app](#work-on-an-app)
+14. [Write a new app](#write-a-new-app)
+15. [Run your own app repository](#run-your-own-app-repository)
+16. [The pinned OS](#the-pinned-os)
+17. [Licence and third-party code](#licence-and-third-party-code)
 
 ## Status: what is tested and what isn't
 
@@ -90,6 +164,8 @@ hand. If something doesn't work on your device,
 version (**Apps**, the app's page) and your ZeroOS version (`cat /etc/zeroos-release`).
 
 ## Install an app
+
+[The apps guide video](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4) shows everything in this section.
 
 On the Cardputer, open **Apps**, pick one and press **Enter**. The app downloads, installs with
 whatever it needs from Debian, and appears on the home screen. To update every app that has a newer
@@ -816,6 +892,7 @@ A source is one of:
 
 Someone adds yours with **Apps > Tab > P > Add a GitHub repo** and your `owner/repo` or address,
 or `sudo zeroos-apps add-source <owner/repo>`. It goes at the end of their list.
+[The apps guide video](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4) shows adding, ordering and removing a source on the device.
 
 ### The easy way: start from this repository
 

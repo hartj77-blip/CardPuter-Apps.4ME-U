@@ -3,12 +3,13 @@
 # if they are already there:
 #   - the kernel driver that makes the USB port look like an iPod
 #     (github.com/oandrew/ipod-gadget), for the one kernel ZeroOS runs;
-#   - the program that speaks the iPod's protocol to the car
-#     (github.com/oandrew/ipod), with ipod/buttons.patch, which makes it say
-#     which button the car pressed.
-# Both are fetched at one commit each, named below.
+#   - the program that speaks the iPod's protocol to the car: ipod/client/,
+#     ours, built on the protocol library github.com/oandrew/ipod (with
+#     three files of its example program, cmd/ipod: the iPod's identity and
+#     its log format). Its tests run first.
+# The two projects are fetched at one commit each, named below.
 #
-# Needs: git, curl, dpkg-deb, make, gcc-14, patch and go. On a PC (not
+# Needs: git, curl, dpkg-deb, make, gcc-14 and go. On a PC (not
 # arm64) also gcc-14-aarch64-linux-gnu, qemu-user-static and
 # libc6-arm64-cross: the kernel's build helpers are arm64 programs.
 set -euo pipefail
@@ -27,12 +28,12 @@ GADGET_COMMIT=ece6b7b0b29dacb7be0cf9f6436fc390892969e8
 CLIENT_URL=https://github.com/oandrew/ipod
 CLIENT_COMMIT=3762132cc9ad94c5301dddb9365a923350e0020f
 
-# Built again when this script or the patch changes (the commits are named here).
-stamp=$(cat "$0" "$HERE/ipod/buttons.patch" | sha256sum | cut -d' ' -f1)
+# Built again when this script or the client changes (the commits are named here).
+stamp=$(cat "$0" "$HERE"/ipod/client/*.go | sha256sum | cut -d' ' -f1)
 if [ "$(cat "$OUT/stamp" 2>/dev/null)" = "$stamp" ] && [ -x "$OUT/ipod" ] && [ -f "$OUT/modules/$KERNEL/g_ipod_gadget.ko" ]; then
     exit 0
 fi
-for tool in git curl dpkg-deb make patch go; do
+for tool in git curl dpkg-deb make go; do
     command -v "$tool" >/dev/null || { echo "error: Car's prepare.sh needs $tool" >&2; exit 1; }
 done
 rm -rf "$OUT"
@@ -86,16 +87,22 @@ install -m 0644 "$OUT/gadget-src/LICENSE" "$OUT/LICENSE.ipod-gadget"
 
 # --- The client: Go, built for arm64 from any machine.
 fetch "$CLIENT_URL" "$CLIENT_COMMIT" "$OUT/client-src"
-patch -s -d "$OUT/client-src" -p1 < "$HERE/ipod/buttons.patch"
+CLIENT=$OUT/client-src/cmd/zeroos-car-ipod
+mkdir -p "$CLIENT"
+cp "$OUT"/client-src/cmd/ipod/{general.go,formatter.go,log.go} "$HERE"/ipod/client/*.go "$CLIENT/"
+# The name the iPod gives the car.
+grep -q 'return "ipod-gadget"' "$CLIENT/general.go" || { echo "error: cmd/ipod/general.go changed" >&2; exit 1; }
+sed -i 's/return "ipod-gadget"/return "Cardputer"/' "$CLIENT/general.go"
+export GOTOOLCHAIN=local GOFLAGS=-modcacherw GOMODCACHE="$OUT/go/mod" GOCACHE="$OUT/go/cache"
 (cd "$OUT/client-src" &&
-    GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-modcacherw \
-    GOMODCACHE="$OUT/go/mod" GOCACHE="$OUT/go/cache" \
-    go build -trimpath -ldflags="-s -w" -o "$OUT/ipod" ./cmd/ipod) >&2
+    go vet ./cmd/zeroos-car-ipod &&
+    go test ./cmd/zeroos-car-ipod &&
+    GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT/ipod" ./cmd/zeroos-car-ipod) >&2
 install -m 0644 "$OUT/client-src/LICENSE" "$OUT/LICENSE.ipod"
 # The licences of the Go code linked into it: each module's, and Go's own.
 mkdir -p "$OUT/licenses"
-(cd "$OUT/client-src" && GOFLAGS=-modcacherw GOMODCACHE="$OUT/go/mod" GOTOOLCHAIN=local \
-    go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/ipod | sort -u) |
+(cd "$OUT/client-src" && GOOS=linux GOARCH=arm64 \
+    go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/zeroos-car-ipod | sort -u) |
     while read -r module dir; do
         [ "$module" = github.com/oandrew/ipod ] && continue
         for f in "$dir"/LICENSE* "$dir"/COPYING*; do

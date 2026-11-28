@@ -3,7 +3,7 @@
 // pause, playpause, previous) is pressed on the made-up keyboard of
 // car_keys.h; every other line is the client's log and goes on to ours.
 //
-//   ipod serve /dev/iap0 | zeroos-car-keys [--dry-run]
+//   ipod /dev/iap0 | zeroos-car-keys [--dry-run]
 //
 // --dry-run says what it would press instead of pressing it (tests).
 #include <cstdio>

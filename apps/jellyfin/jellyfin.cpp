@@ -21,8 +21,8 @@
 //             tinted with it; Space pause, Left / Right previous / next,
 //             Up / Down volume, Q the queue, V favourite. It opens when you
 //             play music; Y on Home opens it again
-//   Video     Control, on the whole screen: the picture 302 x 170 and a rail
-//             on the right (play or pause, progress, volume). Enter or Space
+//   Video     Control, on the whole screen: nothing but the picture; any key
+//             brings up the info bar (title, progress, time, volume). Enter or Space
 //             pause, Left / Right -/+10 s, Up / Down +/-1 min, R from the
 //             start, A next audio track, C next subtitles, M on the TV (or
 //             back), S or Esc stop
@@ -83,13 +83,11 @@ constexpr int kHeadH = 20;
 constexpr int kNowH = 18;             // the now-playing bar
 
 // A video has the whole screen, status bar and soft-key bar included (as a
-// game does): the picture on the left, 16:9 filling it at 302 x 170, and a
-// rail 18 px wide on the right with play or pause, how far it has got and
-// the volume.
-constexpr int kRailW = 18;
-constexpr int kVidW = kScreenW - kRailW;
+// game does), and nothing else on it: mpv fits the picture in, 16:9 at
+// 302 x 170 with thin black edges, a wider film the full width. Any key
+// brings up the info bar over it for a few seconds.
+constexpr int kVidW = kScreenW;
 constexpr int kVidH = kScreenH;
-constexpr int kRailTrackH = 118;   // the rail's progress line
 // What we ask the server for: a picture about the size of the screen (it
 // scales down, never up) at a bitrate Wi-Fi on a Pi Zero 2 keeps up with.
 constexpr int kStreamW = 427, kStreamH = 240, kStreamKbps = 700;
@@ -3106,16 +3104,6 @@ private:
         lv_obj_align(vid_note_, LV_ALIGN_TOP_MID, 0, 6);
         vis(vid_note_, false);
 
-        // The rail: play or pause, how far it has got (top to bottom), the volume.
-        lv_obj_t* rail = panel(vid_, kVidW, 0, kRailW, kScreenH, kJfBg, 0);
-        vid_state_ = label(rail, LV_SYMBOL_PLAY, &zs_font_12, kJfText);
-        lv_obj_align(vid_state_, LV_ALIGN_TOP_MID, 0, 4);
-        vid_track_ = panel(rail, (kRailW - 4) / 2, 22, 4, kRailTrackH, 0x3a3a3a, 2);
-        vid_fill_ = panel(vid_track_, 0, 0, 4, 0, kJfBlue, 2);
-        lv_obj_t* spk = label(rail, LV_SYMBOL_VOLUME_MID, &zs_font_12, kJfDim);
-        lv_obj_align(spk, LV_ALIGN_TOP_MID, 0, 22 + kRailTrackH + 6);
-        lv_obj_t* vol = panel(rail, 3, kScreenH - 8, kRailW - 6, 3, 0x3a3a3a, 1);
-        vid_vol_ = panel(vol, 0, 0, 0, 3, kJfText, 1);
 
         if (group) lv_group_focus_obj(nullptr);
         if (vid_tv_) return;   // the TV draws its own pictures
@@ -3182,12 +3170,6 @@ private:
             hal().jellyfin_report(jf_, JfReport::Progress, vid_item_.id, vid_session_, vid_pos_s_, st.paused);
         }
 
-        // The rail, all the time.
-        lv_label_set_text(vid_state_, st.paused ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
-        lv_obj_align(vid_state_, LV_ALIGN_TOP_MID, 0, 4);
-        int fill = st.dur_ms > 0 ? int(int64_t(kRailTrackH) * st.pos_ms / st.dur_ms) : 0;
-        lv_obj_set_height(vid_fill_, std::clamp(fill, 0, kRailTrackH));
-        lv_obj_set_width(vid_vol_, (kRailW - 6) * std::clamp(hal().volume(), 0, 100) / 100);
         if (vid_note_ && now - vid_note_at_ > 2500) vis(vid_note_, false);
 
         const char* wait = st.loading ? "Loading..." : st.paused ? LV_SYMBOL_PAUSE : "";
@@ -3202,7 +3184,8 @@ private:
         if (osd) {
             int permille = st.dur_ms > 0 ? int(1000LL * st.pos_ms / st.dur_ms) : 0;
             lv_bar_set_value(vid_bar_, permille, LV_ANIM_OFF);
-            lv_label_set_text(vid_time_, (mmss(st.pos_ms) + " / " + mmss(st.dur_ms) +
+            lv_label_set_text(vid_time_, (std::string(st.paused ? LV_SYMBOL_PAUSE "  " : LV_SYMBOL_PLAY "  ") +
+                                          mmss(st.pos_ms) + " / " + mmss(st.dur_ms) +
                                           fmt("   " LV_SYMBOL_VOLUME_MID " %d%%", hal().volume()))
                                              .c_str());
             // Paused (or on the TV): what the keys do, as the soft-key bar would.
@@ -3429,8 +3412,7 @@ private:
 
     // Video
     lv_obj_t* vid_ = nullptr;   // the player view, over everything; null when no video
-    lv_obj_t *vid_pic_ = nullptr, *vid_keys_ = nullptr, *vid_note_ = nullptr, *vid_state_ = nullptr,
-             *vid_track_ = nullptr, *vid_fill_ = nullptr, *vid_vol_ = nullptr;
+    lv_obj_t *vid_pic_ = nullptr, *vid_keys_ = nullptr, *vid_note_ = nullptr;
     uint32_t vid_note_at_ = 0;
     lv_obj_t *vid_img_ = nullptr, *vid_wait_ = nullptr, *vid_osd_ = nullptr, *vid_title_ = nullptr,
              *vid_bar_ = nullptr, *vid_time_ = nullptr;

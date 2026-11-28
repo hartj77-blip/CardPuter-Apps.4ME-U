@@ -336,25 +336,16 @@ them (*English - AAC - Stereo*, *Spanish - SUBRIP*); subtitles marked
   was with the new choice, after a moment of loading, and the new choice is
   kept the same way.
 
-The video has the **whole screen**, as a game does: the status bar and the
-soft-key bar step aside, and a 16:9 picture fills 302 x 170 pixels, about
-1.6 times what it had above the bars. The sound is on the speaker, the
-headphone jack or Bluetooth, whichever music would use.
+The video has the **whole screen**, as a game does, and nothing else is on
+it while it plays: no status bar, no soft-key bar, no controls. A 16:9 picture
+fills 302 x 170 pixels (about 1.6 times what it had above the bars), with
+thin black edges at the sides; a wider film uses the full width. The sound is
+on the speaker, the headphone jack or Bluetooth, whichever music would use.
 
-```
- +--------------------------------------------+--+
- |                                            |> |   play or pause
- |                                            || |
- |                  picture                   || |   how far it has got,
- |                 302 x 170                  || |   top to bottom
- |                                            |  |
- |                                            |<)|   the volume
- +--------------------------------------------+--+
-```
-
-The 18 pixels left on the right are a rail that is always there: play or
-pause at the top, a blue line that fills downwards as the video plays, and
-the volume at the bottom.
+**Press any key** and the info bar comes up over the bottom of the picture for
+three seconds: the title, a progress line, play or pause, the time and the
+volume. The key does its job too (Left still goes back 10 seconds). Paused,
+the info bar stays up and also lists the keys.
 
 | Key, while it plays | Does |
 | --- | --- |
@@ -369,11 +360,8 @@ the volume at the bottom.
 | M | Play it on the TV, or back on this screen ([On a TV](#on-a-tv)); in Dock mode, on the monitor's desktop |
 | Esc or S | Stop |
 
-Any key shows the title, time and progress along the bottom of the picture
-for three seconds; they stay up while paused or loading. Paused, a line under
-them says what the keys do, since the soft-key bar is out of sight. Tab still
-opens the menu, and 0 the key sheet; messages such as *Resuming at 12:34*
-show on the picture.
+The info bar also stays up while loading. Tab still opens the menu, and 0
+the key sheet; messages such as *Resuming at 12:34* show on the picture.
 
 - **Continue Watching** on the home screen picks up where you stopped, on
   whichever device that was.
@@ -439,7 +427,7 @@ cat /run/user/$(id -u)/zeroos-tv-video.log
 ones), that mpv's GPU output starts on the vc4 card while ZeroShell holds the
 LCD, how smooth 720p is, and plugging in and out during a video. One report so
 far (2.4.0): the TV found a signal but stayed blank while the Cardputer said
-"Playing on the TV"; 2.5.1 names the connector, gives up after 45 s and keeps
+"Playing on the TV"; 2.6.0 names the connector, gives up after 45 s and keeps
 a fuller log, to find out why.
 
 ### What the server sends

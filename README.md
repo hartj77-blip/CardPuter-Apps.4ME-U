@@ -6,7 +6,8 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 29 apps, from a clock to a software-defined radio. You install
+repository, one folder per app: 29 apps, from a clock to a software-defined radio (plus Battery,
+kept only for ZeroOS older than 0.9.1, where it isn't yet part of Settings). You install
 them from the **Apps** app on the device, and each one is versioned and released on its own, so
 updating one app never touches another.
 
@@ -152,7 +153,7 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
@@ -167,7 +168,8 @@ version (**Apps**, the app's page) and your ZeroOS version (`cat /etc/zeroos-rel
 
 [The apps guide video](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4) shows everything in this section.
 
-On the Cardputer, open **Apps**, pick one and press **Enter**. The app downloads, installs with
+On the Cardputer, open **Apps**, pick one, press **Enter** for its details and **Enter** again to
+install it. The app downloads, installs with
 whatever it needs from Debian, and appears on the home screen. To update every app that has a newer
 version, pick **Update all** at the top of Apps, or press **Tab > U** (or **Ctrl + U**). Removing an app from Apps also removes the extra software it
 brought, unless another app still needs it.
@@ -197,7 +199,7 @@ sudo zeroos-apps remove media
 sudo zeroos-apps upgrade                  # every app with a newer version
 zeroos-apps sources                       # where apps come from, most trusted first
 sudo zeroos-apps source-up <owner/repo>   # move a source up the list (source-down: down)
-sudo zeroos-apps install-file zeroos-app-media_2.0.0-abi4_arm64.deb   # a package you copied over
+sudo zeroos-apps install-file zeroos-app-media_3.5.0-abi4_arm64.deb   # a package you copied over
 ```
 
 The id of each app is in the tables below (the folder name).
@@ -213,7 +215,8 @@ ordinary Debian packages, so ZeroOS installs them too. This needs a ZeroOS newer
   `m5-<package>`. To see only M5's apps, press **Left** or **Right** on the source row at the top
   of Apps (or **Tab > S**) until it says **M5Stack** (ZeroOS 0.5.1 or newer). An app's page says it's from M5Stack's store, and shows the notes M5's store
   gives ("Runs in the background", "Needs extra hardware").
-- **Installing** reads M5's list (`registry.json`, published from CardputerZero/packages), checks
+- **Installing** reads M5's list (`registry.json`, built from CardputerZero/packages and served from
+  `cardputer.cc`), checks
   the download against the SHA-256 it names, and installs it with apt, the same way as any app.
   Update all and Remove work the same too.
 - **Opening one** hands it the whole screen, the way Camera works: ZeroShell stops drawing and the
@@ -322,12 +325,12 @@ Terminal, SSH, or another computer.
 
 | Folder or file | What's in it | Written by |
 | --- | --- | --- |
-| `~/Notes/` | Your notes (`notes.txt` and any more you make) | Notes |
+| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what Camera's QR reader saved | Notes, Camera |
 | `~/Documents/waypoints.txt` | Spots you saved, one per line | Maps |
 | `~/Documents/Tracks/` | Recorded tracks, as GPX | Maps |
-| `~/Maps/` | Maps you add (a `.zmap`, `.search` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
+| `~/Maps/` | Maps you add (a `.zmap`, `.search`, `.addr` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
 | `~/Documents/logbook.adi` | Your radio contacts, as ADIF | RF Tools (Logbook, FT8) |
-| `~/Recordings/` | Voice notes (16 kHz WAV), and packet captures (`.pcap`) | Recorder, Net Tools (Capture) |
+| `~/Recordings/` | Voice notes (16 kHz WAV), packet captures (`.pcap`) and raw radio recordings from the spectrum | Recorder, Net Tools (Capture), RF Tools (Spectrum) |
 | `~/Music/` | Music to play, and what Car's USB stick mode copies | you; Media and Car read it |
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
 | `~/Pictures/DCIM/Camera/` | Photos | Camera |
@@ -346,9 +349,11 @@ Terminal, SSH, or another computer.
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
 | `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
 | `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
+| `~/.config/zeroos/mesh.conf` | Mesh's settings (mode 600) | Mesh |
+| `~/.config/zeroos/car-usb` | Which USB mode Car has on | Car |
 | `~/Documents/Mesh/` | Chats you saved as text | Mesh |
 | `~/.config/zeroos/jellyfin-mpv.conf` | The sign-in header and start point for a video on a TV or Dock's monitor (mode 600) | Jellyfin |
-| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches and Play on TV, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
+| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches, Play on TV and audio and subtitle languages, Maps' last view, destination, units and colours, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
 
 Removing an app never deletes these. Sync shares **Notes**, **Documents** and **Recordings** with
 your other devices, so if Sync is on, packet captures and your logbook travel too.
@@ -365,8 +370,8 @@ ones to know about for battery life.
 | Maps | A track you're recording (and the expansion port's power, for the GPS) | **R** in Maps |
 | Mesh | The radio (`meshtasticd`, and `zeroos-meshd`, which keeps messages that arrive meanwhile and shares your position if you asked it to) and the expansion port's power | **Turn off mesh** in Mesh |
 | Grove | The LED strip stays lit | Open Grove, press **Space** |
-| Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Tailscale |
-| Sync | Syncthing, by default only while charging | Settings > Sync |
+| Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Remote & sync > Tailscale |
+| Sync | Syncthing, by default only while charging | Settings > Remote & sync > Sync |
 | Router | Routing for the laptop, until you turn it off | Turn it off in Router |
 | Car | USB stick mode, USB live sound or iPod mode, until you turn it off | Enter on the row again in Car |
 | Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
@@ -485,6 +490,8 @@ that uses it compiles it in.
 | `kit/suite.h` | Net Tools, RF Tools | One app holding several tools: a numbered menu (1 to 9, or type to filter), each tool an ordinary `App` run inside the suite. Esc goes back to the menu. `shell_open_app("net", "ports:192.168.1.10")` opens a suite straight at a tool |
 | `kit/run.h`, `run.cpp` | Dev Tools, Files, Libretro, Net Tools, Notes | Run a program in the background and read its output line by line, without blocking the screen; small file helpers |
 | `kit/ui.h`, `ui.cpp` | Dev Tools, Files, Libretro, Net Tools, Notes | A text-input screen, a title row, running a command in the Terminal app |
+| `kit/look.h` | Almost every app | The "Monochrome" look (greys, the item in focus lit white, square corners), so the apps look alike whichever OS headers they're built against |
+| `kit/tv.h`, `tv.cpp` | Jellyfin | Video on an HDMI TV without starting Dock |
 
 A change to a kit file counts as a change to every app that uses it: CI asks for each of those
 apps' versions to go up.
@@ -536,7 +543,9 @@ Everything it can set:
 
 An app's optional `prepare.sh` runs before packing to fetch or build what `payload()` needs:
 IR Remote builds its code database from Flipper-IRDB, Remote fetches Tailscale's signing key,
-Mesh fetches Meshtastic's key and checks it against a pinned fingerprint.
+Mesh fetches Meshtastic's key and checks it against a pinned fingerprint, Maps builds its map,
+search index and house numbers from OpenStreetMap, Car builds iPod mode's kernel driver and
+program, and Bjorn and Ragnar fetch their source at a pinned commit.
 
 A settings file that belongs to another package (Maps replaces gpsd's `/etc/default/gpsd`) goes in
 the package under `/usr/share/zeroos/app-overrides/<id>/`. Installing copies it into place and
@@ -550,18 +559,21 @@ reads. One block per package:
 ```
 app=media
 name=Media
-summary=Music player with a classic look, music and video from every Jellyfin library
-version=2.0.0-abi4
+summary=Classic MP3 player with a file explorer, pixel-art skins and Winamp skins: music from the SD card, USB drives and servers
+version=3.5.0-abi4
 abi=4
-file=zeroos-app-media_2.0.0-abi4_arm64.deb
+file=zeroos-app-media_3.5.0-abi4_arm64.deb
 sha256=<64 hex characters>
 size=<bytes>
 needs=mpv
 ```
 
 On the device, `zeroos-apps` parses it with awk; it is never run or sourced. Blocks that aren't
-exactly the expected shape are dropped, so are blocks for another app level, and every download
-is checked against its `sha256` before apt sees it.
+exactly the expected shape are dropped, so are blocks for another app level or architecture and
+blocks for an app that is now part of ZeroOS, and every download is checked against its `sha256`
+before apt sees it. A block may also carry `replaces=` and, for apps with a large extra download,
+`extra-file=`, `extra-url=` and `extra-sha256=`. A source whose index is signed is skipped
+entirely if the signature doesn't check out.
 
 ### App levels: staying compatible with ZeroOS
 
@@ -682,16 +694,17 @@ Please report security problems privately, through this repository's Security ta
 
 ## Testing
 
-Every pull request runs `.github/workflows/ci.yml`, twice over: against the OS commit this
-repository pins (`base/`), and against the OS's `main` branch, so an OS change that breaks an app
-shows here before the OS is released.
+Every pull request runs `.github/workflows/ci.yml`. The build, tests and screenshots run twice:
+against the OS commit this repository pins (`base/`), and against the OS's `main` branch, so an OS
+change that breaks an app shows here before the OS is released. Installing every app for real runs
+against the pin only.
 
 | CI step | What it does | What it catches |
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
-| App script tests | `apps/<id>/tests/*-test.sh`: Router's routing script against stand-ins; the Jellyfin app against a stand-in server | A broken helper script |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| App script tests | `apps/<id>/tests/*-test.sh`: Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
@@ -718,7 +731,7 @@ apps/<id>/              one folder per app
   prepare.sh            fetches what the package needs at build time (optional)
   tests/                unit tests, and *-test.sh script tests (optional)
   README.md             how to use it, and how it works
-apps/kit/               code shared by Dev Tools, Libretro, Net Tools and RF Tools
+apps/kit/               code shared by several apps (see the kit, above)
 apps/rf/core/           RF Tools' radio side: the zrfd daemon, its client, DSP, simulators
 base/                   the OS, pinned (a git submodule): the headers apps are built against
 tools/
@@ -726,6 +739,7 @@ tools/
   assemble.sh           put a release together from several levels
   levels.sh             which ZeroOS versions to build for
   check-versions.sh     fail if an app changed but its version didn't
+  sign-release.sh        sign the index with the release key
   screenshots.sh        open every app headless and save a picture of each
 CMakeLists.txt          builds ZeroShell from base/ with every app here
 .github/workflows/
@@ -772,7 +786,7 @@ tools/screenshots.sh build/headless build/screenshots     # a PNG of every app
 
 | Build option | Values | |
 | --- | --- | --- |
-| `ZS_BACKEND` | `sim` (default), `headless`, `device` | SDL window, no window, or the Cardputer's framebuffer and keyboard |
+| `ZS_BACKEND` | `sim` (default), `headless`, `device`, `web` | SDL window, no window, the Cardputer's framebuffer and keyboard, or WebAssembly for the browser simulator (through the OS's `web/build.sh`) |
 | `ZS_APPS_AS_MODULES` | `ON` / `OFF` | Build each app as a module. On by default for `device` |
 | `ZEROOS_BASE` | a path | Build against another checkout of the OS instead of `base/` |
 
@@ -821,7 +835,7 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
    | Order | Apps |
    | --- | --- |
    | 10 to 90 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, Camera 80, Car 90 |
-   | 110 to 190 | Tether 110, Router 115, IR Remote 120, Maps 135, Mesh 140, Compass 150, Clock 170, Dock 180, System 190 |
+   | 110 to 190 | Tether 110, Router 115, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
    | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
    | 300 and up | Dev Tools 300 to 330, Libretro 400, RF Tools 500 |
 

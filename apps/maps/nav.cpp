@@ -5,7 +5,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <sys/prctl.h>
+#ifdef __linux__
+#include <sys/prctl.h>   // not in Emscripten: the browser simulator has no child processes
+#endif
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -101,7 +103,9 @@ Child spawn(const std::vector<std::string>& argv, const std::vector<std::string>
     pid_t pid = fork();
     if (pid == 0) {
         setpgid(0, 0);
+#ifdef __linux__
         prctl(PR_SET_PDEATHSIG, SIGTERM);   // if ZeroShell dies, so does this
+#endif
         int null = open("/dev/null", O_RDWR);
         dup2(null, 0);
         if (capture) {

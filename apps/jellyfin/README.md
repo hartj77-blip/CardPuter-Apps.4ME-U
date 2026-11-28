@@ -17,8 +17,54 @@ there, you're still signed in here.
 
 ## Sign in
 
-Open **Jellyfin** and press **Enter** on **Sign in**. Three questions, as in
-Jellyfin's own apps:
+There are two ways: with a code you approve on your phone (no password typed
+on the Cardputer), or with your user name and password.
+
+### With a code (Quick Connect)
+
+Open **Jellyfin** and press **Enter** on **Sign in**, as you would on
+Jellyfin's TV apps:
+
+1. **Pick your server.** The Cardputer asks the network for Jellyfin servers
+   (Jellyfin's own discovery, which every server answers on its local
+   network) and lists the ones that answer, by name, with the last one you
+   used. **Type an address** is there for a server that isn't on this network,
+   such as one over Tailscale; an address is looked for as described under
+   *With a password*.
+2. **Approve the code.** The Cardputer shows a six-digit code and a QR code.
+   Scan the QR code with your phone to open your server's Quick Connect page,
+   or open Jellyfin on your phone (or any browser where you are signed in) and
+   go to **Settings > Quick Connect**; enter the code and approve it.
+3. The Cardputer notices within two seconds and signs in as you.
+
+```
+ [=] jellyfin
+ +-----------+  Approve this code
+ | ▓▓ ▓ ▓▓▓▓ |  726 296
+ | ▓ QR ▓▓ ▓ |  Scan it with your phone, or enter
+ | ▓▓▓ ▓ ▓▓▓ |  it in Jellyfin: Settings > Quick
+ +-----------+  Connect
+                Waiting... Living room (http)
+ Esc Cancel   R New code   P Password
+```
+
+- Quick Connect must be on in the server's Dashboard (**General**, *Enable
+  Quick Connect*); it is on in a new server. When it is off, the Cardputer
+  says so, and **P** signs in with a password instead.
+- A code lasts a few minutes. When it has expired, **R** asks for a new one.
+- The code is all the server shows; the secret the Cardputer asks with never
+  leaves it, and like the token it is handed to curl in a file only you can
+  read, never on a command line.
+- Your phone's web browser can open the QR code's page only on a network that
+  reaches the server (at home, or over Tailscale); the code typed into
+  Jellyfin's app works from anywhere you are signed in.
+- The QR code opens the Quick Connect page with the code in its address; if
+  your server's web app doesn't fill it in, type the six digits there.
+
+### With a password
+
+On the sign-in screen, press **P** (or pick **Sign in with a password** in the
+server list). Three questions, as in Jellyfin's own apps:
 
 - **Server address**: its name or address. For a bare name such as `nas` or
   `192.168.1.20`, the Cardputer looks for the server over **https** first
@@ -420,9 +466,11 @@ libraries, Continue Watching, what is new in a library).
 - Video needs Wi-Fi that keeps up with about 1 Mbit/s.
 - Names in scripts the built-in font lacks (Chinese, Japanese, Cyrillic...)
   show as boxes.
-- Signing in still waits for the server with the screen still (up to about
-  12 seconds if it doesn't answer). Everything after that is fetched in the
-  background.
+- Signing in with a password still waits for the server with the screen
+  still (up to about 12 seconds if it doesn't answer). Quick Connect, and
+  everything after signing in, is fetched in the background.
+- Finding servers on the network uses a broadcast, which doesn't cross
+  Tailscale or a VPN: type the address there.
 - Favourite artists aren't in **Favourites** (albums, tracks, films, shows,
   episodes, playlists and collections are).
 - **Not yet tried against a real Jellyfin server or on the device.** The
@@ -468,7 +516,9 @@ Tests, all run in CI:
   pages, one search request for each kind of thing, playing a track opening
   the player with its cover and the queue picking another, a film's languages
   and subtitles listed and the choice kept, a favourite reaching the
-  server, signing out, a refused token, and a server from before 10.9.
+  server, signing out, a refused token, a server from before 10.9, and signing
+  in with Quick Connect (the server found on the network, a code approved, and
+  no secret ever on curl's command line).
 
 To try the app on a PC without a server, run the stand-in and sign in to it
 from the simulator (any user, password `secret`):

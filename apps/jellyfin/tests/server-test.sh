@@ -21,6 +21,10 @@
 #   - signing out forgets the token, the covers and the searches
 #   - a token the server no longer takes signs the app out
 #   - a server from before 10.9 (lists under /Users/<id>/) works too
+#   - Quick Connect: the server is found on the network, a code is asked for
+#     without a token, and once it is approved the app signs in without a
+#     password; a server with Quick Connect off says so
+#   - no secret, token or Quick Connect address is ever on curl's command line
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -45,6 +49,15 @@ printf '%s\n' "\$*" >> "$T/mpv.log"
 exec sleep 60
 STUB
 chmod +x "$T/bin/mpv"
+# curl, writing down its command lines first: no secret may be on one (any
+# program on the device can read them).
+REAL_CURL=$(command -v curl)
+cat > "$T/bin/curl" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$T/curl.log"
+exec "$REAL_CURL" "\$@"
+STUB
+chmod +x "$T/bin/curl"
 H=$T/home   # the Cardputer's home folder: its settings and its covers
 CONF=$H/.config/zeroos/settings.conf
 CACHE=$H/.cache/zeroos/jellyfin
@@ -62,7 +75,8 @@ serve() {   # [--old]: start the stand-in (again), on a port of its own
 run() {   # steps: one visit to the app; what the server saw is in $T/log
     : > "$T/log"
     mkdir -p "$H"
-    if ! (cd "$T/shots" && PATH="$T/bin:$PATH" HOME="$H" TZ=UTC "$BIN" --real-hal --script "$1") > "$T/out" 2>&1; then
+    if ! (cd "$T/shots" && PATH="$T/bin:$PATH" HOME="$H" TZ=UTC ZEROOS_JELLYFIN_DISCOVERY="127.0.0.1:${DPORT:-1}" \
+            "$BIN" --real-hal --script "$1") > "$T/out" 2>&1; then
         echo "FAIL zeroshell: $(tail -5 "$T/out")"
         exit 1
     fi
@@ -95,9 +109,10 @@ $(cat)
 PY
 }
 
-SIGN_IN="open:jellyfin,wait:300,enter,wait:300,type:URL,enter,wait:300,type:john,enter,wait:300,type:secret,enter"
+# P: with a password (Enter would start Quick Connect).
+SIGN_IN="open:jellyfin,wait:300,key:p,wait:300,type:URL,enter,wait:300,type:john,enter,wait:300,type:secret,enter"
 # After signing out the server and the user are still in their boxes.
-SIGN_AGAIN="open:jellyfin,wait:300,enter,wait:300,enter,wait:300,enter,wait:300,type:secret,enter"
+SIGN_AGAIN="open:jellyfin,wait:300,key:p,wait:300,enter,wait:300,enter,wait:300,type:secret,enter"
 
 # ---- A first visit: sign in, look round, search, sign out ---------------------
 serve
@@ -211,3 +226,41 @@ ok(any(r["path"].endswith("/Items/Latest") for r in user), "what is new under /U
 ok(shot("old.ppm") > 150, "Home shows the covers")
 PY
 echo "ok   works with a server from before 10.9"
+
+# ---- Quick Connect: signing in with a code approved on a phone -------------
+# The stand-in answers discovery on a UDP port of its own and approves each
+# code 2 s after it is asked for, as a person with a phone would.
+DPORT=$(python3 -c 'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+serve --discovery-port "$DPORT" --approve-after 2000
+H=$T/home-qc
+CONF=$H/.config/zeroos/settings.conf
+run "open:jellyfin,wait:300,enter,live:2500,shot:qc-servers.ppm,enter,live:1500,shot:qc-code.ppm,live:5000,shot:qc-home.ppm"
+check <<'PY'
+ok(not paths("/Users/AuthenticateByName", "POST"), "no password was sent")
+init = paths("/QuickConnect/Initiate", "POST")
+ok(len(init) == 1 and init[0]["status"] == 200 and init[0]["auth"] and not init[0]["token"],
+   "a code was asked for with the device's name and no token")
+ok(len(paths("/QuickConnect/Connect")) >= 1, "the app asked whether the code was approved")
+qc = paths("/Users/AuthenticateWithQuickConnect", "POST")
+ok(len(qc) == 1 and qc[0]["status"] == 200, "the approved code was traded for a token")
+ok(paths("/UserViews") and all(r["token"] for r in paths("/UserViews")), "then Home loaded with the new token")
+ok(shot("qc-home.ppm") > 150, "Home shows its covers")
+PY
+grep -q '^jellyfin.user=quickuser$' "$CONF" || { echo "FAIL the Quick Connect sign-in wasn't kept"; exit 1; }
+[ "$(grep -c -- '--config' "$T/curl.log")" -gt 5 ] || { echo "FAIL curl's command lines weren't written down"; exit 1; }
+grep -q 'QuickConnect' "$T/curl.log" && { echo "FAIL a Quick Connect address was on curl's command line"; exit 1; }
+grep -qi 'secret\|Token=\|0123456789abcdef0123456789abcdef' "$T/curl.log" &&
+    { echo "FAIL a secret or token was on curl's command line: $(grep -i 'secret\|token' "$T/curl.log" | head -1)"; exit 1; }
+grep -q '^jellyfin.server=http://127.0.0.1:' "$CONF" || { echo "FAIL the server found on the network wasn't kept"; exit 1; }
+echo "ok   signs in with Quick Connect: the server found on the network, a code approved"
+
+serve --discovery-port "$DPORT" --no-quick-connect
+H=$T/home-qc-off
+CONF=$H/.config/zeroos/settings.conf
+run "open:jellyfin,wait:300,enter,live:2500,enter,live:1500,shot:qc-off.ppm"
+check <<'PY'
+ok(paths("/QuickConnect/Enabled"), "the app asked whether Quick Connect is on")
+ok(not paths("/QuickConnect/Initiate", "POST"), "with it off, no code was asked for")
+PY
+grep -q '^jellyfin.token=' "$CONF" && { echo "FAIL signed in with Quick Connect off"; exit 1; }
+echo "ok   says so when the server has Quick Connect off"

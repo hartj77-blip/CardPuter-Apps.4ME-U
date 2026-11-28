@@ -21,7 +21,7 @@ zs_app_test(jellyfin_api_test SOURCES tests/api_test.cpp)
 zs_app_test(jellyfin_art_test SOURCES tests/art_test.cpp)
 foreach(_t jellyfin_api_test jellyfin_art_test)
   if(TARGET ${_t})
-    target_link_libraries(${_t} PRIVATE jellyfin_core)
+    target_link_libraries(${_t} PRIVATE jellyfin_core pthread)
   endif()
 endforeach()
 # The background threads: what runs first, what is dropped, stopping.

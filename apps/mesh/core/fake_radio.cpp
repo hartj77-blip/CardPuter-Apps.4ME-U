@@ -1,6 +1,7 @@
 #include "apps/mesh/core/fake_radio.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include "apps/mesh/core/pb.h"
@@ -52,7 +53,17 @@ void FakeRadio::build_mesh() {
     l.hop_limit = 3;
     l.tx_enabled = true;
     l.tx_power = 22;
+    // As the firmware does when a region with an airtime limit is chosen.
+    l.ignore_mqtt = opt_.region_set;
     lora_raw_ = encode(l);
+    // Its MQTT defaults (NodeDB.cpp): Meshtastic's public server, off.
+    MqttConfig m;
+    m.address = "mqtt.meshtastic.org";
+    m.username = "meshdev";
+    m.password = "large4cats";
+    m.encryption_enabled = true;
+    m.root = opt_.region_set ? "msh/EU_868" : "msh";
+    mqtt_raw_ = encode(m);
     DeviceConfig d;
     d.node_info_broadcast_secs = 10800;
     device_raw_ = encode(d);
@@ -288,8 +299,43 @@ NodeInfo FakeRadio::own_info() const {
 
 // ---- The settings download (PhoneAPI's states, in its order)
 
+bool FakeRadio::internet_on() const {
+    MqttConfig m;
+    decode(mqtt_raw_, m);
+    return m.enabled && !m.proxy_to_client && channels_[0].settings.downlink_enabled && !lora().ignore_mqtt;
+}
+
+// What Meshtastic's public server brings: nodes from all over the region,
+// none of them in radio range.
+void FakeRadio::add_internet_nodes() {
+    if (internet_added_) return;
+    internet_added_ = true;
+    static const char* const kPlaces[] = {"Zurich", "Bern", "Lucerne", "Basel", "Geneva", "Lugano", "Chur",
+                                          "Thun", "Zug", "Sion", "Aarau", "Davos", "Olten", "Biel"};
+    static const char* const kKinds[] = {"Base", "Roof", "Car", "Hiker", "Relay", "Home"};
+    for (int i = 0; i < 42; ++i) {
+        SimNode n;
+        n.num = 0x20000000u + uint32_t(i) * 0x01013377u;
+        n.long_name = std::string(kPlaces[i % 14]) + " " + kKinds[(i / 3) % 6];
+        n.short_name = std::string(kPlaces[i % 14]).substr(0, 2);
+        for (auto& ch : n.short_name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        n.short_name += char('0' + i % 10);
+        n.hw = i % 2 ? 43 : 9;
+        n.hops = 0;
+        n.mqtt = true;
+        n.heard_ago = long(rnd() % 7200);
+        n.has_pos = i % 3 != 0;
+        n.north_m = double(int(rnd() % 200000) - 100000);
+        n.east_m = double(int(rnd() % 300000) - 150000);
+        n.alt = 400 + int(rnd() % 1500);
+        n.battery = i % 4 ? int(rnd() % 100) : -1;
+        nodes_.push_back(n);
+    }
+}
+
 void FakeRadio::send_config(uint32_t nonce) {
     ++downloads_;
+    if (internet_on()) add_internet_nodes();
     bool only_config = nonce == 69420, only_nodes = nonce == 69421;
     FromRadio f;
     if (!only_nodes) {
@@ -337,15 +383,15 @@ void FakeRadio::send_config(uint32_t nonce) {
         config(Config::LoRa, lora_raw_);
         config(Config::Bluetooth, "");
         config(Config::Security, "");
-        // Module settings: Mesh reads none of them, but they are part of the
-        // stream and a client must step over them. MQTT and telemetry, empty.
-        for (uint32_t module : {1u, 6u}) {
-            pb::Writer w, m, inner;
-            m.sub(module, inner);
-            w.varint(1, from_id_++);
-            w.sub(9, m);
-            emit_raw(w.str());
-        }
+        // Module settings: MQTT (Mesh reads it), then telemetry (stepped over).
+        f = FromRadio{};
+        f.which = FromRadio::ModuleConfigMsg;
+        f.module_config.which = ModuleConfig::Mqtt;
+        f.module_config.raw = mqtt_raw_;
+        emit(f);
+        f.module_config.which = ModuleConfig::TelemetryCfg;
+        f.module_config.raw.clear();
+        emit(f);
     }
     if (!only_config) {
         for (const SimNode& n : nodes_) {
@@ -724,6 +770,12 @@ void FakeRadio::on_admin(const MeshPacket& p) {
         // As the firmware: an empty name leaves the old one.
         if (!a.user.long_name.empty()) long_name_ = a.user.long_name;
         if (!a.user.short_name.empty()) short_name_ = a.user.short_name;
+        break;
+    case AdminMessage::SetModuleConfig:
+        if (a.module_config.which == ModuleConfig::Mqtt) {
+            mqtt_raw_ = a.module_config.raw;
+            schedule_restart();
+        }
         break;
     case AdminMessage::SetConfig:
         if (a.config.which == Config::LoRa) {

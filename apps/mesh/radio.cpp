@@ -134,6 +134,8 @@ void MeshApp::build_radio_tab() {
     });
     list_.add_choice(LV_SYMBOL_GPS, "Share my position", {kShareNames[0], kShareNames[1], kShareNames[2], kShareNames[3]}, share_level(),
                      [this](int at) { set_share_level(at); });
+    list_.add_choice(ZS_ICON_GLOBE, "Nodes from the internet", {"Off", "On"}, c.internet_nodes() ? 1 : 0,
+                     [this](int at) { set_internet(at == 1); });
     bool lan = lan_on();
     list_.add_choice(ZS_ICON_PHONE, "Phones on this network", {"Blocked", "Allowed"}, lan ? 1 : 0, [this](int at) { set_lan(at == 1); });
     list_.add(LV_SYMBOL_IMAGE, "Use it from a phone", lan ? "QR code" : "Allow phones first", [this, lan] {
@@ -149,8 +151,8 @@ void MeshApp::build_radio_tab() {
                 "On the same Wi-Fi, scan to open Meshtastic's web page. Or in the Meshtastic app: add a network device, " + st_.api,
                 st_.web_url);
     });
-    list_.add(ZS_ICON_GLOBE, "Region", ready ? mesh::region_name(c.lora().region) : "", [this] { pick_region(false); });
-    if (ready && c.needs_region()) list_.set_value_color(5, kWarn);
+    int region_row = list_.add(ZS_ICON_GLOBE, "Region", ready ? mesh::region_name(c.lora().region) : "", [this] { pick_region(false); });
+    if (ready && c.needs_region()) list_.set_value_color(region_row, kWarn);
     list_.add(ZS_ICON_TOWER, "Range and speed", ready ? (c.lora().use_preset ? mesh::preset_name(c.lora().modem_preset) : "Custom") : "", [this] { pick_preset(); });
     list_.add(ZS_ICON_NETWORK, "Hops", ready ? fmt("%u", c.lora().hop_limit ? c.lora().hop_limit : 3) : "", [this] { pick_hops(); });
     list_.add(ZS_ICON_SLIDERS, "Role", ready ? mesh::role_name(c.device().role) : "", [this] { pick_role(); });
@@ -194,7 +196,8 @@ void MeshApp::build_radio_tab() {
     focus_key_.clear();
     seen_sig_ = std::to_string(ready) + (me ? me->long_name + me->short_name : "") + names + std::to_string(lan) +
                 std::to_string(c.lora().region) + std::to_string(c.lora().modem_preset) + std::to_string(c.lora().hop_limit) +
-                std::to_string(c.device().role) + std::to_string(c.lora().tx_enabled) + c.metadata().firmware_version;
+                std::to_string(c.device().role) + std::to_string(c.lora().tx_enabled) + c.metadata().firmware_version +
+                std::to_string(c.internet_nodes());
 }
 
 void MeshApp::refresh_radio_tab() {
@@ -211,10 +214,45 @@ void MeshApp::refresh_radio_tab() {
     std::string lan = seen_sig_.empty() ? "" : std::string(1, seen_sig_.find(names) != std::string::npos && !names.empty() ? seen_sig_[seen_sig_.find(names) + names.size()] : '0');
     std::string sig = std::to_string(c.ever_ready()) + (me ? me->long_name + me->short_name : "") + names + lan +
                       std::to_string(c.lora().region) + std::to_string(c.lora().modem_preset) + std::to_string(c.lora().hop_limit) +
-                      std::to_string(c.device().role) + std::to_string(c.lora().tx_enabled) + c.metadata().firmware_version;
+                      std::to_string(c.device().role) + std::to_string(c.lora().tx_enabled) + c.metadata().firmware_version +
+                      std::to_string(c.internet_nodes());
     if (sig == seen_sig_ || !list_.filter().empty()) return;
     focus_key_ = std::to_string(list_.focused());   // the same row, after the redraw
     dirty_ = true;
+}
+
+// ---- Nodes from the internet (MQTT)
+
+void MeshApp::set_internet(bool on) {
+    mesh::Client& c = client();
+    if (!c.ready()) {
+        shell_toast("The radio isn't connected yet");
+        dirty_ = true;
+        return;
+    }
+    if (on == c.internet_nodes()) return;
+    if (!on) {
+        c.set_internet_nodes(false);
+        shell_toast("Radio only. The radio restarts: a few seconds");
+        dirty_ = true;
+        return;
+    }
+    if (c.needs_region()) {
+        shell_toast("Choose your region first: the server sorts nodes by region");
+        dirty_ = true;
+        return;
+    }
+    // What it is, before it's on: a public server. Turning it on only
+    // listens; nothing of ours goes up unless a channel's uplink is on.
+    shell_confirm("See nodes from the internet?",
+                  "Your radio joins Meshtastic's public server over Wi-Fi and hears nodes from across your region. "
+                  "Your own messages stay off it unless you turn on a channel's Send to the internet.",
+                  "Turn on", [this] {
+                      client().set_internet_nodes(true);
+                      shell_toast("On. The radio restarts; nodes arrive over the next minutes (needs Wi-Fi)");
+                      dirty_ = true;
+                  });
+    dirty_ = true;   // the row shows Off until it's confirmed
 }
 
 // ---- Your name
@@ -752,6 +790,12 @@ std::string MeshApp::about_text() {
     row("Nodes", fmt("%d heard in 2 hours, %d known", c.online_count(now()), total < 0 ? 0 : total));
     if (c.queue().maxlen) row("Send queue", fmt("%u of %u free", c.queue().free, c.queue().maxlen));
     row("Position", share_level() ? std::string("shared, ") + kShareNames[share_level()] : "not shared");
+    if (c.internet_nodes()) {
+        std::string server = c.mqtt().address.empty() ? "mqtt.meshtastic.org" : c.mqtt().address;
+        row("Internet", server + fmt(", %d nodes from it", c.mqtt_node_count()));
+    } else {
+        row("Internet", "off (radio only)");
+    }
     s += "\nMessages are kept in ~/.local/share/zeroos/mesh, on this Cardputer only.";
     if (!st_.api.empty()) s += "\nMeshtastic app or command line: " + st_.api + ", port 4403.";
     return s;

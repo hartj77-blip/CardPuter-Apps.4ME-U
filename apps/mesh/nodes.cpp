@@ -13,8 +13,9 @@ using namespace mesh_ui;
 namespace {
 constexpr int kTabH = 14;
 const char* const kSorts[] = {"last heard", "name", "how close on the mesh", "distance"};
-const char* const kFilters[] = {"everyone", "heard in 2 hours", "heard directly", "favourites"};
-constexpr int kNumSorts = 4, kNumFilters = 4;
+const char* const kFilters[] = {"everyone", "heard in 2 hours", "heard directly", "favourites", "by radio only",
+                                "from the internet"};
+constexpr int kNumSorts = 4, kNumFilters = 6;
 
 std::string hex_key(uint32_t num) { return mesh::node_id(num); }
 }  // namespace
@@ -33,6 +34,8 @@ std::vector<uint32_t> MeshApp::sorted_nodes() {
         if (node_filter_ == 1 && !mesh::Client::online(n, t)) continue;
         if (node_filter_ == 2 && !(n.hops == 0 && !n.via_mqtt)) continue;
         if (node_filter_ == 3 && !n.favorite) continue;
+        if (node_filter_ == 4 && n.via_mqtt) continue;
+        if (node_filter_ == 5 && !n.via_mqtt) continue;
         v.push_back(kv.first);
     }
     auto dist = [&](const mesh::Node& n) { return here && n.has_pos ? mesh::distance_m(lat, lon, n.lat, n.lon) : 1e12; };
@@ -105,10 +108,14 @@ void MeshApp::build_nodes_tab() {
                      shell_toast(std::string("Showing ") + kFilters[node_filter_]);
                      dirty_ = true;
                  }),
-                 menu("Refresh the order", 'r', [this] { dirty_ = true; })});
+                 menu("Refresh the order", 'r', [this] { dirty_ = true; }),
+                 menu(c.internet_nodes() ? "Radio only (no internet)" : "Nodes from the internet", 'i',
+                      [this] { set_internet(!client().internet_nodes()); })});
     list_.build(root_, 4, kTabH + 1, kScreenW - 8, kBodyH - kTabH - 2);
     list_.set_empty_text(!c.ever_ready()      ? "Waiting for the radio..."
-                         : node_filter_ == 0 ? "No one heard yet. Nodes appear here as they're heard."
+                         : c.needs_region()  ? "No region set: the radio hears no one. Radio > Region."
+                         : node_filter_ == 0 && !c.internet_nodes() ? "No one in radio range. Internet nodes: Tab, I"
+                         : node_filter_ == 0 ? "None yet: internet nodes take minutes (Wi-Fi)"
                                              : std::string("No nodes: showing ") + kFilters[node_filter_] + " (Tab, V changes it)");
     node_order_ = sorted_nodes();
     long t = now();
@@ -350,6 +357,8 @@ void MeshApp::map_collect(double& lat0, double& lon0, bool& have_me) {
     });
     // Keep the pick on the same node while the order changes under it.
     uint32_t picked = map_sel_ >= 0 && map_sel_ < int(map_nodes_.size()) ? map_nodes_[size_t(map_sel_)] : 0;
+    // The nearest forty: with the internet on there can be hundreds.
+    if (with_pos.size() > 40) with_pos.resize(40);
     map_nodes_ = with_pos;
     map_sel_ = -1;
     for (size_t i = 0; i < map_nodes_.size(); ++i)

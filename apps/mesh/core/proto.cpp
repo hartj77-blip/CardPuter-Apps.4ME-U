@@ -646,6 +646,61 @@ bool decode(std::string_view s, LoRaConfig& c) {
     }
     return r.ok();
 }
+std::string encode(const ModuleConfig& c) {
+    Writer w;
+    if (c.which) w.bytes_always(c.which, c.raw);
+    return w.take();
+}
+bool decode(std::string_view s, ModuleConfig& c) {
+    c = ModuleConfig{};
+    Reader r(s);
+    Field f;
+    while (r.next(f)) {
+        if (f.wire == pb::kBytes) {
+            c.which = f.num;
+            c.raw = f.str();
+        }
+    }
+    return r.ok();
+}
+std::string encode(const MqttConfig& c) {
+    std::string base = c.raw;
+    for (uint32_t n : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 10u}) base = pb::without(base, n);
+    Writer w;
+    w.boolean(1, c.enabled);
+    w.bytes(2, c.address);
+    w.bytes(3, c.username);
+    w.bytes(4, c.password);
+    w.boolean(5, c.encryption_enabled);
+    w.boolean(7, c.tls_enabled);
+    w.bytes(8, c.root);
+    w.boolean(9, c.proxy_to_client);
+    w.boolean(10, c.map_reporting);
+    w.raw(base);
+    return w.take();
+}
+bool decode(std::string_view s, MqttConfig& c) {
+    c = MqttConfig{};
+    c.raw = std::string(s);
+    Reader r(s);
+    Field f;
+    while (r.next(f)) {
+        switch (f.num) {
+        case 1: c.enabled = f.b(); break;
+        case 2: c.address = f.str(); break;
+        case 3: c.username = f.str(); break;
+        case 4: c.password = f.str(); break;
+        case 5: c.encryption_enabled = f.b(); break;
+        case 7: c.tls_enabled = f.b(); break;
+        case 8: c.root = f.str(); break;
+        case 9: c.proxy_to_client = f.b(); break;
+        case 10: c.map_reporting = f.b(); break;
+        default: break;
+        }
+    }
+    return r.ok();
+}
+
 std::string encode(const DeviceConfig& c) {
     std::string base = c.raw;
     for (uint32_t n : {1u, 6u, 7u, 11u}) base = pb::without(base, n);
@@ -763,6 +818,7 @@ std::string encode(const FromRadio& m) {
     case FromRadio::ConfigMsg: s.raw(encode(m.config)); w.sub(5, s); break;
     case FromRadio::ConfigComplete: w.varint_always(7, m.config_complete_id); break;
     case FromRadio::Rebooted: w.varint_always(8, 1); break;
+    case FromRadio::ModuleConfigMsg: s.raw(encode(m.module_config)); w.sub(9, s); break;
     case FromRadio::ChannelMsg: s.raw(encode(m.channel)); w.sub(10, s); break;
     case FromRadio::QueueStatusMsg: s.raw(encode(m.queue_status)); w.sub(11, s); break;
     case FromRadio::Metadata: s.raw(encode(m.metadata)); w.sub(13, s); break;
@@ -788,6 +844,7 @@ bool decode(std::string_view s, FromRadio& m) {
         case 4: decode(f.data, m.node_info); break;
         case 5: decode(f.data, m.config); break;
         case 7: m.config_complete_id = f.u32(); break;
+        case 9: decode(f.data, m.module_config); break;
         case 10: decode(f.data, m.channel); break;
         case 11: decode(f.data, m.queue_status); break;
         case 13: decode(f.data, m.metadata); break;
@@ -836,6 +893,8 @@ std::string encode(const AdminMessage& a) {
     case AdminMessage::SetChannel: s.raw(encode(a.channel)); w.sub(a.which, s); break;
     case AdminMessage::GetConfigResponse:
     case AdminMessage::SetConfig: s.raw(encode(a.config)); w.sub(a.which, s); break;
+    case AdminMessage::GetModuleConfigResponse:
+    case AdminMessage::SetModuleConfig: s.raw(encode(a.module_config)); w.sub(a.which, s); break;
     case AdminMessage::SetFixedPosition: s.raw(encode(a.position)); w.sub(a.which, s); break;
     case AdminMessage::GetMetadataResponse: s.raw(encode(a.metadata)); w.sub(a.which, s); break;
     case AdminMessage::None: break;
@@ -861,6 +920,8 @@ bool decode(std::string_view s, AdminMessage& a) {
         case AdminMessage::SetChannel: decode(f.data, a.channel); break;
         case AdminMessage::GetConfigResponse:
         case AdminMessage::SetConfig: decode(f.data, a.config); break;
+        case AdminMessage::GetModuleConfigResponse:
+        case AdminMessage::SetModuleConfig: decode(f.data, a.module_config); break;
         case AdminMessage::SetFixedPosition: decode(f.data, a.position); break;
         case AdminMessage::GetMetadataResponse: decode(f.data, a.metadata); break;
         default: break;

@@ -173,6 +173,12 @@ void Client::on_from_radio(const std::string& payload, long now) {
             ++config_rev_;
         }
         break;
+    case FromRadio::ModuleConfigMsg:
+        if (f.module_config.which == ModuleConfig::Mqtt) {
+            decode(f.module_config.raw, mqtt_);
+            ++config_rev_;
+        }
+        break;
     case FromRadio::Metadata:
         metadata_ = f.metadata;
         ++config_rev_;
@@ -433,6 +439,10 @@ void Client::on_admin(const MeshPacket& p) {
     if (!decode(p.decoded.payload, a)) return;
     // Answers to things other clients asked can arrive here too; take what's useful.
     if (a.which == AdminMessage::GetConfigResponse) on_config(a.config);
+    if (a.which == AdminMessage::GetModuleConfigResponse && a.module_config.which == ModuleConfig::Mqtt) {
+        decode(a.module_config.raw, mqtt_);
+        ++config_rev_;
+    }
     if (a.which == AdminMessage::GetChannelResponse && a.channel.index >= 0 && a.channel.index < 8) {
         channels_[size_t(a.channel.index)] = a.channel;
         ++config_rev_;
@@ -967,6 +977,54 @@ void Client::set_position_config(const PositionConfig& p) {
     send_admin(a);
     decode(a.config.raw, position_);
     ++config_rev_;
+}
+
+bool Client::internet_nodes() const {
+    const Channel* c = channel(0);
+    return mqtt_.enabled && !mqtt_.proxy_to_client && c && c->settings.downlink_enabled;
+}
+
+int Client::mqtt_node_count() const {
+    int n = 0;
+    for (const auto& kv : nodes_)
+        if (kv.first != me_ && kv.second.via_mqtt) ++n;
+    return n;
+}
+
+void Client::set_mqtt(const MqttConfig& m) {
+    AdminMessage a;
+    a.which = AdminMessage::SetModuleConfig;
+    a.module_config.which = ModuleConfig::Mqtt;
+    a.module_config.raw = encode(m);
+    send_admin(a);
+    decode(a.module_config.raw, mqtt_);
+    ++config_rev_;
+}
+
+void Client::set_internet_nodes(bool on) {
+    const Channel* primary = channel(0);
+    if (!ready_ || !primary) return;
+    begin_edit();
+    MqttConfig m = mqtt_;
+    m.enabled = on;
+    // The radio reaches the server itself, over the Cardputer's network.
+    // (Through the phone is for radios with no network of their own.)
+    m.proxy_to_client = false;
+    // Encrypted, as the public server expects. A server address left empty
+    // is Meshtastic's public one.
+    if (on) m.encryption_enabled = true;
+    set_mqtt(m);
+    Channel c = *primary;
+    c.settings.downlink_enabled = on;
+    set_channel(c);
+    if (on && lora_.ignore_mqtt) {
+        // Set by the radio itself in regions with an airtime limit (Europe):
+        // it would drop everything that came from the server.
+        LoRaConfig l = lora_;
+        l.ignore_mqtt = false;
+        set_lora(l);
+    }
+    commit_edit();
 }
 
 void Client::set_channel(const Channel& c) {

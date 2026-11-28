@@ -218,6 +218,26 @@ struct Config {
     std::string raw;
 };
 
+// ModuleConfig: which module's settings, and their bytes.
+struct ModuleConfig {
+    enum Which : uint32_t { None = 0, Mqtt = 1, Serial = 2, ExternalNotification = 3, StoreForward = 4, RangeTest = 5, TelemetryCfg = 6 };
+    uint32_t which = None;
+    std::string raw;
+};
+
+// The MQTT module: the radio's link to a server on the internet, through
+// which nodes far beyond radio range are heard (and, with a channel's
+// uplink on, hear us). Empty address, username and password mean
+// Meshtastic's public server.
+struct MqttConfig {
+    bool enabled = false;
+    std::string address, username, password;
+    bool encryption_enabled = false, tls_enabled = false;
+    std::string root;
+    bool proxy_to_client = false, map_reporting = false;
+    std::string raw;
+};
+
 struct LoRaConfig {
     bool use_preset = false;
     uint32_t modem_preset = 0;
@@ -259,7 +279,7 @@ struct ClientNotification {
 struct FromRadio {
     enum Which : uint32_t {
         None = 0, Packet = 2, MyInfo = 3, NodeInfoMsg = 4, ConfigMsg = 5, LogRecord = 6, ConfigComplete = 7,
-        Rebooted = 8, ModuleConfig = 9, ChannelMsg = 10, QueueStatusMsg = 11, XModem = 12, Metadata = 13,
+        Rebooted = 8, ModuleConfigMsg = 9, ChannelMsg = 10, QueueStatusMsg = 11, XModem = 12, Metadata = 13,
         MqttProxy = 14, FileInfo = 15, Notification = 16, DeviceUi = 17,
     };
     uint32_t id = 0;
@@ -268,6 +288,7 @@ struct FromRadio {
     MyNodeInfo my_info;
     NodeInfo node_info;
     Config config;
+    ModuleConfig module_config;
     uint32_t config_complete_id = 0;
     Channel channel;
     QueueStatus queue_status;
@@ -277,7 +298,7 @@ struct FromRadio {
     // Part of the answer to want_config (as opposed to live traffic).
     bool is_config() const {
         return which == MyInfo || which == NodeInfoMsg || which == ConfigMsg || which == ConfigComplete ||
-               which == ModuleConfig || which == ChannelMsg || which == Metadata || which == FileInfo ||
+               which == ModuleConfigMsg || which == ChannelMsg || which == Metadata || which == FileInfo ||
                which == DeviceUi || which == 19 /* region_presets */;
     }
 };
@@ -295,8 +316,9 @@ struct AdminMessage {
     enum Which : uint32_t {
         None = 0,
         GetChannelRequest = 1, GetChannelResponse = 2, GetOwnerRequest = 3, GetOwnerResponse = 4,
-        GetConfigRequest = 5, GetConfigResponse = 6, GetMetadataRequest = 12, GetMetadataResponse = 13,
-        SetOwner = 32, SetChannel = 33, SetConfig = 34,
+        GetConfigRequest = 5, GetConfigResponse = 6, GetModuleConfigRequest = 7, GetModuleConfigResponse = 8,
+        GetMetadataRequest = 12, GetMetadataResponse = 13,
+        SetOwner = 32, SetChannel = 33, SetConfig = 34, SetModuleConfig = 35,
         RemoveByNodenum = 38, SetFavorite = 39, RemoveFavorite = 40, SetFixedPosition = 41,
         RemoveFixedPosition = 42, SetIgnored = 47, RemoveIgnored = 48,
         BeginEdit = 64, CommitEdit = 65,
@@ -308,6 +330,7 @@ struct AdminMessage {
     User user;
     Channel channel;
     Config config;
+    ModuleConfig module_config;
     Position position;
     DeviceMetadata metadata;
 };
@@ -329,6 +352,8 @@ std::string encode(const ChannelSettings&);      // from `raw` plus the named fi
 std::string encode(const Channel&);
 std::string encode(const Config&);
 std::string encode(const LoRaConfig&);           // from `raw` plus the named fields
+std::string encode(const ModuleConfig&);
+std::string encode(const MqttConfig&);           // from `raw` plus the named fields
 std::string encode(const DeviceConfig&);
 std::string encode(const PositionConfig&);
 std::string encode(const QueueStatus&);
@@ -355,6 +380,8 @@ bool decode(std::string_view, ChannelSettings&);
 bool decode(std::string_view, Channel&);
 bool decode(std::string_view, Config&);
 bool decode(std::string_view, LoRaConfig&);
+bool decode(std::string_view, ModuleConfig&);
+bool decode(std::string_view, MqttConfig&);
 bool decode(std::string_view, DeviceConfig&);
 bool decode(std::string_view, PositionConfig&);
 bool decode(std::string_view, QueueStatus&);

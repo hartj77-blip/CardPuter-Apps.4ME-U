@@ -427,7 +427,7 @@ cat /run/user/$(id -u)/zeroos-tv-video.log
 ones), that mpv's GPU output starts on the vc4 card while ZeroShell holds the
 LCD, how smooth 720p is, and plugging in and out during a video. One report so
 far (2.4.0): the TV found a signal but stayed blank while the Cardputer said
-"Playing on the TV"; 2.6.0 names the connector, gives up after 45 s and keeps
+"Playing on the TV"; 2.5.1 names the connector, gives up after 45 s and keeps
 a fuller log, to find out why.
 
 ### What the server sends

@@ -153,7 +153,7 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
@@ -325,12 +325,12 @@ Terminal, SSH, or another computer.
 
 | Folder or file | What's in it | Written by |
 | --- | --- | --- |
-| `~/Notes/` | Your notes (`notes.txt` and any more you make) | Notes |
+| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what Camera's QR reader saved | Notes, Camera |
 | `~/Documents/waypoints.txt` | Spots you saved, one per line | Maps |
 | `~/Documents/Tracks/` | Recorded tracks, as GPX | Maps |
-| `~/Maps/` | Maps you add (a `.zmap`, `.search` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
+| `~/Maps/` | Maps you add (a `.zmap`, `.search`, `.addr` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
 | `~/Documents/logbook.adi` | Your radio contacts, as ADIF | RF Tools (Logbook, FT8) |
-| `~/Recordings/` | Voice notes (16 kHz WAV), and packet captures (`.pcap`) | Recorder, Net Tools (Capture) |
+| `~/Recordings/` | Voice notes (16 kHz WAV), packet captures (`.pcap`) and raw radio recordings from the spectrum | Recorder, Net Tools (Capture), RF Tools (Spectrum) |
 | `~/Music/` | Music to play, and what Car's USB stick mode copies | you; Media and Car read it |
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
 | `~/Pictures/DCIM/Camera/` | Photos | Camera |
@@ -349,9 +349,11 @@ Terminal, SSH, or another computer.
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
 | `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
 | `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
+| `~/.config/zeroos/mesh.conf` | Mesh's settings (mode 600) | Mesh |
+| `~/.config/zeroos/car-usb` | Which USB mode Car has on | Car |
 | `~/Documents/Mesh/` | Chats you saved as text | Mesh |
 | `~/.config/zeroos/jellyfin-mpv.conf` | The sign-in header and start point for a video on a TV or Dock's monitor (mode 600) | Jellyfin |
-| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches and Play on TV, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
+| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches, Play on TV and audio and subtitle languages, Maps' last view, destination, units and colours, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
 
 Removing an app never deletes these. Sync shares **Notes**, **Documents** and **Recordings** with
 your other devices, so if Sync is on, packet captures and your logbook travel too.
@@ -541,7 +543,9 @@ Everything it can set:
 
 An app's optional `prepare.sh` runs before packing to fetch or build what `payload()` needs:
 IR Remote builds its code database from Flipper-IRDB, Remote fetches Tailscale's signing key,
-Mesh fetches Meshtastic's key and checks it against a pinned fingerprint.
+Mesh fetches Meshtastic's key and checks it against a pinned fingerprint, Maps builds its map,
+search index and house numbers from OpenStreetMap, Car builds iPod mode's kernel driver and
+program, and Bjorn and Ragnar fetch their source at a pinned commit.
 
 A settings file that belongs to another package (Maps replaces gpsd's `/etc/default/gpsd`) goes in
 the package under `/usr/share/zeroos/app-overrides/<id>/`. Installing copies it into place and
@@ -699,7 +703,7 @@ against the pin only.
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
 | App script tests | `apps/<id>/tests/*-test.sh`: Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |

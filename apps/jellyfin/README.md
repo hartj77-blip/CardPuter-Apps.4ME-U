@@ -406,6 +406,9 @@ time and the volume; the TV shows mpv's progress bar when you pause or seek.
 - If the TV can't be used (Dock mode has the port, mpv can't start on it), the
   video plays on the built-in screen and a note says why. It doesn't try the
   TV by itself again until it is plugged in again.
+- If the TV stays blank (mpv runs, but no picture has come after 45 seconds,
+  which is long enough for a server to start converting a film), the app
+  gives up on the TV the same way, with what went wrong.
 - The Cardputer's screen may go off while the TV plays. Turning it face down
   doesn't pause a video on the TV.
 - Sound stays on the Cardputer's speaker, headphones or Bluetooth, like the
@@ -420,11 +423,24 @@ there. While a video is open the app says the HDMI port is its own
 (`$XDG_RUNTIME_DIR/zeroos-hdmi-app`), so ZeroShell doesn't open Dock when the
 TV is plugged in. That needs a ZeroOS newer than 0.5.1. On an older one,
 plugging in during a video opens Dock; with the TV plugged in first, any
-ZeroOS works. mpv's errors go to `$XDG_RUNTIME_DIR/zeroos-tv-video.log`.
+ZeroOS works. mpv is told the HDMI connector by name (`HDMI-A-1`): the same
+card has a composite TV-out, which mpv would otherwise take when it looks
+connected.
+
+**If the TV stays blank**, mpv's messages for the last video on the TV (its
+warnings and errors, and which output, mode and decoder it used) are in
+`$XDG_RUNTIME_DIR/zeroos-tv-video.log`. On the Cardputer, in **Terminal**:
+
+```sh
+cat /run/user/$(id -u)/zeroos-tv-video.log
+```
 
 **To confirm on a device:** the picture on a real TV (720p and 1080p-only
 ones), that mpv's GPU output starts on the vc4 card while ZeroShell holds the
-LCD, how smooth 720p is, and plugging in and out during a video.
+LCD, how smooth 720p is, and plugging in and out during a video. One report so
+far (2.4.0): the TV found a signal but stayed blank while the Cardputer said
+"Playing on the TV"; 2.5.1 names the connector, gives up after 45 s and keeps
+a fuller log, to find out why.
 
 ### What the server sends
 

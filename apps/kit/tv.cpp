@@ -291,8 +291,17 @@ void tv_release() {
 
 // ---- A video on the TV
 
-std::vector<std::string> tv_mpv_args(const std::string& card, const std::string& mode, const std::string& ipc,
-                                     const TvVideoOptions& o) {
+std::string tv_connector_name(const std::string& sysfs_name) {
+    auto dash = sysfs_name.find('-');
+    if (sysfs_name.rfind("card", 0) != 0 || dash == std::string::npos) return "";
+    std::string n = sysfs_name.substr(dash + 1);
+    return n.rfind("HDMI-", 0) == 0 ? n : "";
+}
+
+std::string tv_log_file() { return runtime_dir() + "/zeroos-tv-video.log"; }
+
+std::vector<std::string> tv_mpv_args(const std::string& card, const std::string& connector, const std::string& mode,
+                                     const std::string& ipc, const TvVideoOptions& o) {
     std::vector<std::string> a = {
         "mpv",
         // The HDMI card only: the GPU scales (the drm output if it can't).
@@ -303,9 +312,10 @@ std::vector<std::string> tv_mpv_args(const std::string& card, const std::string&
         // Worked from the Cardputer: no keys of its own, quit at the end.
         "--input-ipc-server=" + ipc, "--input-default-bindings=no", "--input-terminal=no",
         "--idle=no", "--keep-open=no", "--force-window=yes",
-        // Only errors, for the log.
-        "--msg-level=all=error", "--term-osd=no",
+        // For the log: warnings, and which output, mode and decoder it used.
+        "--msg-level=all=warn,vo=v,vd=v", "--term-osd=no",
     };
+    if (!connector.empty()) a.push_back("--drm-connector=" + connector);
     if (!mode.empty()) a.push_back("--drm-mode=" + mode);
     if (!o.include.empty()) a.push_back("--include=" + o.include);
     if (o.start_s > 0) a.push_back("--start=" + std::to_string(o.start_s));
@@ -382,14 +392,16 @@ bool TvVideo::open(const TvVideoOptions& o, std::string& error) {
     std::string mode = tv_pick_mode(read_lines(drm_dir() + "/" + conn + "/modes"));
     ipc_ = runtime_dir() + "/zeroos-tv-" + std::to_string(long(getpid())) + ".sock";
     std::remove(ipc_.c_str());
-    std::vector<std::string> args = tv_mpv_args(card, mode, ipc_, o);
+    std::vector<std::string> args = tv_mpv_args(card, tv_connector_name(conn), mode, ipc_, o);
+    first_picture_ms_ = unsigned(std::max(1, o.first_picture_s)) * 1000;
+    pictured_ = false;
 
     // Everything the child needs, made before fork: after it, only calls
     // that are safe in a copy of a threaded process.
     std::vector<char*> argv;
     for (auto& s : args) argv.push_back(const_cast<char*>(s.c_str()));
     argv.push_back(nullptr);
-    std::string log = runtime_dir() + "/zeroos-tv-video.log";
+    std::string log = tv_log_file();
     int out = ::open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);
     pid_t parent = getpid();
@@ -479,8 +491,17 @@ void TvVideo::poll() {
             TvVideoState before = st_;
             tv_apply_mpv_line(st_, line);
             if (st_.finished != before.finished || st_.error != before.error) ended_ = true;
+            if (line.find("\"playback-restart\"") != std::string::npos) pictured_ = true;
         }
         if (in_.size() > 65536) in_.clear();   // not mpv talking
+    }
+    // Running, but nothing has played: the TV stays blank. Give up and say
+    // what mpv logged, so the app can play it elsewhere.
+    if (!pictured_ && pid_ > 0 && now_ms() - started_at_ > first_picture_ms_) {
+        std::string why = last_error_line();
+        close();
+        st_.error = "Nothing showed on the TV" + (why.empty() ? std::string() : ": " + why);
+        return;
     }
     int status = 0;
     if (waitpid(pid_, &status, WNOHANG) == pid_) {
@@ -489,11 +510,21 @@ void TvVideo::poll() {
         if (!ended_ && st_.error.empty() && !st_.finished) {
             // It quit without saying why: the last error it logged.
             why = "The TV player stopped";
-            auto lines = read_lines(runtime_dir() + "/zeroos-tv-video.log");
-            if (!lines.empty()) why += ": " + lines.back().substr(0, 100);
+            std::string last = last_error_line();
+            if (!last.empty()) why += ": " + last;
         }
         finish(why);
     }
+}
+
+// The last thing mpv logged that says something failed, else its last line.
+std::string TvVideo::last_error_line() const {
+    auto lines = read_lines(tv_log_file());
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+        if (it->find("rror") != std::string::npos || it->find("ailed") != std::string::npos ||
+            it->find("annot") != std::string::npos || it->find("not ") != std::string::npos)
+            return it->substr(0, 100);
+    return lines.empty() ? "" : lines.back().substr(0, 100);
 }
 
 void TvVideo::finish(const std::string& error) {
@@ -555,6 +586,7 @@ void TvVideo::poll() {}
 void TvVideo::connect() {}
 void TvVideo::send(const std::string&) {}
 void TvVideo::finish(const std::string&) {}
+std::string TvVideo::last_error_line() const { return ""; }
 void TvVideo::pause(bool) {}
 void TvVideo::seek(int, bool) {}
 void TvVideo::show_progress() {}

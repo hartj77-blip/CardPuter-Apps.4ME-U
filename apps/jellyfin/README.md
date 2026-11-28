@@ -6,7 +6,7 @@ and works like Jellyfin's own apps: the near-black dark theme, the
 purple-to-blue logo, **cover art everywhere**, a home screen of card rows
 (My Media, Continue Watching, Next Up, what is new in each library), poster
 grids, a page for each album, film and episode, a search that finds as you
-type, and a now-playing bar along the bottom.
+type, a now-playing bar along the bottom, and a full player for music.
 
 Nothing waits on the server with the screen frozen: lists, searches and
 covers are fetched in the background and the screen fills in as they arrive.
@@ -158,6 +158,7 @@ On the **home screen**, letters are shortcuts:
 | Arrows | Move between cards and rows |
 | Enter | Open; play, on Continue Watching and Next Up |
 | F | Search |
+| Y | The player (Now playing), while music plays |
 | Space | Pause / resume the music |
 | N / P | Next / previous track |
 | + / - | Volume |
@@ -194,21 +195,44 @@ previous track.
 
 ## Playing music
 
-Playing a track queues the rest of the album or playlist after it. The playing
-track is marked with a speaker, and the bar along the bottom shows it with
-its cover, its time and a blue progress line. **Now playing** in the menu
-(**Tab**, then **Y**) opens the player: the cover large, the track, artist
-and album, and the time.
+Playing a track queues the rest of the album or playlist after it and opens
+the **player**, as Jellyfin's own apps do (Esc goes back to the list you
+played from). The playing track is marked with a speaker in its list, and
+while you look round the rest of the app the bar along the bottom shows it
+with its cover, its time and a blue progress line. **Y** on the home screen
+(or **Now playing** in any menu, Tab then Y) opens the player again.
+
+```
+ < Now playing                                   Q (J)
+ +----------+  Tunnel Lights
+ |          |  Synthwave Demos
+ |  cover   |  Night Drive · 2019
+ |          |  =====-----------------------
+ +----------+  0:42 / 2:52          |<  (||)  >|
+ Up next: Last Petrol Station - Synthwave Demos   2 of 4
+```
+
+The page takes the colour of the cover, fading to black, as Jellyfin's player
+stands on its blurred cover.
 
 | Key, in the player | Does |
 | --- | --- |
 | Space or Enter | Pause / resume |
-| Left / Right, or P / N | Previous / next track |
+| Left / Right, or P / N | Previous / next track. Previous past the first few seconds goes back to the start of the track, as in Jellyfin |
 | Up / Down, or + / - | Volume |
-| Tab | The menu: Open the album (A), Search (F), Stop music (T) |
+| Q | The queue: every track in order, the playing one marked. Enter plays from the one you pick and goes back to the player |
+| V | Add the track to your favourites, or take it off |
+| A | Open the track's album |
+| Backspace or Esc | Back |
+| Tab | The menu, with also: Shuffle the queue (S), Search (F), Stop music (T) |
+
+**Shuffle the queue** keeps the playing track first and shuffles the rest
+after it. ZeroShell's player takes a new queue only by starting it, so the
+playing track starts again from its beginning.
 
 The queue belongs to ZeroShell, not the app, so music carries on to the next
-track after you leave the app and while the screen is off. Wi-Fi stays on
+track after you leave the app and while the screen is off; come back and **Y**
+opens the player where it is, with its cover and what is up next. Wi-Fi stays on
 while something is playing. The media keys (Fn + Q, W, E) and a Bluetooth
 headset's or car's buttons work everywhere.
 
@@ -219,15 +243,16 @@ converts anything else to mp3.
 
 A film, an episode or a video opens its **page** first, as in Jellyfin's own
 apps: the poster or still, the year, how long it is, its rating, whether you
-have watched it, and its description.
+have watched it, its description and, when it has more than one language or
+any subtitles, which it will play with.
 
 ```
  < Sintel
  +------+  Sintel
  |      |  2010 · 15m · PG · 7.4 / 10
  |poster|  A lonely young woman, Sintel, helps and
- |      |  befriends a dragon, whom she calls Scales...
- +------+
+ +------+  befriends a dragon, whom she calls...
+ ♫ Japanese - AAC - Stereo    CC English - SUBRIP
  [> Resume 5:00] [Restart] [Watched] [Favourite]
 ```
 
@@ -237,13 +262,53 @@ have watched it, and its description.
 | Left / Right | Choose a button |
 | Space | Play, or resume |
 | R | From the start |
+| A | Choose the audio language, from a list |
+| C | Choose subtitles (or Off), from a list |
 | W | Mark as watched, or not |
 | V | Add to favourites, or take off |
 | Backspace or Esc | Back |
 
-The video plays across the app area above the soft-key bar (16:9 fills
-242 x 136 pixels), with the sound on the speaker, the headphone jack or
-Bluetooth, whichever music would use.
+### Languages and subtitles
+
+The page lists the video's audio tracks and subtitles as the server names
+them (*English - AAC - Stereo*, *Spanish - SUBRIP*); subtitles marked
+*signs only* are the forced ones, for signs and foreign-language lines.
+
+- **The server burns the subtitles into the picture.** Any kind of subtitle
+  works this way (text or picture subtitles from a disc), on the Cardputer's
+  screen and on a TV alike. It means the server converts the video while you
+  watch, which a server that would otherwise pass the file through has to do
+  then.
+- **Your choice is kept, by language.** Pick Japanese audio and English
+  subtitles once, and the next film or episode that has them starts with
+  them, as Jellyfin's own apps remember a choice. Pick Off and subtitles stay
+  off.
+- A video started straight from Continue Watching or Next Up asks the server
+  for its tracks first, so the same choice applies to it.
+- **While it plays**, A steps to the next audio track and C to the next
+  subtitles (Off, each one, Off again). The video starts again from where it
+  was with the new choice, after a moment of loading, and the new choice is
+  kept the same way.
+
+The video has the **whole screen**, as a game does: the status bar and the
+soft-key bar step aside, and a 16:9 picture fills 302 x 170 pixels, about
+1.6 times what it had above the bars. The sound is on the speaker, the
+headphone jack or Bluetooth, whichever music would use.
+
+```
+ +--------------------------------------------+--+
+ |                                            |> |   play or pause
+ |                                            || |
+ |                  picture                   || |   how far it has got,
+ |                 302 x 170                  || |   top to bottom
+ |                                            |  |
+ |                                            |<)|   the volume
+ +--------------------------------------------+--+
+```
+
+The 18 pixels left on the right are a rail that is always there: play or
+pause at the top, a blue line that fills downwards as the video plays, and
+the volume at the bottom.
 
 | Key, while it plays | Does |
 | --- | --- |
@@ -252,12 +317,17 @@ Bluetooth, whichever music would use.
 | Fn + W / Fn + E | Back 10 / forward 30 seconds |
 | Down / Up | Back / forward a minute |
 | R | From the start |
+| A | The next audio track |
+| C | The next subtitles (Off, each one, Off again) |
 | + / - | Volume |
 | M | Play it on the TV, or back on this screen ([On a TV](#on-a-tv)); in Dock mode, on the monitor's desktop |
 | Esc or S | Stop |
 
-Any key shows the title, time and progress for three seconds; they stay up
-while paused or loading.
+Any key shows the title, time and progress along the bottom of the picture
+for three seconds; they stay up while paused or loading. Paused, a line under
+them says what the keys do, since the soft-key bar is out of sight. Tab still
+opens the menu, and 0 the key sheet; messages such as *Resuming at 12:34*
+show on the picture.
 
 - **Continue Watching** on the home screen picks up where you stopped, on
   whichever device that was.
@@ -342,7 +412,10 @@ libraries, Continue Watching, what is new in a library).
 
 ## Limits
 
-- No subtitle or audio track choice (the server's defaults are used).
+- Subtitles are burned in by the server, not drawn by the Cardputer, so
+  changing them restarts the stream from where it was.
+- Music can't be fast-forwarded or rewound within a track (ZeroShell's player
+  has no seek for streams yet); video can.
 - No photos, e-books or Live TV; people and genres aren't in the search.
 - Video needs Wi-Fi that keeps up with about 1 Mbit/s.
 - Names in scripts the built-in font lacks (Chinese, Japanese, Cyrillic...)
@@ -392,7 +465,9 @@ Tests, all run in CI:
   server. It signs in over real HTTP and checks what the app asked for and
   what it drew: the token in every request's header and in no address, the
   covers on the screen and kept for the next visit, a library of 230 in three
-  pages, one search request for each kind of thing, a favourite reaching the
+  pages, one search request for each kind of thing, playing a track opening
+  the player with its cover and the queue picking another, a film's languages
+  and subtitles listed and the choice kept, a favourite reaching the
   server, signing out, a refused token, and a server from before 10.9.
 
 To try the app on a PC without a server, run the stand-in and sign in to it

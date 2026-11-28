@@ -14,11 +14,18 @@
 //   Tracks    List (ui/list_view.h): an album or playlist, its cover beside
 //             its tracks. Typing narrows, 1 to 9 pick, Enter plays
 //   Details   Control: a film or episode. Left / Right choose a button,
-//             Enter presses it; R from the start, W watched, V favourite
+//             Enter presses it; R from the start, W watched, V favourite,
+//             A the audio language, C subtitles (a list to pick from)
 //   Search    Text: results arrive as you type, a row for each kind of thing
-//   Playing   Control: the track that is playing, with its cover
-//   Video     Control: Enter or Space pause, Left / Right -/+10 s, Up / Down
-//             +/-1 min, R from the start, M on the TV (or back), S or Esc stop
+//   Playing   Control: the track that is playing: its cover large, on a page
+//             tinted with it; Space pause, Left / Right previous / next,
+//             Up / Down volume, Q the queue, V favourite. It opens when you
+//             play music; Y on Home opens it again
+//   Video     Control, on the whole screen: the picture 302 x 170 and a rail
+//             on the right (play or pause, progress, volume). Enter or Space
+//             pause, Left / Right -/+10 s, Up / Down +/-1 min, R from the
+//             start, A next audio track, C next subtitles, M on the TV (or
+//             back), S or Esc stop
 // Fn + Q / W / E, the keyboard's media keys, work everywhere.
 //
 // Nothing waits on the network on the screen's thread: lists, searches and
@@ -69,10 +76,14 @@ constexpr int kH = kBodyH;            // the soft-key bar takes the bottom
 constexpr int kHeadH = 20;
 constexpr int kNowH = 18;             // the now-playing bar
 
-// The video picture: the app area above the soft-key bar. 16:9 fills it
-// at 242 x 136.
-constexpr int kVidW = kScreenW;
-constexpr int kVidH = kBodyH;
+// A video has the whole screen, status bar and soft-key bar included (as a
+// game does): the picture on the left, 16:9 filling it at 302 x 170, and a
+// rail 18 px wide on the right with play or pause, how far it has got and
+// the volume.
+constexpr int kRailW = 18;
+constexpr int kVidW = kScreenW - kRailW;
+constexpr int kVidH = kScreenH;
+constexpr int kRailTrackH = 118;   // the rail's progress line
 // What we ask the server for: a picture about the size of the screen (it
 // scales down, never up) at a bitrate Wi-Fi on a Pi Zero 2 keeps up with.
 constexpr int kStreamW = 427, kStreamH = 240, kStreamKbps = 700;
@@ -195,6 +206,19 @@ Item pseudo(const std::string& name, const std::string& what) {
     return it;
 }
 
+// The music the app queued, as the server described it: each track's name,
+// album and cover, and the queue in order. It outlives the app's screen
+// (the module stays loaded while ZeroShell runs), so leaving Jellyfin and
+// coming back still finds the queue and the covers of what is playing.
+struct MusicState {
+    std::vector<Item> queue;
+    std::unordered_map<std::string, Item> by_url;   // stream address -> track
+};
+MusicState& music() {
+    static MusicState m;
+    return m;
+}
+
 class JellyfinApp : public App {
 public:
     ~JellyfinApp() override {
@@ -257,7 +281,7 @@ public:
         switch (key) {
             case kKeyPlayPause: pause(); return true;
             case kKeyNextTrack: player_step(+1); return true;
-            case kKeyPrevTrack: player_step(-1); return true;
+            case kKeyPrevTrack: previous(); return true;
         }
         Level* l = top();
         if (!l) return home_key(key);
@@ -267,6 +291,7 @@ public:
             case Level::Detail: return detail_key(*l, key);
             case Level::Search: return search_key(*l, key);
             case Level::Playing: return playing_key(key);
+            case Level::Pick: return pick_key(key);
         }
         return false;
     }
@@ -293,9 +318,13 @@ public:
     }
 
 private:
+    // Where a video goes: the TV when one is plugged in and Play on TV is
+    // on (Auto), or as asked. A TV that can't be used falls back to here.
+    enum class Where { Auto, Screen, Tv };
+
     // One screen above Home; the stack of them is where you are.
     struct Level {
-        enum Type { Grid, Tracks, Detail, Search, Playing } type = Grid;
+        enum Type { Grid, Tracks, Detail, Search, Playing, Pick } type = Grid;
         uint32_t serial = 0;        // names the level to work that comes back later
         std::string title;
         Query query;
@@ -307,6 +336,8 @@ private:
         Item parent;                // Tracks: the album or playlist. Detail: the item itself
         int focus = -1;             // the card or row to select when it is drawn
         std::string typed;          // Tracks: what was typed to narrow the list
+        bool queue = false;         // Tracks: the play queue, not an album
+        bool pick_sub = false;      // Pick: subtitles, else the audio track
         // Detail: the list it was opened from, so an episode can go on to the next.
         std::vector<Item> siblings;
         int at = 0;
@@ -465,9 +496,17 @@ private:
         }
         if (it.kind == Kind::Episode && it.season == 1) it.played = true;
         if (it.kind == Kind::Movie && it.name == "Big Buck Bunny") it.played = true;
-        if (it.playable_video())
+        if (it.playable_video()) {
             it.overview = "This is the simulator, with no server behind it. On your own Jellyfin, "
                           "the description of " + it.name + " shows here.";
+            // Tracks to choose from, as a film with a second language has.
+            it.tracks = {{1, false, "eng", "English - AAC - Stereo - Default", true, false},
+                         {2, false, "jpn", "Japanese - AAC - 5.1", false, false},
+                         {3, true, "eng", "English - SUBRIP", false, false},
+                         {4, true, "spa", "Spanish - SUBRIP", false, false},
+                         {5, true, "eng", "English - Forced - PGSSUB", false, true}};
+            it.tracks_known = true;
+        }
         return it;
     }
 
@@ -671,6 +710,7 @@ private:
     void update_header() {
         Level* l = top();
         bool home = !l, search = l && l->type == Level::Search;
+        lv_obj_set_style_bg_color(header_, c(kJfBg), 0);   // the player tints it
         vis(logo_, home);
         vis(word_, home);
         vis(back_, !home);
@@ -700,6 +740,8 @@ private:
             a.push_back({"Pause", 0, "Space", nullptr});
             a.push_back({"Seek 1 min", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
             a.push_back({"From the start", 'r', "R", [this] { video_restart(); }});
+            a.push_back({"Audio track", 'a', "A", [this] { video_step_track(false); }});
+            a.push_back({"Subtitles", 'c', "C", [this] { video_step_track(true); }});
             a.push_back({"Volume", 0, "+ -", nullptr});
             shell_set_actions(std::move(a));
             return;
@@ -712,7 +754,7 @@ private:
         Level* l = top();
         const bool playing = !hal().playback().path.empty();
         auto common = [&] {
-            a.push_back({"Now playing", 'y', nullptr, [this] { open_playing(); }, playing});
+            if (top()) a.push_back({"Now playing", 'y', nullptr, [this] { open_playing(); }, playing});
             a.push_back({tv_wanted() ? "Play on TV: On" : "Play on TV: Off", 'e', nullptr, [this] {
                 prefs::set_int("jellyfin.tv", tv_wanted() ? 0 : 1);
                 shell_toast(tv_wanted() ? "Videos play on a TV when one is plugged in" : "Videos play on this screen");
@@ -726,6 +768,8 @@ private:
         if (!l) {
             a.push_back({"Open", 0, "Enter", nullptr});
             a.push_back({"Search", 'f', "F", [this] { open_search(); }});
+            // With music on, the bar says how to get to the player.
+            a.push_back({"Now playing", 'y', playing ? "Y" : nullptr, [this] { open_playing(); }, playing});
             a.push_back({"Pause", 0, "Space", nullptr});
             a.push_back({"Next", 'n', "N", [] { player_step(+1); }});
             a.push_back({"Previous", 'p', "P", [] { player_step(-1); }});
@@ -736,7 +780,7 @@ private:
             a.push_back({"Back", 0, "Esc", nullptr});
             a.push_back({"Pause", 'u', "Space", [this] { pause(); }});
             if (l->type == Level::Tracks) {
-                a.push_back({"Play all", 'a', nullptr, [this] { play_all(false); }});
+                a.push_back({l->queue ? "Play from the start" : "Play all", 'a', nullptr, [this] { play_all(false); }});
                 a.push_back({"Shuffle", 's', nullptr, [this] { play_all(true); }});
                 a.push_back({l->parent.favorite ? "Not a favourite" : "Favourite", 'v', nullptr,
                              [this] { toggle_favorite_parent(); }, !l->parent.id.empty()});
@@ -750,24 +794,38 @@ private:
             common();
         } else if (l->type == Level::Detail) {
             const Item& it = l->parent;
-            // The bar has room for two or three; V works too, and is in the menu.
+            // The bar has room for three: the tracks when there is a choice
+            // to make; the rest work as well and are in the menu.
             const bool part = it.resume_s > 0;
+            const bool choice = has_choice(it);
             a.push_back({part ? "Resume" : "Play", 0, "Enter", nullptr});
-            a.push_back({"Restart", 'r', part ? "R" : nullptr, [this] { detail_play(true); }});
-            a.push_back({it.played ? "Not watched" : "Watched", 'w', "W", [this] { detail_toggle(false); }});
+            a.push_back({"Subtitles", 'c', choice ? "C" : nullptr, [this] { open_pick(true); }, choice});
+            a.push_back({"Audio", 'a', choice ? "A" : nullptr, [this] { open_pick(false); }, choice});
+            a.push_back({"Restart", 'r', part && !choice ? "R" : nullptr, [this] { detail_play(true); }});
+            a.push_back({it.played ? "Not watched" : "Watched", 'w', choice ? nullptr : "W", [this] { detail_toggle(false); }});
             a.push_back({it.favorite ? "Not a favourite" : "Favourite", 'v', nullptr, [this] { detail_toggle(true); }});
             a.push_back({"Search", 'f', nullptr, [this] { open_search(); }});
             common();
+        } else if (l->type == Level::Pick) {
+            a.push_back({"Choose", 0, "Enter", nullptr});
+            a.push_back({"Back", 0, "Esc", nullptr});
+            a.push_back({"Move", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
         } else if (l->type == Level::Search) {
             a.push_back({"Open", 0, "Enter", nullptr});
             a.push_back({"Back", 0, "Esc", nullptr});
             a.push_back({"Move", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
             common();
         } else {   // Playing
+            const bool fav = play_.item.favorite;
             a.push_back({"Pause", 0, "Space", nullptr});
-            a.push_back({"Previous", 'p', "P", [] { player_step(-1); }});
-            a.push_back({"Next", 'n', "N", [] { player_step(+1); }});
+            a.push_back({"Skip", 0, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, nullptr});
+            a.push_back({"Queue", 'q', "Q", [this] { open_queue(); }});
+            a.push_back({"Previous", 'p', nullptr, [this] { previous(); }});
+            a.push_back({"Next", 'n', nullptr, [] { player_step(+1); }});
             a.push_back({"Volume", 0, "+ -", nullptr});
+            a.push_back({fav ? "Not a favourite" : "Favourite", 'v', nullptr, [this] { playing_favorite(); },
+                         !play_.item.id.empty()});
+            a.push_back({"Shuffle the queue", 's', nullptr, [this] { shuffle_queue(); }, queue_.size() > 1});
             a.push_back({"Open the album", 'a', nullptr, [this] { open_playing_album(); }});
             a.push_back({"Search", 'f', nullptr, [this] { open_search(); }});
             a.push_back({"Stop music", 't', nullptr, [this] {
@@ -845,6 +903,7 @@ private:
         else if (l->type == Level::Tracks) build_tracks(*l);
         else if (l->type == Level::Detail) build_detail(*l);
         else if (l->type == Level::Search) build_search(*l);
+        else if (l->type == Level::Pick) build_pick(*l);
         else build_playing();
         if (input_) lv_obj_move_foreground(input_);
         lv_obj_move_foreground(now_);
@@ -1050,6 +1109,7 @@ private:
             case 'n': case 'N': player_step(+1); return true;
             case 'p': case 'P': player_step(-1); return true;
             case 'f': case 'F': open_search(); return true;
+            case 'y': case 'Y': open_playing(); return true;
             case '+': case '=':
                 h.set_volume(std::min(100, h.volume() + 5));
                 return true;
@@ -1074,6 +1134,9 @@ private:
             home_loaded_ = false;
             home_loading_ = false;
             load_home();
+            show();
+        } else if (l->type == Level::Tracks && l->queue) {
+            l->items = queue_;
             show();
         } else if (l->type == Level::Grid || l->type == Level::Tracks) {
             reload(*l);
@@ -1229,7 +1292,7 @@ private:
             case Kind::Movie:
             case Kind::Episode:
             case Kind::Video:
-                if (play) open_video(items, i);
+                if (play) play_video(items, i);
                 else open_detail(items, i);
                 break;
             case Kind::Track: play_tracks(items, i, false); break;
@@ -1413,7 +1476,7 @@ private:
         int x = 4;
         if (cover) {
             // The cover, and under it who and when.
-            int side = std::min(68, page_h() - 34);
+            int side = std::min(68, page_h() - 37);
             build_side(l.parent, Shape::Square, side, side);
             lv_obj_set_x(side_.box, 4 + (kSideW - side) / 2);
             lv_obj_t* who = dots_label(page_, &zs_font_12, kJfText, kSideW, 1);
@@ -1510,13 +1573,53 @@ private:
             q.push_back({url, t.name, t.detail, t.duration_s, header});
         }
         queue_ = tracks;
-        if (!player_play(std::move(q), at)) shell_toast("Can't play " + tracks[size_t(at)].name);
-        show();
+        if (!player_play(std::move(q), at)) {
+            shell_toast("Can't play " + tracks[size_t(at)].name);
+            show();
+            return;
+        }
+        // As in Jellyfin's own apps, starting music shows its player. Esc
+        // goes back to the list it was started from.
+        open_playing();
+    }
+
+    // Start the queue the app knows (queue_) again at `at`: a track picked in
+    // the queue, or the one playing from its start.
+    bool start_queue(int at) {
+        if (at < 0 || at >= int(queue_.size())) return false;
+        std::vector<QueueItem> q;
+        const std::string header = auth();
+        for (const Item& t : queue_) {
+            std::string url = jf::stream_url(jf_, t.id);
+            by_url_[url] = t;
+            q.push_back({url, t.name, t.detail, t.duration_s, header});
+        }
+        return player_play(std::move(q), at);
+    }
+
+    // Where the track that is playing is in queue_; -1 if the app didn't
+    // queue it (another app did, or the queue changed since).
+    int queue_at() const {
+        const QueueItem* q = player_current();
+        if (!q) return -1;
+        for (size_t i = 0; i < queue_.size(); ++i)
+            if (jf::stream_url(jf_, queue_[i].id) == q->path) return int(i);
+        return -1;
+    }
+
+    // Previous, as in Jellyfin: past the first few seconds, back to the start
+    // of this track; otherwise the one before.
+    void previous() {
+        PlaybackState pb = hal().playback();
+        int at = queue_at();
+        if (pb.pos_ms > 4000 && at >= 0 && start_queue(at)) return;
+        player_step(-1);
     }
 
     void play_all(bool shuffle) {
         Level* l = top();
         if (!l || l->type != Level::Tracks) return;
+        if (l->queue) l->items = queue_;
         const std::vector<Item> items = l->items;
         for (size_t i = 0; i < items.size(); ++i)
             if (items[i].kind == Kind::Track) {
@@ -1565,8 +1668,14 @@ private:
             it.resume_s = full.resume_s;
             if (!it.poster.any()) it.poster = full.poster;
             if (!it.wide.any()) it.wide = full.wide;
+            if (full.tracks_known && !it.tracks_chosen) {
+                it.tracks = full.tracks;
+                it.tracks_known = true;
+                apply_track_prefs(it);
+            }
             if (top() == l) show();
         });
+        apply_track_prefs(l.parent);
         show();
     }
 
@@ -1598,10 +1707,17 @@ private:
 
         const int by = page_h() - 22;
         const int line = lv_font_get_line_height(&zs_font_12);
-        int lines = std::max(1, (by - 36) / line);
+        // The tracks it will play with, over the buttons, when there is a choice.
+        const bool choice = has_choice(it);
+        int lines = std::max(1, (by - 36 - (choice ? line + 2 : 0)) / line);
         lv_obj_t* about = dots_label(page_, &zs_font_12, 0xc8c8c8, w, lines);
         lv_obj_set_pos(about, x, 35);
         lv_label_set_text(about, it.overview.c_str());
+        if (choice) {
+            lv_obj_t* tr = dots_label(page_, &zs_font_12, kJfDim, kScreenW - 12, 1);
+            lv_obj_set_pos(tr, 6, by - line - 2);
+            lv_label_set_text(tr, (LV_SYMBOL_AUDIO " " + audio_name(it) + "    CC " + sub_name(it)).c_str());
+        }
 
         // The buttons: Enter presses the one in focus.
         detail_buttons_.clear();
@@ -1658,9 +1774,187 @@ private:
             case 'r': case 'R': detail_play(true); return true;
             case 'w': case 'W': detail_toggle(false); return true;
             case 'v': case 'V': detail_toggle(true); return true;
+            case 'a': case 'A': open_pick(false); return true;
+            case 'c': case 'C': open_pick(true); return true;
             case 'f': case 'F': open_search(); return true;
         }
         return false;
+    }
+
+    // ---- Audio and subtitle tracks ------------------------------------------
+
+    // Something to choose: more than one language, or subtitles at all.
+    static bool has_choice(const Item& it) {
+        int audio = 0, subs = 0;
+        for (const jfapp::Track& t : it.tracks) (t.subtitle ? subs : audio)++;
+        return it.tracks_known && (audio > 1 || subs > 0);
+    }
+
+    static const jfapp::Track* find_track(const Item& it, int index) {
+        for (const jfapp::Track& t : it.tracks)
+            if (t.index == index) return &t;
+        return nullptr;
+    }
+
+    static std::string audio_name(const Item& it) {
+        const jfapp::Track* t = find_track(it, it.audio >= 0 ? it.audio : default_audio(it.tracks));
+        return t ? track_label(*t) : "Default";
+    }
+
+    static std::string sub_name(const Item& it) {
+        const jfapp::Track* t = it.sub >= 0 ? find_track(it, it.sub) : nullptr;
+        return t ? track_label(*t) : "Off";
+    }
+
+    // What was chosen before, for a video whose tracks are known now: the
+    // same language when it has one (as Jellyfin remembers a choice).
+    void apply_track_prefs(Item& it) {
+        if (!it.tracks_known || it.tracks_chosen) return;
+        it.tracks_chosen = true;
+        const std::string audio = prefs::get_str("jellyfin.audio_lang", "");
+        const std::string sub = prefs::get_str("jellyfin.sub_lang", "");
+        int a = track_for_language(it.tracks, false, audio);
+        if (a >= 0) it.audio = a;
+        if (sub != "off") {
+            int s = track_for_language(it.tracks, true, sub);
+            if (s >= 0) it.sub = s;
+        }
+    }
+
+    // A choice made: kept for the next video too, by its language.
+    static void remember_track(const Item& it, bool subtitle) {
+        if (subtitle) {
+            const jfapp::Track* t = it.sub >= 0 ? find_track(it, it.sub) : nullptr;
+            prefs::set_str("jellyfin.sub_lang", t ? (t->lang.empty() ? "" : t->lang) : "off");
+        } else if (const jfapp::Track* t = find_track(it, it.audio >= 0 ? it.audio : default_audio(it.tracks))) {
+            if (!t->lang.empty()) prefs::set_str("jellyfin.audio_lang", t->lang);
+        }
+    }
+
+    // The film's page: a list of its audio tracks, or Off and its subtitles.
+    void open_pick(bool subtitle) {
+        Level* d = top();
+        if (!d || d->type != Level::Detail) return;
+        if (!d->parent.tracks_known) {
+            say("Still asking the server for its tracks");
+            return;
+        }
+        int n = 0;
+        for (const jfapp::Track& t : d->parent.tracks) n += t.subtitle == subtitle;
+        if (n == 0 || (!subtitle && n < 2)) {
+            say(subtitle ? "This video has no subtitles" : "This video has one audio track");
+            return;
+        }
+        Level& l = push(Level::Pick, subtitle ? "Subtitles" : "Audio");
+        l.pick_sub = subtitle;
+        show();
+    }
+
+    // The Pick level's choices, in its list's order: the track indexes, and
+    // kSubOff first for subtitles.
+    std::vector<int> pick_choices(const Item& it, bool subtitle) const {
+        std::vector<int> v;
+        if (subtitle) v.push_back(kSubOff);
+        for (const jfapp::Track& t : it.tracks)
+            if (t.subtitle == subtitle) v.push_back(t.index);
+        return v;
+    }
+
+    Level* pick_owner() {
+        return stack_.size() >= 2 && stack_[stack_.size() - 2]->type == Level::Detail ? stack_[stack_.size() - 2].get()
+                                                                                       : nullptr;
+    }
+
+    void build_pick(Level& l) {
+        Level* d = pick_owner();
+        if (!d) return;
+        const Item& it = d->parent;
+        list_.build(page_, 4, 2, kScreenW - 8, page_h() - 4);
+        list_built_ = true;
+        const int current = l.pick_sub ? it.sub : (it.audio >= 0 ? it.audio : default_audio(it.tracks));
+        int at = 0, row = 0;
+        for (int choice : pick_choices(it, l.pick_sub)) {
+            const jfapp::Track* t = find_track(it, choice);
+            std::string text = t ? track_label(*t) : "Off";
+            std::string right = t && t->subtitle && t->forced ? "signs only" : "";
+            if (choice == current) at = row;
+            list_.add(choice == current ? LV_SYMBOL_OK : (l.pick_sub ? "" : LV_SYMBOL_AUDIO), text, right,
+                      [this, choice] { pick(choice); });
+            ++row;
+        }
+        list_.finish();
+        list_.focus(at);
+    }
+
+    void pick(int choice) {
+        Level* l = top();
+        Level* d = pick_owner();
+        if (!l || l->type != Level::Pick || !d) return;
+        Item& it = d->parent;
+        if (l->pick_sub) it.sub = choice;
+        else it.audio = choice;
+        it.tracks_chosen = true;
+        remember_track(it, l->pick_sub);
+        back();
+    }
+
+    bool pick_key(uint32_t key) {
+        if (list_built_ && list_.key(key)) return true;
+        if (key == LV_KEY_BACKSPACE || key == LV_KEY_DEL) {
+            back();
+            return true;
+        }
+        return false;
+    }
+
+    // Play items[i], with its tracks: a video whose tracks aren't known yet
+    // (started from Continue Watching, or the next episode) asks for them
+    // first, so the languages chosen before apply to it too.
+    void play_video(std::vector<Item> items, int i, Where where = Where::Auto) {
+        if (i < 0 || i >= int(items.size())) return;
+        Item& it = items[size_t(i)];
+        if (it.tracks_known || demo() || !jf_.signed_in()) {
+            apply_track_prefs(it);
+            open_video(items, i, where);
+            return;
+        }
+        Ask one;
+        one.path = item_path(it.id, jf_.user_id);
+        one.single = true;
+        shell_toast("Loading...");
+        ask({one}, [this, items, i, where](Answers& ans) mutable {
+            Item& it = items[size_t(i)];
+            if (ans[0].ok && !ans[0].page.items.empty() && ans[0].page.items[0].tracks_known) {
+                it.tracks = ans[0].page.items[0].tracks;
+                it.tracks_known = true;
+            }
+            apply_track_prefs(it);
+            if (!vid_) open_video(items, i, where);
+        });
+    }
+
+    // While a video plays: the next audio track, or the next subtitles. The
+    // stream starts again from here with them (the server mixes them in).
+    void video_step_track(bool subtitle) {
+        if (!vid_) return;
+        Item& it = vid_item_;
+        if (!it.tracks_known) {
+            say("The server didn't list this video's tracks");
+            return;
+        }
+        int now = subtitle ? it.sub : it.audio;
+        int next = next_track(it.tracks, subtitle, now);
+        if (next == now || (!subtitle && next == (now >= 0 ? now : default_audio(it.tracks)))) {
+            say(subtitle ? "This video has no subtitles" : "This video has one audio track");
+            return;
+        }
+        if (subtitle) it.sub = next;
+        else it.audio = next;
+        it.tracks_chosen = true;
+        remember_track(it, subtitle);
+        move_video(vid_tv_ ? Where::Tv : Where::Screen,
+                   subtitle ? (it.sub >= 0 ? "Subtitles: " + sub_name(it) : std::string("Subtitles off"))
+                            : "Audio: " + audio_name(it));
     }
 
     void detail_play(bool from_start) {
@@ -1674,7 +1968,7 @@ private:
         }
         items[size_t(at)] = l->parent;
         if (from_start) items[size_t(at)].resume_s = 0;
-        open_video(items, at);
+        play_video(items, at);
     }
 
     void detail_toggle(bool favorite) {
@@ -1934,43 +2228,119 @@ private:
 
     struct PlayingView {
         lv_obj_t *title = nullptr, *artist = nullptr, *album = nullptr, *bar = nullptr, *time = nullptr,
-                 *state = nullptr, *next = nullptr;
-        std::string path;   // the track on show
+                 *state = nullptr, *state_box = nullptr, *next = nullptr, *count = nullptr;
+        std::string path;    // the track on show
         Item item;
+        bool tinted = false; // the page has its cover's colour
+        int next_at = -2;    // the queue position "Up next" was drawn for
     };
 
+    // The player, on top. One at a time: another further down goes, so Esc
+    // leads back through the lists, not through old players.
     void open_playing() {
         if (hal().playback().path.empty()) {
             shell_toast("Nothing is playing");
             return;
         }
-        if (Level* l = top(); l && l->type == Level::Playing) return;
+        Level* l = top();
+        // A track picked in the queue: back to the player it was opened from.
+        if (l && l->type == Level::Tracks && l->queue) {
+            stack_.pop_back();
+            l = top();
+        }
+        if (l && l->type == Level::Playing) {
+            show();
+            return;
+        }
+        save_focus();
+        stack_.erase(std::remove_if(stack_.begin(), stack_.end(),
+                                    [](const std::unique_ptr<Level>& x) { return x->type == Level::Playing; }),
+                     stack_.end());
         push(Level::Playing, "Now playing");
         show();
     }
 
+    // The queue, as a list: Enter plays from that track.
+    void open_queue() {
+        if (queue_.empty() || queue_at() < 0) {
+            shell_toast("The queue isn't known: it was started elsewhere");
+            return;
+        }
+        Level& l = push(Level::Tracks, fmt("Queue (%zu)", queue_.size()));
+        l.queue = true;
+        l.items = queue_;
+        l.focus = queue_at();
+        show();
+    }
+
+    void shuffle_queue() {
+        int at = queue_at();
+        if (at < 0 || queue_.size() < 2) return;
+        // The track playing goes first and carries on; the rest are shuffled after it.
+        Item now = queue_[size_t(at)];
+        queue_.erase(queue_.begin() + at);
+        std::mt19937 rng{std::random_device{}()};
+        std::shuffle(queue_.begin(), queue_.end(), rng);
+        queue_.insert(queue_.begin(), now);
+        // ZeroShell's player takes a new queue only by starting it, so the
+        // track playing starts again from its beginning (paused if it was).
+        PlaybackState pb = hal().playback();
+        bool paused = pb.paused;
+        if (start_queue(0) && paused) hal().set_paused(true);
+        play_.next_at = -2;
+        shell_toast("Queue shuffled");
+        show();
+    }
+
+    void playing_favorite() {
+        if (play_.item.id.empty()) return;
+        set_flag(play_.item, true, !play_.item.favorite);
+        play_.path.clear();   // draw it again with the new mark
+        show();
+    }
+
     void build_playing() {
-        const int side = 96, x = side + 18, w = kScreenW - x - 8;
+        constexpr int kCover = 92, x = kCover + 18, w = kScreenW - x - 8;
         play_ = PlayingView{};
         play_.title = dots_label(page_, &zs_font_16, kJfText, w, 2);
-        lv_obj_set_pos(play_.title, x, 6);
-        play_.artist = dots_label(page_, &zs_font_14, kJfDim, w, 1);
-        lv_obj_set_pos(play_.artist, x, 46);
+        lv_obj_set_pos(play_.title, x, 2);
+        play_.artist = dots_label(page_, &zs_font_14, 0xd0d0d0, w, 1);
+        lv_obj_set_pos(play_.artist, x, 39);
         play_.album = dots_label(page_, &zs_font_12, kJfDim, w, 1);
-        lv_obj_set_pos(play_.album, x, 63);
+        lv_obj_set_pos(play_.album, x, 56);
         play_.bar = thin_bar(page_, w, 3, kJfBlue);
-        lv_obj_set_style_bg_color(play_.bar, c(kJfRaised), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(play_.bar, c(0x505050), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(play_.bar, LV_OPA_COVER, LV_PART_MAIN);
         lv_bar_set_range(play_.bar, 0, 1000);
-        lv_obj_set_pos(play_.bar, x, 82);
-        play_.state = label(page_, LV_SYMBOL_PLAY, &zs_font_14, kJfBlue);
-        lv_obj_set_pos(play_.state, x, 90);
+        lv_obj_set_pos(play_.bar, x, 74);
         play_.time = label(page_, "", &zs_font_12, kJfDim);
-        lv_obj_set_pos(play_.time, x + 18, 91);
-        play_.next = dots_label(page_, &zs_font_12, kJfDim, kScreenW - 16, 1);
-        lv_obj_set_pos(play_.next, 8, 0);
-        vis(play_.next, false);
+        lv_obj_set_pos(play_.time, x, 80);
+        // The buttons, as Jellyfin draws them: previous, play or pause in a
+        // blue circle, next. The keys are on the bar below.
+        lv_obj_t* next = label(page_, LV_SYMBOL_NEXT, &zs_font_14, kJfText);
+        lv_obj_set_pos(next, kScreenW - 8 - 14, 79);
+        play_.state_box = panel(page_, kScreenW - 8 - 14 - 26, 77, 20, 20, kJfBlue, LV_RADIUS_CIRCLE);
+        play_.state = label(play_.state_box, LV_SYMBOL_PAUSE, &zs_font_12, kJfText);
+        lv_obj_center(play_.state);
+        lv_obj_t* prev = label(page_, LV_SYMBOL_PREV, &zs_font_14, kJfText);
+        lv_obj_set_pos(prev, kScreenW - 8 - 14 - 26 - 22, 79);
+        // Under it all: what comes next, and where this is in the queue.
+        play_.next = dots_label(page_, &zs_font_12, kJfDim, kScreenW - 16 - 56, 1);
+        lv_obj_set_pos(play_.next, 8, 100);
+        play_.count = label(page_, "", &zs_font_12, kJfDim);
+        lv_obj_set_width(play_.count, 52);
+        lv_obj_set_style_text_align(play_.count, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(play_.count, kScreenW - 8 - 52, 100);
         update_playing(false);
+    }
+
+    // The page and the header take the colour of the cover, fading to
+    // black, as Jellyfin's player stands on its blurred cover.
+    void tint_playing(uint32_t color) {
+        lv_obj_set_style_bg_color(header_, c(color), 0);
+        lv_obj_set_style_bg_color(page_, c(color), 0);
+        lv_obj_set_style_bg_grad_color(page_, c(kJfBg), 0);
+        lv_obj_set_style_bg_grad_dir(page_, LV_GRAD_DIR_VER, 0);
     }
 
     // The track changed, or its details came in: draw its cover and names.
@@ -1995,34 +2365,64 @@ private:
             play_.item = it;
             lv_label_set_text(play_.title, it.name.c_str());
             lv_label_set_text(play_.artist, it.detail.c_str());
-            lv_label_set_text(play_.album, it.album.c_str());
+            std::string album = it.album;
+            if (it.year > 0) album = dot(album, std::to_string(it.year));
+            if (it.favorite) album = dot(album, LV_SYMBOL_OK " Favourite");
+            lv_label_set_text(play_.album, album.c_str());
             if (side_.box) lv_obj_delete(side_.box);
             side_ = CardView{};
             side_shape_ = Shape::Square;
-            card_create(side_, page_, 8, 6, 96, 96, false);
+            card_create(side_, page_, 8, 4, 92, 92, false);
             card_bind(side_, it, "");
             card_load(side_, it, Shape::Square, art_);
             art_.flush();
+            play_.tinted = false;
+            play_.next_at = -2;
+            tint_playing(kJfBg);
+            set_actions();   // Favourite or not
         }
-        lv_label_set_text(play_.state, pb.paused ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+        // The cover came: the page takes its colour.
+        if (!play_.tinted && side_.art) {
+            play_.tinted = true;
+            tint_playing(backdrop_for(side_.art->px));
+        }
+        // Up next, from the queue the app started (it wraps round, as the player does).
+        const int at = queue_at(), n = int(queue_.size());
+        if (at != play_.next_at) {
+            play_.next_at = at;
+            if (at >= 0 && n > 1) {
+                const Item& nx = queue_[size_t((at + 1) % n)];
+                lv_label_set_text(play_.next, ("Up next: " + (nx.detail.empty() ? nx.name : nx.name + " - " + nx.detail)).c_str());
+                lv_label_set_text(play_.count, fmt("%d of %d", at + 1, n).c_str());
+            } else {
+                lv_label_set_text(play_.next, "");
+                lv_label_set_text(play_.count, "");
+            }
+        }
+        lv_label_set_text(play_.state, pb.paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE);
+        lv_obj_center(play_.state);
         lv_label_set_text(play_.time, (mmss(pb.pos_ms) + " / " + mmss(pb.dur_ms)).c_str());
         lv_bar_set_value(play_.bar, pb.dur_ms > 0 ? int(1000LL * pb.pos_ms / pb.dur_ms) : 0, LV_ANIM_OFF);
     }
 
-    bool playing_key(uint32_t key) {
+    void change_volume(int by) {
         auto& h = hal();
+        h.set_volume(std::clamp(h.volume() + by, 0, 100));
+        shell_toast(fmt(LV_SYMBOL_VOLUME_MAX "  %d%%", h.volume()));
+    }
+
+    bool playing_key(uint32_t key) {
         switch (key) {
             case ' ':
             case LV_KEY_ENTER:
             case '\r': pause(); return true;
             case LV_KEY_RIGHT: case 'n': case 'N': player_step(+1); return true;
-            case LV_KEY_LEFT: case 'p': case 'P': player_step(-1); return true;
-            case LV_KEY_UP: case '+': case '=':
-                h.set_volume(std::min(100, h.volume() + 5));
-                return true;
-            case LV_KEY_DOWN: case '-': case '_':
-                h.set_volume(std::max(0, h.volume() - 5));
-                return true;
+            case LV_KEY_LEFT: case 'p': case 'P': previous(); return true;
+            case LV_KEY_UP: case '+': case '=': change_volume(+5); return true;
+            case LV_KEY_DOWN: case '-': case '_': change_volume(-5); return true;
+            case 'q': case 'Q': open_queue(); return true;
+            case 'v': case 'V': playing_favorite(); return true;
+            case 'a': case 'A': open_playing_album(); return true;
             case LV_KEY_BACKSPACE:
             case LV_KEY_DEL: back(); return true;
             case 'f': case 'F': open_search(); return true;
@@ -2185,9 +2585,6 @@ private:
         return fmt("%08x%08x%08x%08x", unsigned(rd()), unsigned(rd()), unsigned(rd()), unsigned(rd()));
     }
 
-    // Where a video goes: the TV when one is plugged in and Play on TV is
-    // on (Auto), or as asked. A TV that can't be used falls back to here.
-    enum class Where { Auto, Screen, Tv };
 
     bool tv_wanted() const { return prefs::get_int("jellyfin.tv", 1) != 0; }
     // A TV to put a video on now: plugged in, and Dock not holding the port.
@@ -2202,14 +2599,15 @@ private:
         std::string session = new_session_id();
         int start = it.resume_s > 0 ? it.resume_s : 0;
         bool tv = where == Where::Tv || (where == Where::Auto && tv_wanted() && !tv_failed_ && tv_free());
-        std::string error;
+        std::string error, fell_back;
         if (tv && !open_on_tv(it, session, start, error)) {
             tv = false;
             tv_failed_ = true;   // not again by itself until it's plugged in again
-            shell_toast(error + ": playing here");
+            fell_back = error + ": playing here";
         }
         if (!tv) {
             std::string url = jf::video_url(jf_, it.id, session, kStreamW, kStreamH, kStreamKbps);
+            if (!url.empty()) url += track_query(it.audio, it.sub);
             if (url.empty()) {
                 shell_toast("Can't play " + it.name);
                 return;
@@ -2234,14 +2632,16 @@ private:
         build_video_view();
         set_actions();
         show_osd();
-        if (tv) shell_toast(start > 0 ? "On the TV, from " + mmss(start * 1000) : "Playing on the TV");
-        else if (start > 0) shell_toast("Resuming at " + mmss(start * 1000));
+        if (!fell_back.empty()) say(fell_back);
+        else if (tv) say(start > 0 ? "On the TV, from " + mmss(start * 1000) : "Playing on the TV");
+        else if (start > 0) say("Resuming at " + mmss(start * 1000));
     }
 
     // mpv on the HDMI port, at 720p, with the sign-in header in a file only
     // we can read (the one Dock's player reads too).
     bool open_on_tv(const Item& it, const std::string& session, int start, std::string& error) {
         std::string url = jf::video_url(jf_, it.id, session, kDockW, kDockH, kDockKbps);
+        if (!url.empty()) url += track_query(it.audio, it.sub);
         const char* home = std::getenv("HOME");
         if (url.empty() || !home || !*home || !jf::write_dock_options(jf_, start)) {
             error = "Can't play " + it.name + " on the TV";
@@ -2267,14 +2667,14 @@ private:
         const int at = vid_at_;
         close_video(true);
         open_video(items, at, where);
-        if (!note.empty()) shell_toast(note);
+        if (!note.empty()) say(note);
     }
 
     // M: to the TV, back from it, or to Dock's player when Dock is running.
     void video_other_screen() {
         if (vid_tv_) move_video(Where::Screen, "Playing on this screen");
         else if (hal().display().dock_running) video_to_monitor();
-        else if (!tv_free()) shell_toast("Plug a TV into the HDMI port first");
+        else if (!tv_free()) say("Plug a TV into the HDMI port first");
         else move_video(Where::Tv, "");
     }
 
@@ -2317,7 +2717,12 @@ private:
     }
 
     void build_video_view() {
-        vid_ = panel(root_, 0, 0, kVidW, kVidH, 0x000000, 0);
+        // Over everything: the shell's status bar and soft-key bar too. On
+        // the top layer, but below what the shell puts there itself (the
+        // screen-off cover, the Tab menu, the key sheet, the lock screen).
+        vid_ = panel(lv_layer_top(), 0, 0, kScreenW, kScreenH, 0x000000, 0);
+        lv_obj_move_to_index(vid_, 0);
+        vid_pic_ = panel(vid_, 0, 0, kVidW, kVidH, 0x000000, 0);
 
         vid_dsc_ = lv_image_dsc_t{};
         vid_dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -2328,39 +2733,64 @@ private:
         vid_dsc_.data = reinterpret_cast<const uint8_t*>(vid_pixels_.data());
         vid_dsc_.data_size = uint32_t(vid_pixels_.size() * 2);
         if (!vid_tv_) {
-            vid_img_ = lv_image_create(vid_);
+            vid_img_ = lv_image_create(vid_pic_);
             lv_image_set_src(vid_img_, &vid_dsc_);
             lv_obj_set_pos(vid_img_, 0, 0);
         } else {
             // The picture is on the TV; this screen is its remote.
-            lv_obj_t* note = label(vid_, LV_SYMBOL_VIDEO "  Playing on the TV", &zs_font_14, kJfText);
-            lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 18);
-            lv_obj_t* hint = label(vid_, "M: back to this screen", &zs_font_12, kJfDim);
-            lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 38);
+            lv_obj_t* note = label(vid_pic_, LV_SYMBOL_VIDEO "  Playing on the TV", &zs_font_14, kJfText);
+            lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 34);
+            lv_obj_t* hint = label(vid_pic_, "M: back to this screen", &zs_font_12, kJfDim);
+            lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 54);
         }
 
         // Loading: Jellyfin's spinner colour.
-        vid_wait_ = label(vid_, "Loading...", &zs_font_14, kJfBlue);
+        vid_wait_ = label(vid_pic_, "Loading...", &zs_font_14, kJfBlue);
         lv_obj_center(vid_wait_);
 
         // The info bar along the bottom, fading up from black as in
-        // Jellyfin's player: title, a blue progress line, the time.
-        vid_osd_ = panel(vid_, 0, kVidH - 42, kVidW, 42, 0x000000, 0);
+        // Jellyfin's player: title, a blue progress line, the time and,
+        // while paused, the keys (the soft-key bar is under the picture).
+        vid_osd_ = panel(vid_pic_, 0, kVidH - 58, kVidW, 58, 0x000000, 0);
         lv_obj_set_style_bg_opa(vid_osd_, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_grad_color(vid_osd_, c(0x000000), 0);
-        lv_obj_set_style_bg_main_opa(vid_osd_, LV_OPA_20, 0);
+        lv_obj_set_style_bg_main_opa(vid_osd_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_grad_opa(vid_osd_, LV_OPA_90, 0);
         lv_obj_set_style_bg_grad_dir(vid_osd_, LV_GRAD_DIR_VER, 0);
         vid_title_ = dots_label(vid_osd_, &zs_font_12, kJfText, kVidW - 12, 1);
-        lv_obj_set_pos(vid_title_, 6, 4);
+        lv_obj_set_pos(vid_title_, 6, 6);
         vid_bar_ = thin_bar(vid_osd_, kVidW - 12, 3, kJfBlue);
         lv_obj_set_style_bg_color(vid_bar_, c(0x555555), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(vid_bar_, LV_OPA_COVER, LV_PART_MAIN);
         lv_bar_set_range(vid_bar_, 0, 1000);
-        lv_obj_set_pos(vid_bar_, 6, 21);
+        lv_obj_set_pos(vid_bar_, 6, 23);
         vid_time_ = label(vid_osd_, "", &zs_font_12, kJfDim);
-        lv_obj_set_pos(vid_time_, 6, 26);
+        lv_obj_set_pos(vid_time_, 6, 28);
+        vid_keys_ = dots_label(vid_osd_, &zs_font_12, kJfDim, kVidW - 12, 1);
+        lv_obj_set_pos(vid_keys_, 6, 42);
         lv_label_set_text(vid_title_, full_name(vid_item_).c_str());
+
+        // A notice of our own (the shell's toasts are under the picture).
+        vid_note_ = label(vid_pic_, "", &zs_font_12, kJfText);
+        lv_obj_set_style_bg_color(vid_note_, c(kJfRaised), 0);
+        lv_obj_set_style_bg_opa(vid_note_, LV_OPA_90, 0);
+        lv_obj_set_style_radius(vid_note_, 4, 0);
+        lv_obj_set_style_pad_hor(vid_note_, 8, 0);
+        lv_obj_set_style_pad_ver(vid_note_, 3, 0);
+        lv_obj_set_style_max_width(vid_note_, kVidW - 16, 0);
+        lv_obj_align(vid_note_, LV_ALIGN_TOP_MID, 0, 6);
+        vis(vid_note_, false);
+
+        // The rail: play or pause, how far it has got (top to bottom), the volume.
+        lv_obj_t* rail = panel(vid_, kVidW, 0, kRailW, kScreenH, kJfBg, 0);
+        vid_state_ = label(rail, LV_SYMBOL_PLAY, &zs_font_12, kJfText);
+        lv_obj_align(vid_state_, LV_ALIGN_TOP_MID, 0, 4);
+        vid_track_ = panel(rail, (kRailW - 4) / 2, 22, 4, kRailTrackH, 0x3a3a3a, 2);
+        vid_fill_ = panel(vid_track_, 0, 0, 4, 0, kJfBlue, 2);
+        lv_obj_t* spk = label(rail, LV_SYMBOL_VOLUME_MID, &zs_font_12, kJfDim);
+        lv_obj_align(spk, LV_ALIGN_TOP_MID, 0, 22 + kRailTrackH + 6);
+        lv_obj_t* vol = panel(rail, 3, kScreenH - 8, kRailW - 6, 3, 0x3a3a3a, 1);
+        vid_vol_ = panel(vol, 0, 0, 0, 3, kJfText, 1);
 
         if (group) lv_group_focus_obj(nullptr);
         if (vid_tv_) return;   // the TV draws its own pictures
@@ -2368,6 +2798,19 @@ private:
         vid_timer_ = lv_timer_create([](lv_timer_t* t) {
             static_cast<JellyfinApp*>(lv_timer_get_user_data(t))->video_pump();
         }, 20, this);
+    }
+
+    // A message while a video is up: on the picture (the shell's toasts are
+    // under it). Without a video, the shell's.
+    void say(const std::string& msg) {
+        if (!vid_ || !vid_note_) {
+            shell_toast(msg);
+            return;
+        }
+        lv_label_set_text(vid_note_, msg.c_str());
+        lv_obj_align(vid_note_, LV_ALIGN_TOP_MID, 0, 6);
+        vis(vid_note_, true);
+        vid_note_at_ = lv_tick_get();
     }
 
     void video_pump() {
@@ -2414,6 +2857,14 @@ private:
             hal().jellyfin_report(jf_, JfReport::Progress, vid_item_.id, vid_session_, vid_pos_s_, st.paused);
         }
 
+        // The rail, all the time.
+        lv_label_set_text(vid_state_, st.paused ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+        lv_obj_align(vid_state_, LV_ALIGN_TOP_MID, 0, 4);
+        int fill = st.dur_ms > 0 ? int(int64_t(kRailTrackH) * st.pos_ms / st.dur_ms) : 0;
+        lv_obj_set_height(vid_fill_, std::clamp(fill, 0, kRailTrackH));
+        lv_obj_set_width(vid_vol_, (kRailW - 6) * std::clamp(hal().volume(), 0, 100) / 100);
+        if (vid_note_ && now - vid_note_at_ > 2500) vis(vid_note_, false);
+
         const char* wait = st.loading ? "Loading..." : st.paused ? LV_SYMBOL_PAUSE : "";
         lv_label_set_text(vid_wait_, wait);
         lv_obj_set_style_text_font(vid_wait_, st.paused && !st.loading ? &zs_font_28 : &zs_font_14, 0);
@@ -2429,6 +2880,12 @@ private:
             lv_label_set_text(vid_time_, (mmss(st.pos_ms) + " / " + mmss(st.dur_ms) +
                                           fmt("   " LV_SYMBOL_VOLUME_MID " %d%%", hal().volume()))
                                              .c_str());
+            // Paused (or on the TV): what the keys do, as the soft-key bar would.
+            bool keys = st.paused || vid_tv_;
+            lv_obj_set_y(vid_osd_, keys ? kVidH - 58 : kVidH - 44);
+            lv_label_set_text(vid_keys_, keys ? LV_SYMBOL_LEFT LV_SYMBOL_RIGHT " 10s  " LV_SYMBOL_UP LV_SYMBOL_DOWN
+                                                " 1m  A audio  C subs  R start  M TV"
+                                              : "");
         }
         watch_tv();
     }
@@ -2454,14 +2911,14 @@ private:
             items[size_t(next)].number > was.number) {
             std::vector<Item> rest = items;
             rest[size_t(next)].resume_s = 0;
-            shell_toast("Up next: " + rest[size_t(next)].name);
             // The page under the video is the next episode's now.
             if (Level* l = top(); l && l->type == Level::Detail && l->parent.id == was.id) {
                 l->parent = rest[size_t(next)];
                 l->at = next;
                 l->title = l->parent.detail.empty() ? l->parent.name : l->parent.detail;
             }
-            open_video(rest, next);
+            play_video(rest, next);   // the languages chosen before apply to it too
+            say("Up next: " + rest[size_t(next)].name);
         } else {
             shell_toast("Finished " + was.name);
         }
@@ -2490,6 +2947,8 @@ private:
             case kKeyPrevTrack: seek(-10); return true;
             case kKeyNextTrack: seek(+30); return true;
             case 'r': case 'R': video_restart(); return true;
+            case 'a': case 'A': video_step_track(false); return true;
+            case 'c': case 'C': video_step_track(true); return true;
             case '+': case '=':
                 h.set_volume(std::min(100, h.volume() + 5));
                 return true;
@@ -2514,12 +2973,13 @@ private:
     // Dock mode: hand the video to the monitor's player, from where we are.
     void video_to_monitor() {
         if (!hal().display().dock_running) {
-            shell_toast("Start Dock mode for the monitor first");
+            say("Start Dock mode for the monitor first");
             return;
         }
         Item it = vid_item_;
         int at = vstate().pos_ms / 1000;
         std::string url = jf::video_url(jf_, it.id, new_session_id(), kDockW, kDockH, kDockKbps);
+        if (!url.empty()) url += track_query(it.audio, it.sub);
         close_video(true);
         if (!jf::write_dock_options(jf_, at) || !hal().dock_open("video", url)) {
             shell_toast("Can't open the video on the monitor");
@@ -2543,9 +3003,10 @@ private:
         vid_tv_ = false;
         kit::tv_release();
         hal().jellyfin_report(jf_, JfReport::Stop, vid_item_.id, vid_session_, vid_pos_s_, false);
+        // On the top layer, which outlives the app's screen: always taken away.
+        lv_obj_delete(vid_);
+        vid_ = vid_note_ = nullptr;
         if (ui) {
-            lv_obj_delete(vid_);
-            vid_ = nullptr;
             // Every list may have a stale resume point; show the place we stopped.
             const bool finished = st.finished || (vid_item_.duration_s > 0 && vid_pos_s_ >= vid_item_.duration_s);
             const int at = finished ? 0 : vid_pos_s_;
@@ -2627,12 +3088,15 @@ private:
     std::string typed_server_, typed_user_;
 
     // Music the app queued: what the server said about each track.
-    std::unordered_map<std::string, Item> by_url_;
-    std::vector<Item> queue_;
+    std::unordered_map<std::string, Item>& by_url_ = music().by_url;
+    std::vector<Item>& queue_ = music().queue;
     std::string asked_track_;
 
     // Video
     lv_obj_t* vid_ = nullptr;   // the player view, over everything; null when no video
+    lv_obj_t *vid_pic_ = nullptr, *vid_keys_ = nullptr, *vid_note_ = nullptr, *vid_state_ = nullptr,
+             *vid_track_ = nullptr, *vid_fill_ = nullptr, *vid_vol_ = nullptr;
+    uint32_t vid_note_at_ = 0;
     lv_obj_t *vid_img_ = nullptr, *vid_wait_ = nullptr, *vid_osd_ = nullptr, *vid_title_ = nullptr,
              *vid_bar_ = nullptr, *vid_time_ = nullptr;
     lv_timer_t* vid_timer_ = nullptr;

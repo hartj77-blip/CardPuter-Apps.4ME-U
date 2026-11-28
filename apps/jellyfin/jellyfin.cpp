@@ -41,6 +41,12 @@
 // TV in or out moves it, from the same place. "Play on TV" in the menu turns
 // that off; M still moves one by hand. In Dock mode M hands it to the Dock.
 //
+// Signing in: Quick Connect first, as Jellyfin's TV apps do. The app finds
+// the servers on this network (or takes an address), shows a code and a QR
+// code of the server's Quick Connect page, and signs in once someone
+// approves it on a phone: no password typed on the Cardputer. P signs in
+// with a user name and password instead.
+//
 // The sign-in (jellyfin.* in prefs) is the one the Media app used to keep,
 // so a device that was signed in there stays signed in.
 #include <dirent.h>
@@ -95,6 +101,8 @@ constexpr uint32_t kPollMs = 40;       // how often finished work is looked for
 constexpr uint32_t kIdlePollMs = 120;  // ... with none on its way
 constexpr uint32_t kWatchingWaitMs = 2500;   // after a video stops, before asking what is next
 constexpr uint32_t kSearchWaitMs = 350;   // after the last key, before asking the server
+constexpr uint32_t kQuickConnectEveryMs = 2000;   // how often to ask whether a code was approved
+constexpr int kDiscoverMs = 1500;                 // how long servers on this network have to answer
 constexpr int kMaxItems = 5000;        // rows of one list kept in memory
 constexpr int kMaxLatestRows = 6;      // "Recently Added" rows on Home
 constexpr int kRecentSearches = 6;
@@ -270,13 +278,7 @@ public:
     bool on_key(uint32_t key) override {
         if (vid_) return video_key(key);
         if (input_) return false;   // typing in the sign-in box
-        if (!jf_.signed_in()) {
-            if (key == LV_KEY_ENTER || key == '\r') {
-                sign_in();
-                return true;
-            }
-            return false;
-        }
+        if (!jf_.signed_in()) return signin_key(key);
         // The keyboard's media keys, on every screen.
         switch (key) {
             case kKeyPlayPause: pause(); return true;
@@ -303,6 +305,10 @@ public:
         }
         if (input_) {
             close_input();
+            return true;
+        }
+        if (!jf_.signed_in() && signin_ != SignIn::Welcome) {
+            leave_signin();
             return true;
         }
         if (Level* l = top()) {
@@ -367,17 +373,22 @@ private:
         art_.stop();
         if (!jf_.signed_in()) return;
         worker_.set_inline(demo());
-        cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
-        if (!demo()) {
-            make_dir(home_dir() + "/.cache");
-            make_dir(home_dir() + "/.cache/zeroos");
-            make_dir(cache_dir_);
-            make_dir(cache_dir_ + "/art");
-            make_dir(cache_dir_ + "/tmp");
-            chmod(cache_dir_.c_str(), 0700);
-            empty_dir(cache_dir_ + "/tmp");   // what a visit that was cut short left
-        }
+        if (!demo()) make_cache_dirs();
+        else cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
         art_.start(&worker_, jf_.server, auth(), cache_dir_ + "/art", cache_dir_ + "/tmp", demo());
+    }
+
+    // ~/.cache/zeroos/jellyfin, only for you: the covers (art/) and the files
+    // curl reads and writes while a request runs (tmp/).
+    void make_cache_dirs() {
+        cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
+        make_dir(home_dir() + "/.cache");
+        make_dir(home_dir() + "/.cache/zeroos");
+        make_dir(cache_dir_);
+        make_dir(cache_dir_ + "/art");
+        make_dir(cache_dir_ + "/tmp");
+        chmod(cache_dir_.c_str(), 0700);
+        empty_dir(cache_dir_ + "/tmp");   // what a visit that was cut short left
     }
 
     // One question for the server, and its answer.
@@ -747,7 +758,20 @@ private:
             return;
         }
         if (!jf_.signed_in()) {
-            a.push_back({"Sign in", 'i', "Enter", [this] { sign_in(); }});
+            if (signin_ == SignIn::Welcome) {
+                a.push_back({"Sign in", 'i', "Enter", [this] { start_quick(); }});
+                a.push_back({"With a password", 'p', "P", [this] { password_sign_in(); }});
+            } else if (signin_ == SignIn::Servers) {
+                a.push_back({"Choose", 0, "Enter", nullptr});
+                a.push_back({"Back", 0, "Esc", nullptr});
+                a.push_back({"Look again", 'r', nullptr, [this] { start_quick(); }});
+                a.push_back({"Type an address", 'a', nullptr, [this] { type_server(); }});
+                a.push_back({"With a password", 'p', nullptr, [this] { password_sign_in(); }});
+            } else {
+                a.push_back({"Cancel", 0, "Esc", nullptr});
+                a.push_back({"New code", 'r', "R", [this] { new_code(); }});
+                a.push_back({"Password", 'p', "P", [this] { password_sign_in(); }});
+            }
             shell_set_actions(std::move(a));
             return;
         }
@@ -897,7 +921,7 @@ private:
         lv_obj_set_style_bg_opa(page_, LV_OPA_COVER, 0);
         lv_obj_remove_flag(page_, LV_OBJ_FLAG_SCROLLABLE);
 
-        if (!jf_.signed_in()) build_welcome();
+        if (!jf_.signed_in()) build_signin();
         else if (!l) build_home();
         else if (l->type == Level::Grid) build_grid(*l);
         else if (l->type == Level::Tracks) build_tracks(*l);
@@ -920,6 +944,9 @@ private:
         bool busy = worker_.pending() > 0 && jf_.signed_in() && !vid_;
         vis(busy_, busy);
         if (busy) lv_obj_set_x(busy_, int(lv_tick_get() / 6 % uint32_t(kScreenW + 48)) - 48);
+        if (!jf_.signed_in() && signin_ == SignIn::Code && qc_waiting_ && !qc_in_flight_ &&
+            lv_tick_elaps(qc_asked_at_) >= kQuickConnectEveryMs)
+            check_code();
         if (watching_stale_ && !vid_ && lv_tick_elaps(watching_stale_at_) >= kWatchingWaitMs) {
             watching_stale_ = false;
             load_watching();
@@ -953,16 +980,294 @@ private:
 
     // ---- Signed out ---------------------------------------------------------
 
+    void build_signin() {
+        if (signin_ == SignIn::Servers) build_servers();
+        else if (signin_ == SignIn::Code) build_code();
+        else build_welcome();
+    }
+
     void build_welcome() {
-        lv_obj_t* mark = panel(page_, kScreenW / 2 - 14, 10, 28, 28, kJfPurple, 7);
+        lv_obj_t* mark = panel(page_, kScreenW / 2 - 13, 3, 26, 26, kJfPurple, 7);
         logo_gradient(mark);
-        panel(mark, 10, 11, 8, 8, kJfBg, 3);
+        panel(mark, 9, 10, 8, 8, kJfBg, 3);
         lv_obj_t* w = label(page_, "jellyfin", &zs_font_20, kJfText);
-        lv_obj_align(w, LV_ALIGN_TOP_MID, 0, 40);
+        lv_obj_align(w, LV_ALIGN_TOP_MID, 0, 30);
         lv_obj_t* t = label(page_, "Your music, movies and shows, from your own server", &zs_font_12, kJfDim);
-        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 66);
-        lv_obj_t* btn = panel(page_, kScreenW / 2 - 50, 84, 100, 20, kJfBlue, 4);
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 54);
+        lv_obj_t* btn = panel(page_, kScreenW / 2 - 50, 72, 100, 20, kJfBlue, 4);
         lv_obj_center(label(btn, "Sign in", &zs_font_14, kJfText));
+        lv_obj_t* p = label(page_, "with a code you approve on your phone", &zs_font_12, kJfDim);
+        lv_obj_align(p, LV_ALIGN_TOP_MID, 0, 96);
+    }
+
+    // ---- Signing in with Quick Connect ---------------------------------------
+
+    enum class SignIn { Welcome, Servers, Code };
+
+    bool signin_key(uint32_t key) {
+        switch (signin_) {
+            case SignIn::Welcome:
+                if (key == LV_KEY_ENTER || key == '\r') {
+                    start_quick();
+                    return true;
+                }
+                if (key == 'p' || key == 'P') {
+                    password_sign_in();
+                    return true;
+                }
+                return false;
+            case SignIn::Servers: return list_built_ && list_.key(key);
+            case SignIn::Code:
+                if (key == 'r' || key == 'R') {
+                    new_code();
+                    return true;
+                }
+                if (key == 'p' || key == 'P') {
+                    password_sign_in();
+                    return true;
+                }
+                return key == LV_KEY_ENTER || key == '\r';   // nothing to press
+        }
+        return false;
+    }
+
+    // Work for the sign-in screens; its answer is dropped if the person has
+    // moved on (another server, Esc, signed in) by the time it comes.
+    void signin_post(std::function<void(std::atomic<int>&)> work, std::function<void()> done) {
+        const uint32_t serial = signin_serial_;
+        worker_.post(Worker::Urgent, std::move(work), [this, serial, done] {
+            if (serial == signin_serial_ && !jf_.signed_in()) done();
+        });
+    }
+
+    std::string anon_auth() const {
+        JfSession s;
+        s.device_id = jf_.device_id;
+        return jf::auth_header(s);   // who is asking, without a token
+    }
+
+    void leave_signin() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        show();
+    }
+
+    // The servers on this network, the one used before, and an address to type.
+    void start_quick() {
+        ++signin_serial_;
+        make_cache_dirs();
+        signin_ = SignIn::Servers;
+        found_.clear();
+        finding_ = true;
+        const char* env = std::getenv("ZEROOS_JELLYFIN_DISCOVERY");   // tests: ask one place
+        const std::string target = env ? env : "";
+        auto out = std::make_shared<std::vector<Server>>();
+        signin_post([out, target](std::atomic<int>&) { *out = discover_servers(kDiscoverMs, target); },
+                    [this, out] {
+                        found_ = *out;
+                        finding_ = false;
+                        show();
+                    });
+        show();
+    }
+
+    static std::string short_address(const std::string& a) {
+        auto p = a.find("://");
+        return p == std::string::npos ? a : a.substr(p + 3);
+    }
+
+    void build_servers() {
+        lv_obj_t* head = label(page_, "", &zs_font_12, kJfDim);
+        lv_obj_set_pos(head, 6, 1);
+        lv_label_set_text(head, finding_ ? "Looking for Jellyfin servers on this network..."
+                                : found_.empty() ? "No server answered on this network"
+                                                 : "Jellyfin servers on this network");
+        list_.build(page_, 4, 17, kScreenW - 8, page_h() - 19);
+        list_built_ = true;
+        bool last_found = false;
+        for (const Server& srv : found_) {
+            last_found = last_found || srv.address == jf_.server;
+            const Server x = srv;
+            list_.add(ZS_ICON_DESKTOP, x.name, short_address(x.address), [this, x] { choose_server(x.address, false); });
+        }
+        if (!jf_.server.empty() && !last_found) {
+            const std::string last = jf_.server;
+            list_.add(LV_SYMBOL_REFRESH, "Last used", short_address(last), [this, last] { choose_server(last, false); });
+        }
+        list_.add(LV_SYMBOL_EDIT, "Type an address", "", [this] { type_server(); });
+        list_.add(LV_SYMBOL_KEYBOARD, "Sign in with a password", "", [this] { password_sign_in(); });
+        list_.finish();
+    }
+
+    void type_server() {
+        prompt("Server address (name or address)", jf_.server, false, [this](const std::string& text) {
+            if (!text.empty()) choose_server(text, true);
+        });
+    }
+
+    void new_code() {
+        if (!qc_typed_.empty()) choose_server(qc_typed_, qc_was_typed_);
+    }
+
+    // Find the server, check Quick Connect is on, and ask it for a code.
+    void choose_server(const std::string& address, bool typed) {
+        ++signin_serial_;
+        make_cache_dirs();
+        signin_ = SignIn::Code;
+        qc_typed_ = address;
+        qc_was_typed_ = typed;
+        qc_server_.clear();
+        qc_code_.clear();
+        qc_secret_.clear();
+        qc_waiting_ = qc_in_flight_ = qc_failed_ = false;
+        qc_status_ = "Asking " + short_address(typed ? address : address) + " for a code...";
+        struct Out {
+            std::string server, name, error;
+            QuickConnect q;
+        };
+        auto out = std::make_shared<Out>();
+        const std::string header = anon_auth(), dir = cache_dir_ + "/tmp";
+        const std::vector<std::string> bases = typed ? server_candidates(address) : std::vector<std::string>{address};
+        signin_post(
+            [out, header, dir, bases, address](std::atomic<int>& pid) {
+                // Every address at once; the first that is a Jellyfin server, in
+                // order of preference (https first), wins.
+                std::vector<std::string> urls;
+                for (const std::string& b : bases) urls.push_back(b + "/System/Info/Public");
+                std::vector<Reply> info = http_get_all(urls, "", dir, &pid, 8);
+                for (size_t i = 0; i < info.size(); ++i)
+                    if (info[i].status == 200 && parse_public_info(info[i].body, out->name)) {
+                        out->server = bases[i];
+                        break;
+                    }
+                if (out->server.empty()) {
+                    out->error = "No Jellyfin server answered at " + short_address(address);
+                    return;
+                }
+                Reply on = http_get_all({out->server + "/QuickConnect/Enabled"}, header, dir, &pid, 8)[0];
+                std::string v;
+                for (char ch : on.body)
+                    if (!std::isspace((unsigned char)ch)) v += ch;
+                if (on.status == 200 && v == "false") {
+                    out->error = "Quick Connect is off on this server";
+                    return;
+                }
+                // POST since Jellyfin 10.9; GET before.
+                Reply r = http_post_json(out->server + "/QuickConnect/Initiate", header, "", dir, &pid);
+                if (r.status == 404 || r.status == 405)
+                    r = http_get_all({out->server + "/QuickConnect/Initiate"}, header, dir, &pid, 8)[0];
+                if (r.status == 401 || r.status == 403) out->error = "Quick Connect is off on this server";
+                else if (r.status != 200 || !parse_quick_connect(r.body, out->q))
+                    out->error = r.status == 0 ? "The server didn't answer" : "The server didn't give a code";
+            },
+            [this, out] {
+                if (!out->error.empty()) {
+                    qc_failed_ = true;
+                    qc_status_ = out->error;
+                } else {
+                    qc_server_ = out->server;
+                    qc_name_ = out->name;
+                    qc_code_ = out->q.code;
+                    qc_secret_ = out->q.secret;
+                    qc_waiting_ = true;
+                    qc_asked_at_ = lv_tick_get();
+                }
+                show();
+            });
+        show();
+    }
+
+    // Has the code been approved? Then trade it for a token of our own.
+    void check_code() {
+        qc_in_flight_ = true;
+        struct Out {
+            bool expired = false;
+            std::string token, user_id, user;
+        };
+        auto out = std::make_shared<Out>();
+        const std::string header = anon_auth(), dir = cache_dir_ + "/tmp", server = qc_server_, secret = qc_secret_;
+        signin_post(
+            [out, header, dir, server, secret](std::atomic<int>& pid) {
+                Reply r = http_get_all({server + "/QuickConnect/Connect?secret=" + url_encode(secret)}, header, dir,
+                                       &pid, 8)[0];
+                QuickConnect q;
+                if (r.status == 200 && parse_quick_connect(r.body, q)) {
+                    if (!q.authenticated) return;
+                    Reply a = http_post_json(server + "/Users/AuthenticateWithQuickConnect", header,
+                                             quick_connect_body(secret), dir, &pid);
+                    if (a.status == 200 && parse_auth(a.body, out->token, out->user_id, out->user)) return;
+                    out->expired = true;
+                } else if (r.status == 400 || r.status == 401 || r.status == 404) {
+                    out->expired = true;   // the server forgot it: too old, or restarted
+                }
+                // No answer: ask again in a moment.
+            },
+            [this, out, server] {
+                qc_in_flight_ = false;
+                qc_asked_at_ = lv_tick_get();
+                if (!out->token.empty()) {
+                    JfSession s;
+                    s.server = server;
+                    s.user = out->user;
+                    s.user_id = out->user_id;
+                    s.token = out->token;
+                    s.device_id = jf_.device_id;
+                    complete_sign_in(s);
+                } else if (out->expired) {
+                    qc_waiting_ = false;
+                    qc_failed_ = true;
+                    qc_status_ = "That code has expired";
+                    show();
+                }
+            });
+    }
+
+    void build_code() {
+        if (!qc_waiting_) {
+            // Asking for a code, or why there is none.
+            lv_obj_t* t = label(page_, qc_status_.c_str(), &zs_font_14, qc_failed_ ? kJfText : kJfDim);
+            lv_obj_set_width(t, kScreenW - 24);
+            lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+            lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 26);
+            if (qc_failed_) {
+                const bool off = qc_status_.find("is off") != std::string::npos;
+                lv_obj_t* h = label(page_, off ? "Turn it on in Jellyfin's Dashboard, under General; "
+                                                 "or press P to sign in with a password"
+                                               : "R tries again; P signs in with a password",
+                                    &zs_font_12, kJfDim);
+                lv_obj_set_width(h, kScreenW - 24);
+                lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+                lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+                lv_obj_align(h, LV_ALIGN_TOP_MID, 0, 62);
+            }
+            return;
+        }
+        // The QR code of the server's Quick Connect page, on white with a margin.
+        constexpr int kBox = 112, kQr = 98;
+        lv_obj_t* box = panel(page_, 6, 2, kBox, kBox, 0xffffff, 4);
+        lv_obj_t* qr = lv_qrcode_create(box);
+        lv_qrcode_set_size(qr, kQr);
+        lv_qrcode_set_dark_color(qr, lv_color_hex(0x000000));
+        lv_qrcode_set_light_color(qr, lv_color_hex(0xffffff));
+        const std::string page = quick_connect_page(qc_server_, qc_code_);
+        lv_qrcode_update(qr, page.c_str(), uint32_t(page.size()));
+        lv_obj_center(qr);
+
+        const int x = kBox + 16, w = kScreenW - x - 6;
+        lv_obj_t* t = label(page_, "Approve this code", &zs_font_14, kJfText);
+        lv_obj_set_pos(t, x, 0);
+        lv_obj_t* code = label(page_, spaced_code(qc_code_).c_str(), &zs_font_28, kJfBlue);
+        lv_obj_set_pos(code, x, 15);
+        lv_obj_t* how = dots_label(page_, &zs_font_12, kJfDim, w, 3);
+        lv_label_set_text(how, "Scan it with your phone, or enter it in Jellyfin: Settings > Quick Connect");
+        lv_obj_set_pos(how, x, 51);
+        std::string where = "Waiting... " + (qc_name_.empty() ? short_address(qc_server_) : qc_name_);
+        if (qc_server_.rfind("https://", 0) != 0) where += " (http)";
+        lv_obj_t* st = dots_label(page_, &zs_font_12, kJfText, w, 1);
+        lv_label_set_text(st, where.c_str());
+        lv_obj_set_pos(st, x, 101);
     }
 
     // ---- Home ---------------------------------------------------------------
@@ -2451,6 +2756,9 @@ private:
     // ---- Signing in and out -------------------------------------------------
 
     void forget_session() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
         for (const char* k : {"jellyfin.user_id", "jellyfin.token"}) prefs::set_str(k, "");
         const bool was_demo = demo();
         jf_.user_id.clear();
@@ -2485,6 +2793,37 @@ private:
 
     // Jellyfin's own three questions, then sign in. Only the token is kept,
     // not the password.
+    // A user name and password, as before Quick Connect.
+    void password_sign_in() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        show();
+        sign_in();
+    }
+
+    // Signed in, by either way: keep the token and go home.
+    void complete_sign_in(const JfSession& s) {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        jf_ = s;
+        prefs::set_str("jellyfin.server", s.server);
+        prefs::set_str("jellyfin.user", s.user);
+        prefs::set_str("jellyfin.user_id", s.user_id);
+        prefs::set_str("jellyfin.token", s.token);
+        ++session_;
+        stack_.clear();
+        home_loaded_ = home_loading_ = false;
+        // No https: say so, so it isn't used on a network nobody trusts.
+        shell_toast("Signed in as " + s.user +
+                    (s.server.rfind("https://", 0) == 0 ? std::string() : std::string(" - not encrypted (http)")));
+        start_session();
+        set_actions();
+        load_home();
+        show();
+    }
+
     void sign_in() {
         prompt("Server address (name or address)", jf_.server, false, [this](const std::string& server) {
             if (server.empty()) return;
@@ -2508,21 +2847,7 @@ private:
                         shell_toast("That address isn't a Jellyfin server");
                         return;
                     }
-                    jf_ = s;
-                    prefs::set_str("jellyfin.server", s.server);
-                    prefs::set_str("jellyfin.user", s.user);
-                    prefs::set_str("jellyfin.user_id", s.user_id);
-                    prefs::set_str("jellyfin.token", s.token);
-                    ++session_;
-                    stack_.clear();
-                    home_loaded_ = home_loading_ = false;
-                    // No https: say so, so it isn't used on a network nobody trusts.
-                    shell_toast("Signed in as " + s.user +
-                                (s.server.rfind("https://", 0) == 0 ? std::string() : std::string(" - not encrypted (http)")));
-                    start_session();
-                    set_actions();
-                    load_home();
-                    show();
+                    complete_sign_in(s);
                 });
             });
         });
@@ -3084,6 +3409,16 @@ private:
     std::vector<std::unique_ptr<Level>> stack_;
     uint32_t serial_ = 0;
     lv_obj_t* input_ = nullptr;        // the sign-in box
+    // Signing in with Quick Connect
+    SignIn signin_ = SignIn::Welcome;
+    uint32_t signin_serial_ = 0;       // changes when the screen moves on: late answers are dropped
+    std::vector<Server> found_;        // servers that answered on this network
+    bool finding_ = false;
+    std::string qc_typed_;             // what was chosen or typed (for a new code)
+    bool qc_was_typed_ = false;
+    std::string qc_server_, qc_name_, qc_code_, qc_secret_, qc_status_;
+    bool qc_waiting_ = false, qc_in_flight_ = false, qc_failed_ = false;
+    uint32_t qc_asked_at_ = 0;
     Done done_;
     std::string typed_server_, typed_user_;
 

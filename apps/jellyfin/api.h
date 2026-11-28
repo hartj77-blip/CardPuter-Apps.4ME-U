@@ -175,6 +175,50 @@ bool parse_page(const std::string& json, Page& out);
 // Reads one item (the reply to item_path).
 bool parse_item(const std::string& json, Item& out);
 
+// ---- Signing in without a password: Quick Connect -------------------------
+//
+// The Cardputer asks the server for a code, shows it (and a QR code of the
+// server's Quick Connect page), and someone signed in elsewhere approves it.
+// The server then hands the Cardputer a token of its own. Jellyfin 10.9 and
+// newer; the server's Dashboard must have Quick Connect on.
+
+// A server that answered on this network (Jellyfin's discovery, UDP 7359).
+struct Server {
+    std::string name;
+    std::string address;   // "http://192.168.1.20:8096"
+    std::string id;
+};
+// Reads one discovery answer. False if it isn't one, or its address isn't a
+// plain http(s) address.
+bool parse_discovery(const std::string& json, Server& out);
+// Asks every Jellyfin server on this network to say where it is, and
+// collects the answers for wait_ms. target: "host:port" to ask only there
+// (tests), else the whole network (255.255.255.255:7359). Blocks.
+std::vector<Server> discover_servers(int wait_ms, const std::string& target = "");
+
+// The addresses to try for what a person typed, best first: as typed when it
+// has http:// or https://; for a bare name, https (as given, then Jellyfin's
+// https port 8920) before plain http on Jellyfin's port 8096.
+std::vector<std::string> server_candidates(const std::string& typed);
+// /System/Info/Public: true if it is a Jellyfin server; its name.
+bool parse_public_info(const std::string& json, std::string& name);
+
+struct QuickConnect {
+    std::string secret;    // what the Cardputer asks with; never shown
+    std::string code;      // what a person approves: "123456"
+    bool authenticated = false;
+};
+bool parse_quick_connect(const std::string& json, QuickConnect& out);
+// The reply to a sign-in: the token, the user's id and name. False unless
+// the token and id are plain characters (they go into headers).
+bool parse_auth(const std::string& json, std::string& token, std::string& user_id, std::string& user);
+// The page of the server's web app where a code is approved (for the QR code).
+std::string quick_connect_page(const std::string& server, const std::string& code);
+// "123456" -> "123 456", easier to read across a room.
+std::string spaced_code(const std::string& code);
+// The JSON body that trades an approved secret for a token.
+std::string quick_connect_body(const std::string& secret);
+
 // ---- The network (curl) ---------------------------------------------------
 
 struct Reply {
@@ -197,5 +241,8 @@ std::vector<Reply> http_get_all(const std::vector<std::string>& urls, const std:
 // One request with a method ("POST", "DELETE") and no body.
 Reply http_send(const std::string& method, const std::string& url, const std::string& auth,
                 const std::string& dir, std::atomic<int>* pid = nullptr);
+// A POST with a JSON body (read from a file only you can read), and the reply.
+Reply http_post_json(const std::string& url, const std::string& auth, const std::string& body,
+                     const std::string& dir, std::atomic<int>* pid = nullptr);
 
 }  // namespace zs::jfapp

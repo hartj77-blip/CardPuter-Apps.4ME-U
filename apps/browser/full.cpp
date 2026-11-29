@@ -493,8 +493,18 @@ bool Engine::start(const EngineOptions& o) {
     posix_spawnattr_init(&at);
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);   // its own group: stop() ends its helpers too
     posix_spawnattr_setpgroup(&at, 0);
+    // No system D-Bus for Chromium: it doesn't need one (downloads and uploads
+    // go over the DevTools pipe), and when it has one it wakes bluetoothd and
+    // upowerd on every start, so Bluetooth came on while Settings had it off.
+    std::vector<std::string> envs;
+    for (char** e = environ; *e; ++e)
+        if (std::strncmp(*e, "DBUS_SYSTEM_BUS_ADDRESS=", 24) != 0) envs.emplace_back(*e);
+    envs.emplace_back("DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent");
+    std::vector<char*> envp;
+    for (auto& e : envs) envp.push_back(&e[0]);
+    envp.push_back(nullptr);
     pid_t pid = 0;
-    int rc = posix_spawn(&pid, o.binary.c_str(), &fa, &at, argv.data(), environ);
+    int rc = posix_spawn(&pid, o.binary.c_str(), &fa, &at, argv.data(), envp.data());
     posix_spawnattr_destroy(&at);
     posix_spawn_file_actions_destroy(&fa);
     close(theirs);

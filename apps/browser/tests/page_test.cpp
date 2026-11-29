@@ -198,6 +198,11 @@ static void web_tests() {
     CHECK(!d.needs_js);
     d = parse_html("<form action=/s><input name=q></form><script>var x;</script>");
     CHECK(!d.needs_js);
+    // example.com: one short paragraph and an analytics script is still a page.
+    d = parse_html("<!doctype html><html lang=en><head><title>Example Domain</title></head><body><p>This domain is "
+                   "for use in documentation examples without needing permission. This is not a service; avoid "
+                   "relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>");
+    CHECK(!d.needs_js);
 
     // Lists of terms, numbered lists that start elsewhere, quotes.
     d = parse_html("<dl><dt>Term</dt><dd>Meaning</dd></dl><ol start=4><li>four</ol><p>He said <q>hi</q></p>");

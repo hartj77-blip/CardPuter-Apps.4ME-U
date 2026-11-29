@@ -1,5 +1,8 @@
-# Browser (README.md): a web browser for the small screen, without CSS or JavaScript.
-# Pages are fetched with curl, which is part of ZeroOS: nothing else to install.
+# Browser (README.md): a web browser for the small screen. Its page view shows pages as
+# text, links, pictures and forms; they are fetched with curl, which is part of ZeroOS:
+# nothing else to install. Its full view (pages that need JavaScript) uses Chromium when
+# that is on the device (the Dock app brings it, or apt install chromium-headless-shell):
+# not a dependency, so the browser itself stays small.
 NAME="Browser"
-SUMMARY="Browse the web on the small screen: pages, pictures, forms, search and bookmarks"
-APP_VERSION="0.3.3"
+SUMMARY="Browse the web on the small screen: pages, pictures, forms, tabs, downloads, search and bookmarks; a full view for sites that need JavaScript"
+APP_VERSION="0.4.0"

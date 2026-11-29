@@ -1,6 +1,13 @@
-// Browser: a web browser for the small screen. Markdown is shown as
-// formatted text, HTML pages as their text, links, pictures and forms,
-// anything else as plain text. No CSS or JavaScript.
+// Browser: a web browser for the small screen, with two ways to show a page.
+//
+// The page view (page.cpp) shows a page as its text, links, pictures and
+// forms, laid out for 320 pixels: fast, light, and all most pages need.
+// Markdown is shown formatted, feeds as their stories, anything else as text.
+//
+// The full view (full.cpp) is the page as Chromium draws it, JavaScript and
+// CSS and all, for the sites that need them. V switches between the two, and a
+// page that is plainly drawn by JavaScript opens in the full view by itself.
+// Chromium isn't part of ZeroOS: without it there is only the page view.
 //
 // A page is a Control screen (docs/UX.md in the OS): its letters work as
 // they are, and every one is in its action list, so the soft-key bar, the
@@ -8,10 +15,14 @@
 //   Up / Down, J / K  scroll a line      Fn Page Up / Down   a screen
 //   Left / Right   previous / next link or form control
 //   Enter          open the link, type in the box, tick the box, press the button
-//   Esc, Bksp      back                  G  type an address (or words to search)
+//   Esc, Bksp      back      N  forward  G  type an address (or words to search)
 //   S  search      C  contents (a List of the headings)   F  find on the page
 //   B  bookmark    L  history            I  pictures on / off
-//   R  reload      H  home (bookmarks)
+//   R  reload      H  home (bookmarks)   V  full view / page view
+//   T  tabs        W  close the tab      O  open the link in a new tab
+//   D  save the link (or the page) to Downloads           U  the page's source
+// In the full view M is a pointer the arrows move and Z shows more of a wide
+// page; Enter on a text box starts typing into the page, Esc ends it.
 //
 // Pictures (PNG, JPEG, GIF, BMP) are fetched after the page shows, on a
 // thread of their own, decoded by picture.cpp and laid in as they arrive.
@@ -20,14 +31,12 @@
 //
 // GitHub links open the file behind them (github.com/o/r is its README.md),
 // so docs come as Markdown, not GitHub's heavy HTML. Pages are fetched with
-// curl on a worker thread and kept in ~/.cache/zeroos/browser, so a page
-// read once can be read again offline. Other apps can open a page with
+// curl on a worker thread (net.cpp) and kept in ~/.cache/zeroos/browser, so a
+// page read once can be read again offline. Other apps can open a page with
 // shell_open_app("browser", "<url or file path>").
 #include <dirent.h>
-#include <fcntl.h>
-#include <spawn.h>
+#include <ftw.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -42,6 +51,9 @@
 #include <sstream>
 #include <thread>
 
+#include "apps/browser/full.h"
+#include "apps/browser/json.h"
+#include "apps/browser/net.h"
 #include "apps/browser/page.h"
 #include "apps/browser/picture.h"
 #include "apps/common.h"
@@ -54,19 +66,19 @@
 #include <emscripten.h>
 #endif
 
-extern char** environ;
-
 namespace zs {
 namespace {
 using namespace theme;
 using namespace web;
 
 constexpr const char* kHomeUrl = "about:home";
-constexpr size_t kMaxBytes = 4 * 1024 * 1024;
 constexpr int kPad = 6;      // left and right margin
 constexpr int kTitleH = 16;  // the title row
 constexpr size_t kMaxPictures = 40;      // per page
 constexpr size_t kMaxHistory = 300;      // remembered visits
+constexpr size_t kMaxTabs = 9;           // 1 to 9 pick one
+constexpr size_t kMaxDownloads = 3;      // at a time
+constexpr int kEngineIdleTicks = 900;    // ~90 s out of the full view: Chromium is closed, its memory given back
 
 const char* const kOs = "https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/HEAD/";
 
@@ -87,7 +99,8 @@ std::string home_page(const Bookmarks& bookmarks) {
         }
         md += "\n";
     }
-    md += "Press **S** to search the web, **G** to type an address, **B** to bookmark a page.\n\n"
+    md += "Press **S** to search the web, **G** to type an address, **B** to bookmark a page, **T** for tabs, "
+          "and **V** for the full view of a page that needs JavaScript.\n\n"
         "## ZeroOS\n\n"
         "- [ZeroOS README](https://github.com/hartj77-blip/CardPuter-OS.4ME-U)\n"
         "- [Apps README](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U)\n\n"
@@ -115,20 +128,12 @@ std::string home_page(const Bookmarks& bookmarks) {
     list(apps, std::size(apps));
     md += "## Development\n\n";
     list(dev, std::size(dev));
-    md += "## On this device\n\n- [Home folder](file://" + home_dir() + "/)\n";
+    md += "## On this device\n\n- [Home folder](file://" + home_dir() + "/)\n- [Downloads](file://" + home_dir() +
+          "/Downloads/)\n";
     return md;
 }
 
-// ---- fetching -------------------------------------------------------------------
-
-struct Fetched {
-    bool ok = false;
-    std::string url;            // after redirects
-    std::string content_type;
-    std::string body;
-    std::string error;
-    bool from_cache = false;
-};
+// ---- where things are kept ------------------------------------------------------
 
 std::string cache_dir() { return home_dir() + "/.cache/zeroos/browser"; }
 
@@ -142,7 +147,14 @@ std::string data_dir() {
     return d;
 }
 
-std::string cookie_jar() { return data_dir() + "/cookies.txt"; }
+std::string downloads_dir() {
+    std::string d = home_dir() + "/Downloads";
+    mkdir(d.c_str(), 0755);
+    return d;
+}
+
+// The full view's Chromium keeps its own cookies, cache and settings here.
+std::string engine_dir() { return data_dir() + "/chromium"; }
 
 // "url<TAB>title" lines.
 Bookmarks read_list(const std::string& path) {
@@ -168,237 +180,17 @@ void write_list(const std::string& path, const Bookmarks& list) {
     write_file_atomic(path, s, 0600);
 }
 
-std::string cache_path(const std::string& url) {
-    uint64_t h = 1469598103934665603ULL;   // FNV-1a
-    for (unsigned char ch : url) h = (h ^ ch) * 1099511628211ULL;
-    return cache_dir() + "/" + fmt("%016llx", (unsigned long long)h);
+// Delete a folder and what is in it.
+void remove_tree(const std::string& path) {
+    nftw(path.c_str(), [](const char* p, const struct stat*, int, struct FTW*) { return remove(p); }, 16,
+         FTW_DEPTH | FTW_PHYS);
 }
 
-void cache_put(const std::string& url, const Fetched& f) {
-    std::string d = home_dir() + "/.cache";
-    mkdir(d.c_str(), 0755);
-    mkdir((d + "/zeroos").c_str(), 0755);
-    mkdir(cache_dir().c_str(), 0755);
-    write_file_atomic(cache_path(url), f.url + "\n" + f.content_type + "\n" + f.body, 0600);
+std::string size_text(long long bytes) {
+    if (bytes < 1024) return fmt("%lld B", bytes);
+    if (bytes < 1024 * 1024) return fmt("%lld KB", bytes / 1024);
+    return fmt("%.1f MB", double(bytes) / (1024.0 * 1024.0));
 }
-
-bool cache_get(const std::string& url, Fetched& f) {
-    std::ifstream in(cache_path(url), std::ios::binary);
-    if (!in) return false;
-    std::string u, ct;
-    if (!std::getline(in, u) || !std::getline(in, ct)) return false;
-    std::stringstream ss;
-    ss << in.rdbuf();
-    f.ok = true;
-    f.url = u;
-    f.content_type = ct;
-    f.body = ss.str();
-    f.from_cache = true;
-    return true;
-}
-
-std::string url_path_decode(const std::string& s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit((unsigned char)s[i + 1]) &&
-            std::isxdigit((unsigned char)s[i + 2])) {
-            out += char(std::stoi(s.substr(i + 1, 2), nullptr, 16));
-            i += 2;
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
-
-// A folder as a page of links.
-std::string folder_page(const std::string& path) {
-    struct E {
-        std::string name;
-        bool dir;
-    };
-    std::vector<E> es;
-    if (DIR* d = opendir(path.c_str())) {
-        while (dirent* e = readdir(d)) {
-            std::string n = e->d_name;
-            if (n.empty() || n[0] == '.') continue;
-            struct stat st{};
-            if (stat((path + "/" + n).c_str(), &st) != 0) continue;
-            es.push_back({n, S_ISDIR(st.st_mode)});
-        }
-        closedir(d);
-    }
-    std::sort(es.begin(), es.end(), [](const E& a, const E& b) { return a.dir != b.dir ? a.dir : a.name < b.name; });
-    std::string md = "# " + path + "\n\n";
-    if (path != "/") md += "- [.. (up)](../)\n";
-    for (auto& e : es) {
-        std::string shown;
-        for (char ch : e.name) {
-            if (std::strchr("\\[]*_`<>&", ch)) shown += '\\';
-            shown += ch;
-        }
-        md += "- [" + shown + (e.dir ? "/" : "") + "](<" + e.name + (e.dir ? "/" : "") + ">)\n";
-    }
-    if (es.empty()) md += "\n(empty folder)\n";
-    return md;
-}
-
-Fetched fetch_file(const std::string& url) {
-    Fetched f;
-    f.url = url;
-    std::string path = url_path_decode(url.substr(7));   // after file://
-    struct stat st{};
-    if (stat(path.c_str(), &st) != 0) {
-        f.error = "No such file";
-        return f;
-    }
-    if (S_ISDIR(st.st_mode)) {
-        if (f.url.back() != '/') f.url += '/';
-        while (path.size() > 1 && path.back() == '/') path.pop_back();
-        f.body = folder_page(path);
-        f.content_type = "text/markdown";
-        f.ok = true;
-        return f;
-    }
-    if (!S_ISREG(st.st_mode)) {
-        f.error = "Not a file";
-        return f;
-    }
-    if (size_t(st.st_size) > kMaxBytes) {
-        f.error = "Too large to show";
-        return f;
-    }
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    f.body = ss.str();
-    f.ok = bool(in) || !f.body.empty() || st.st_size == 0;
-    if (!f.ok) f.error = "Couldn't read the file";
-    return f;
-}
-
-// One request with curl. Blocks: run it off the UI thread.
-// post: a form's body (POST), or empty (GET). picture: fetching a picture
-// (asks for the formats picture.cpp reads, and leaves the cookies as they are).
-Fetched fetch_http(const std::string& url_in, std::atomic<int>* pid_out, const std::string& post = "",
-                   bool picture = false) {
-    Fetched f;
-#ifdef __EMSCRIPTEN__
-    (void)url_in;
-    (void)pid_out;
-    (void)post;
-    (void)picture;
-    f.error = "The browser demo can't load pages";
-    return f;
-#else
-    std::string url;
-    for (char ch : url_in) {   // curl won't take a raw space
-        if (ch == ' ') url += "%20";
-        else url += ch;
-    }
-    std::string jar = cookie_jar();
-    std::vector<const char*> argv = {"curl", "-sS", "-L", "--compressed", "--max-time", "30", "--connect-timeout", "10",
-                                     "--max-filesize", "4194304", "-A", "ZeroOS-Browser/1.0", "-b", jar.c_str()};
-    if (picture) {
-        argv.insert(argv.end(), {"-H", "Accept: image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1"});
-    } else {
-        argv.insert(argv.end(), {"-c", jar.c_str(), "-H",
-                                 "Accept: text/html,text/markdown;q=0.9,text/plain;q=0.8,*/*;q=0.5"});
-    }
-    if (!post.empty()) argv.insert(argv.end(), {"--data-binary", post.c_str()});   // form_encode()d: never "@file"
-    argv.insert(argv.end(), {"-w", "\n\x1f%{http_code}\x1f%{content_type}\x1f%{url_effective}", url.c_str(), nullptr});
-    int out[2];
-    if (pipe2(out, O_CLOEXEC) != 0) {
-        f.error = "Couldn't start curl";
-        return f;
-    }
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-    pid_t pid = 0;
-    int rc = posix_spawnp(&pid, "curl", &fa, nullptr, const_cast<char* const*>(argv.data()), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    close(out[1]);
-    std::string body;
-    int status = -1;
-    if (rc == 0) {
-        if (pid_out) pid_out->store(pid);
-        char buf[8192];
-        ssize_t n;
-        while ((n = read(out[0], buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR)) {
-            if (n > 0) body.append(buf, size_t(n));
-            if (body.size() > kMaxBytes + 4096) {
-                kill(pid, SIGTERM);
-                break;
-            }
-        }
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-        if (pid_out) pid_out->store(0);
-        if (!picture) chmod(jar.c_str(), 0600);   // cookies are sign-ins: only for you
-    }
-    close(out[0]);
-    if (rc != 0) {
-        f.error = "curl is missing";
-        return f;
-    }
-    size_t m = body.rfind("\n\x1f");
-    if (m == std::string::npos) {
-        f.error = WIFSIGNALED(status) ? "Stopped" : "Couldn't connect (offline?)";
-        return f;
-    }
-    std::string tail = body.substr(m + 2);
-    body.erase(m);
-    size_t a = tail.find('\x1f'), b = a == std::string::npos ? a : tail.find('\x1f', a + 1);
-    int code = std::atoi(tail.c_str());
-    if (a != std::string::npos) f.content_type = tail.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
-    f.url = b != std::string::npos ? tail.substr(b + 1) : url_in;
-    if (code == 0) {
-        f.error = "Couldn't connect (offline?)";
-        return f;
-    }
-    if (code < 200 || code >= 300) {
-        f.error = code == 404 ? "Not found (404)" : fmt("The server said %d", code);
-        f.body.clear();
-        return f;
-    }
-    f.body = std::move(body);
-    f.ok = true;
-    return f;
-#endif
-}
-
-// What a page load does, start to finish, on the worker thread.
-Fetched load(const std::string& url, bool prefer_cache, std::atomic<int>* pid, const std::string& post = "",
-             bool picture = false) {
-    if (url.compare(0, 7, "file://") == 0) return fetch_file(url);
-    Fetched cached;
-    bool have = post.empty() && cache_get(url, cached);
-    if (prefer_cache && have) return cached;
-    Fetched f = fetch_http(url, pid, post, picture);
-    // A folder on GitHub ("apps/battery" from a README): try its README.
-    if (!f.ok && f.error == "Not found (404)" && url.find("raw.githubusercontent.com/") != std::string::npos) {
-        std::string last = url.substr(url.rfind('/') + 1);
-        if (last.find('.') == std::string::npos) {
-            std::string alt = url + (url.back() == '/' ? "" : "/") + "README.md";
-            Fetched g = fetch_http(alt, pid, "", picture);
-            if (g.ok) {
-                cache_put(url, g);
-                return g;
-            }
-        }
-    }
-    if (f.ok) {
-        cache_put(url, f);
-        return f;
-    }
-    if (have && f.error != "Stopped") {
-        cached.error = f.error;   // shown as "offline copy"
-        return cached;
-    }
-    return f;
-}
-
 
 #ifdef __EMSCRIPTEN__
 // ---- fetching in the browser simulator ------------------------------------------
@@ -468,6 +260,7 @@ bool web_poll(int id, const std::string& url, Fetched& f) {
                   "or you're offline. The Cardputer opens any site.";
     } else {
         int code = zs_web_fetch_status(id);
+        f.status = code;
         f.content_type = web_part(id, 1);
         std::string u = web_part(id, 2);
         if (!u.empty()) f.url = u;
@@ -475,7 +268,7 @@ bool web_poll(int id, const std::string& url, Fetched& f) {
             f.error = code == 404 ? "Not found (404)" : fmt("The server said %d", code);
         } else {
             f.body = web_part(id, 0);
-            if (f.body.size() > kMaxBytes) f.error = "Too large to show";
+            if (f.body.size() > kMaxPageBytes) f.error = "Too large to show";
             else f.ok = true;
         }
     }
@@ -489,8 +282,8 @@ struct Job {
     bool done = false;
     Fetched result;
     std::atomic<int> pid{0};
-    int web_id = 0;          // the simulator: the fetch() in flight
-    std::string url, post;   // the simulator: what it is for
+    Request req;
+    int web_id = 0;              // the simulator: the fetch() in flight
     bool readme_tried = false;   // the simulator: a GitHub folder's README.md was tried
 };
 
@@ -502,6 +295,7 @@ struct PictureJob {
         int w, h;          // the size the page asks for (0: not given)
     };
     std::vector<Want> wants;
+    std::string page;      // the page they are on (the Referer some picture hosts check)
     int max_w = 0, max_h = 0;
 
     std::mutex m;
@@ -523,8 +317,12 @@ struct PictureJob {
             if (cancel) break;
             std::string bytes;
             if (!data_uri(w.url, bytes)) {
-                Fetched f = load(w.url, true, &pid, "", true);
-                if (!f.ok || cancel) continue;
+                Request r;
+                r.url = w.url;
+                r.picture = true;
+                r.referer = page;
+                Fetched f = load(r, true, &pid);
+                if (!f.ok || f.status >= 300 || cancel) continue;
                 bytes = std::move(f.body);
             }
             add(w, bytes);
@@ -575,11 +373,50 @@ struct PictureJob {
 #endif
 };
 
+// A file on its way to Downloads.
+struct Download {
+    std::string name, path;   // "report.pdf", ~/Downloads/report.pdf
+    std::mutex m;
+    bool done = false;
+    Fetched result;
+    std::atomic<int> pid{0};
+    std::thread worker;
+};
+
 // A decoded picture as LVGL draws it (the descriptor points into pic).
 struct Shown {
     std::shared_ptr<Picture> pic;
     lv_image_dsc_t dsc{};
 };
+
+void describe(lv_image_dsc_t& dsc, const Picture& pic) {
+    dsc = lv_image_dsc_t{};
+    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc.header.w = uint32_t(pic.w);
+    dsc.header.h = uint32_t(pic.h);
+    dsc.header.stride = uint32_t(pic.w * 2);
+    dsc.data_size = uint32_t(pic.pixels.size() * 2);
+    dsc.data = reinterpret_cast<const uint8_t*>(pic.pixels.data());
+}
+
+// What has the keys' attention in the page Chromium shows, as JSON: a text
+// box (typing goes to it), a list to choose from, a tick box, something else
+// that Enter presses, or nothing.
+const char* const kActiveJs =
+    "(() => {"
+    "  let e = document.activeElement;"
+    "  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;"
+    "  if (!e || e === document.body || e === document.documentElement) return JSON.stringify({kind: 'none'});"
+    "  const tag = e.tagName.toLowerCase();"
+    "  if (tag === 'select') return JSON.stringify({kind: 'select', selected: e.selectedIndex,"
+    "    options: Array.from(e.options).map(o => o.disabled ? null : (o.label || o.text || '').trim().slice(0, 80))});"
+    "  const t = (e.getAttribute('type') || 'text').toLowerCase();"
+    "  if (tag === 'input' && (t === 'checkbox' || t === 'radio')) return JSON.stringify({kind: 'check'});"
+    "  const texty = tag === 'textarea' || e.isContentEditable ||"
+    "    (tag === 'input' && !/^(button|submit|reset|file|image|range|color|hidden)$/.test(t));"
+    "  return JSON.stringify({kind: texty ? 'text' : 'other'});"
+    "})()";
 
 // ---- the screen -------------------------------------------------------------------
 
@@ -610,6 +447,12 @@ public:
     ~BrowserApp() override {
         stop();
         stop_pictures();
+        for (auto& d : downloads_) {
+            if (int pid = d->pid.load()) kill(pid, SIGTERM);
+            if (d->worker.joinable()) d->worker.join();
+        }
+        if (full_timer_) lv_timer_delete(full_timer_);
+        engine_.reset();
     }
 
     void build(lv_obj_t* root) override {
@@ -640,6 +483,12 @@ public:
             return true;
         };
 
+        NetSetup net;
+        net.cache_dir = cache_dir();
+        net.cookie_jar = data_dir() + "/cookies.txt";
+        net.language = language_from_env(std::getenv("LANG"));
+        net_setup(net);
+
         bookmarks_ = read_list(data_dir() + "/bookmarks");
         visited_ = read_list(data_dir() + "/history");
         std::ifstream set(data_dir() + "/settings");
@@ -647,6 +496,11 @@ public:
         while (std::getline(set, line))
             if (line == "pictures=off") pictures_on_ = false;
 
+        // The full view's pictures come at their own pace, faster than tick().
+        full_timer_ = lv_timer_create([](lv_timer_t* t) { static_cast<BrowserApp*>(lv_timer_get_user_data(t))->full_poll(); },
+                                      40, this);
+
+        tabs_.emplace_back();
         set_actions();
         std::string arg = shell_app_arg();
         if (!arg.empty() && arg[0] == '/') arg = "file://" + arg;
@@ -655,24 +509,31 @@ public:
 
     void tick() override {
         take_pictures();
+        take_downloads();
+        // Chromium costs memory: once the full view has been left a while, it goes.
+        if (engine_ && !full_ && ++engine_idle_ > kEngineIdleTicks) engine_.reset();
+        if (full_) {
+            ++dots_;
+            update_pos();
+        }
         if (!job_) return;
 #ifdef __EMSCRIPTEN__
         if (job_->web_id) {
             Fetched f;
-            if (web_poll(job_->web_id, job_->url, f)) {
+            if (web_poll(job_->web_id, job_->req.url, f)) {
                 job_->web_id = 0;
                 // A folder on GitHub ("apps/battery" from a README): try its README, as load() does.
-                std::string last = job_->url.substr(job_->url.rfind('/') + 1);
-                if (!f.ok && f.error == "Not found (404)" && !job_->readme_tried &&
-                    job_->url.find("raw.githubusercontent.com/") != std::string::npos &&
+                std::string last = job_->req.url.substr(job_->req.url.rfind('/') + 1);
+                if (!f.ok && f.status == 404 && !job_->readme_tried &&
+                    job_->req.url.find("raw.githubusercontent.com/") != std::string::npos &&
                     last.find('.') == std::string::npos) {
                     job_->readme_tried = true;
-                    std::string alt = job_->url + (job_->url.back() == '/' ? "" : "/") + "README.md";
+                    std::string alt = job_->req.url + (job_->req.url.back() == '/' ? "" : "/") + "README.md";
                     job_->web_id = zs_web_fetch_start(alt.c_str(), "");
                 } else {
                     Fetched cached;
-                    if (f.ok) cache_put(job_->url, f);
-                    else if (job_->post.empty() && cache_get(job_->url, cached)) {
+                    if (f.ok) cache_put(cache_key(job_->req), f);
+                    else if (!job_->req.is_post && cache_get(cache_key(job_->req), cached)) {
                         cached.error = f.error;   // shown as "offline copy"
                         f = std::move(cached);
                     }
@@ -685,8 +546,8 @@ public:
         {
             std::lock_guard<std::mutex> l(job_->m);
             if (!job_->done) {
-                static const char* const d[] = {"", ".", "..", "..."};
-                lv_label_set_text(pos_, d[(++dots_ / 3) % 4]);
+                ++dots_;
+                update_pos();
                 return;
             }
         }
@@ -699,6 +560,11 @@ public:
     bool on_key(uint32_t key) override {
         if (input_) return false;   // typing
         if (picker_) return picker_list_.key(key);
+        if (full_) return full_key(key);
+        if (install_offer_ && (key == LV_KEY_ENTER || key == '\r')) {
+            install_engine();
+            return true;
+        }
         switch (key) {
             case LV_KEY_DOWN: case 'j': scroll(1); return true;
             case LV_KEY_UP: case 'k': scroll(-1); return true;
@@ -710,26 +576,35 @@ public:
             case LV_KEY_LEFT: next_link(-1); return true;
             case LV_KEY_ENTER: case '\r': follow(); return true;
             case LV_KEY_BACKSPACE: return on_back();
-            case 'g': case 'G': ask_address(); return true;
-            case 's': case 'S': ask_search(); return true;
             case 'c': case 'C': open_contents(); return true;
-            case 'f': case 'F': ask_find(); return true;
-            case 'b': case 'B': toggle_bookmark(); return true;
-            case 'l': case 'L': open_history(); return true;
             case 'i': case 'I': toggle_pictures(); return true;
-            case 'r': case 'R': reload(); return true;
-            case 'h': case 'H': go(kHomeUrl); return true;
-            default: return false;
+            case 'o': case 'O': open_in_tab(); return true;
+            case 'd': case 'D': save(); return true;
+            case 'u': case 'U': toggle_source(); return true;
+            default: return common_key(key);
         }
     }
 
     bool on_back() override {
         if (input_) {
+            auto cancel = std::move(cancel_);
+            cancel_ = nullptr;
             close_input();
+            if (cancel) cancel();
             return true;
         }
         if (picker_) {
+            auto cancel = std::move(picker_cancel_);
             close_picker();
+            if (cancel) cancel();
+            return true;
+        }
+        if (full_) {
+            if (fmode_ != FullMode::Browse) {   // out of typing or the pointer first
+                set_full_mode(FullMode::Browse);
+                return true;
+            }
+            if (engine_) engine_->back();   // AtStart: the page before the full view (back_step())
             return true;
         }
         if (job_) {   // stop loading
@@ -737,73 +612,189 @@ public:
             show_message(LV_SYMBOL_CLOSE " Stopped");
             return true;
         }
-        if (history_.size() > 1) {
-            history_.pop_back();
-            open(history_.back(), true);
-            return true;
-        }
-        return false;
+        return back_step();
     }
 
 private:
     struct Visit {
-        std::string url;    // with #fragment
+        std::string url;        // with #fragment
         size_t top = 0;
-        std::string post;   // a form sent with POST: its body
+        bool is_post = false;   // a form sent with POST...
+        std::string post;       // ...its body...
+        bool multipart = false;
+        std::vector<Submission::Part> parts;   // ...or its parts, if it sends files
+        std::string referer;    // the page the link or form was on
+        bool full = false;      // shown in the full view
+        bool source = false;    // shown as its source
+        bool keep_page_view = false;   // V chose the page view: it doesn't jump to the full view by itself
     };
+    struct Tab {
+        std::vector<Visit> back;      // this tab's Back steps; the last is the page showing
+        std::vector<Visit> forward;   // what Back left, for N
+        std::string title;
+    };
+    enum class FullMode { Browse, Type, Point };
 
     int view_h() const { return kBodyH - kTitleH; }
+    std::vector<Visit>& hist() { return tabs_[tab_].back; }
 
     void set_actions() {
         std::vector<Action> a;
-        a.push_back({"Open", 0, "Enter", nullptr});
+        if (full_ && fmode_ == FullMode::Type) {
+            a.push_back({"Typing in the page", 0, nullptr, nullptr});
+            a.push_back({"Done", 0, "Esc", nullptr});
+            a.push_back({"Send", 0, "Enter", nullptr});
+            shell_set_actions(std::move(a));
+            return;
+        }
+        if (full_ && fmode_ == FullMode::Point) {
+            a.push_back({"Click", 0, "Enter", nullptr});
+            a.push_back({"Move", 0, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
+            a.push_back({"Scroll", 0, "J K", nullptr});
+            a.push_back({"Done", 0, "Esc", nullptr});
+            shell_set_actions(std::move(a));
+            return;
+        }
+        a.push_back({full_ ? "Press" : "Open", 0, "Enter", nullptr});
         a.push_back({"Address", 'g', "G", [this] { ask_address(); }});
         a.push_back({"Search", 's', "S", [this] { ask_search(); }});
         a.push_back({"Links", 0, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, nullptr});
         a.push_back({"Back", 0, "Esc", nullptr});
+        a.push_back({full_ ? "Page view" : "Full view", 'v', "V", [this] { toggle_view(); }});
+        a.push_back({"Tabs", 't', "T", [this] { open_tabs(); }});
+        if (full_) {
+            a.push_back({"Pointer", 'm', "M", [this] { set_full_mode(FullMode::Point); }});
+            a.push_back({"Zoom", 'z', "Z", [this] { zoom(); }});
+        }
+        a.push_back({"Forward", 'n', "N", [this] { forward_step(); }});
         a.push_back({"Bookmark", 'b', "B", [this] { toggle_bookmark(); }});
         a.push_back({"History", 'l', "L", [this] { open_history(); }});
-        a.push_back({"Contents", 'c', "C", [this] { open_contents(); }});
+        if (!full_) {
+            a.push_back({"Open in a new tab", 'o', "O", [this] { open_in_tab(); }});
+            a.push_back({"Save to Downloads", 'd', "D", [this] { save(); }});
+            a.push_back({"Contents", 'c', "C", [this] { open_contents(); }});
+        }
         a.push_back({"Find on page", 'f', "F", [this] { ask_find(); }});
-        a.push_back({pictures_on_ ? "Pictures off" : "Pictures on", 'i', "I", [this] { toggle_pictures(); }});
+        if (!full_) {
+            a.push_back({pictures_on_ ? "Pictures off" : "Pictures on", 'i', "I", [this] { toggle_pictures(); }});
+            a.push_back({"Page source", 'u', "U", [this] { toggle_source(); }});
+        }
         a.push_back({"Reload", 'r', "R", [this] { reload(); }});
         a.push_back({"Home", 'h', "H", [this] { go(kHomeUrl); }});
+        a.push_back({"Close tab", 'w', "W", [this] { close_tab(); }});
+        if (!downloads_.empty()) a.push_back({"Stop saving", 'x', nullptr, [this] { stop_downloads(); }});
+        Action clear{"Clear history and cookies", 'y', nullptr, [this] { clear_data(); }};
+        clear.danger = true;
+        clear.confirm = "Clear history, cookies and saved pages?";
+        a.push_back(clear);
         a.push_back({"Page " LV_SYMBOL_DOWN, 0, "PgDn", nullptr});
         a.push_back({"Page " LV_SYMBOL_UP, 0, "PgUp", nullptr});
         a.push_back({"Scroll", 0, "J K", nullptr});
         shell_set_actions(std::move(a));
     }
 
+    // The keys that mean the same in the page view and the full view.
+    bool common_key(uint32_t key) {
+        switch (key) {
+            case 'g': case 'G': ask_address(); return true;
+            case 's': case 'S': ask_search(); return true;
+            case 'f': case 'F': ask_find(); return true;
+            case 'b': case 'B': toggle_bookmark(); return true;
+            case 'l': case 'L': open_history(); return true;
+            case 'r': case 'R': reload(); return true;
+            case 'h': case 'H': go(kHomeUrl); return true;
+            case 'v': case 'V': toggle_view(); return true;
+            case 't': case 'T': open_tabs(); return true;
+            case 'w': case 'W': close_tab(); return true;
+            case 'n': case 'N': forward_step(); return true;
+            default: break;
+        }
+        // 1 to 9: that tab, once there is more than one
+        if (key >= '1' && key <= '9' && tabs_.size() > 1) {
+            if (size_t(key - '1') < tabs_.size()) switch_tab(size_t(key - '1'));
+            return true;
+        }
+        return false;
+    }
+
     // ---- navigation
 
-    // Open a link or typed address as a new step in the history. post: a
-    // form's body, to send with POST.
-    void go(const std::string& url_in, const std::string& post = "") {
+    // The request that fetches a visit.
+    Request request_for(const Visit& v) {
+        Request r;
+        r.url = v.url;
+        split_fragment(r.url);
+        r.is_post = v.is_post;
+        r.post = v.post;
+        r.multipart = v.multipart;
+        r.parts = v.parts;
+        r.referer = v.referer;
+        auto it = sign_ins_.find(url_host(r.url));
+        if (it != sign_ins_.end()) {
+            r.user = it->second.first;
+            r.password = it->second.second;
+        }
+        return r;
+    }
+
+    // Open a link or typed address as a new step in the history. sub: a
+    // form being sent.
+    void go(const std::string& url_in, const Submission* sub = nullptr) {
         std::string url = url_in == kHomeUrl ? url_in : rewrite_url(url_in);
-        if (unsupported_by_name(url)) {
-            shell_toast("Can't show this kind of file yet");
+        std::string scheme = lower(url.substr(0, url.find(':')));
+        bool ours = url == kHomeUrl || scheme == "http" || scheme == "https" || scheme == "file";
+        if (!ours || url.find("://") == std::string::npos) {
+            if (url != kHomeUrl) {
+                shell_toast(scheme == "mailto" ? "Mail links need a mail app" : "Can't open " + scheme + ": links");
+                return;
+            }
+        }
+        bool was_full = !hist().empty() && hist().back().full;
+        // Files the page view can't show are saved instead. (The full view asks Chromium, which may show them.)
+        if (!sub && !was_full && scheme != "file" && unsupported_by_name(url)) {
+            start_download(url, page_url_);
             return;
         }
-        if (url.compare(0, 7, "mailto:") == 0 || (url != kHomeUrl && url.find("://") == std::string::npos)) {
-            shell_toast("Can't open " + url.substr(0, url.find(':') + 1) + " links");
-            return;
-        }
-        if (!history_.empty()) history_.back().top = top_;
+        if (!hist().empty()) hist().back().top = top_;
         // Same page, other heading: no reload.
         std::string frag_url = url, frag = split_fragment(frag_url);
-        if (!job_ && post.empty() && frag_url == page_url_ && !frag.empty()) {
-            history_.push_back({url, top_, ""});
+        if (!job_ && !sub && !full_ && frag_url == page_url_ && !frag.empty() && !lines_.empty()) {
+            Visit v = hist().back();
+            v.url = url;
+            v.top = top_;
+            hist().push_back(v);
+            tabs_[tab_].forward.clear();
             jump_to(frag);
             return;
         }
-        history_.push_back({url, 0, post});
-        open(history_.back(), false);
+        Visit v;
+        v.url = url;
+        if (sub) {
+            v.is_post = sub->is_post;
+            v.post = sub->post;
+            v.multipart = sub->is_post && sub->multipart;
+            if (v.multipart) v.parts = sub->parts;
+        }
+        if (page_url_ != kHomeUrl) v.referer = page_url_;
+        // In the full view you stay there, but for the home page and local files.
+        v.full = was_full && url != kHomeUrl && scheme != "file";
+        hist().push_back(v);
+        tabs_[tab_].forward.clear();
+        redirects_ = 0;
+        open(hist().back(), false);
     }
 
     // Show a page: from the history (back: the saved copy, where it was) or fresh.
-    void open(const Visit& v, bool from_history) {
+    void open(const Visit& v_in, bool from_history) {
+        Visit v = v_in;   // open() may change the history it came from
         stop();
         stop_pictures();
+        install_offer_ = false;
+        if (v.full) {
+            open_full(v);
+            return;
+        }
+        leave_full();
         std::string url = v.url;
         pending_frag_ = split_fragment(url);
         restore_top_ = from_history ? v.top : 0;
@@ -816,30 +807,29 @@ private:
             loaded(f);
             return;
         }
+        Request req = request_for(v);
         if (url.compare(0, 7, "file://") == 0) {   // local: quick, no thread
-            loaded(load(url, false, nullptr));
+            loaded(load(req, false, nullptr));
             return;
         }
         loading_url_ = url;
-        lv_label_set_text(title_, short_url(url).c_str());
+        title_text_ = short_url(url);
         show_message("Loading " + short_url(url));
         job_ = std::make_shared<Job>();
+        job_->req = req;
         auto job = job_;
         bool cache = from_history;
-        std::string post = v.post;
 #ifdef __EMSCRIPTEN__
         Fetched cached;
-        if (cache && post.empty() && cache_get(url, cached)) {
+        if (cache && cache_get(cache_key(req), cached)) {
             job->result = std::move(cached);
             job->done = true;
             return;
         }
-        job->url = url;
-        job->post = post;
-        job->web_id = zs_web_fetch_start(web_url(url).c_str(), post.c_str());
+        job->web_id = zs_web_fetch_start(web_url(url).c_str(), req.is_post ? (req.post.empty() ? "=" : req.post.c_str()) : "");
 #else
-        worker_ = std::thread([job, url, cache, post] {
-            Fetched f = load(url, cache, &job->pid, post);
+        worker_ = std::thread([job, cache] {
+            Fetched f = load(job->req, cache, &job->pid);
             std::lock_guard<std::mutex> l(job->m);
             job->result = std::move(f);
             job->done = true;
@@ -848,11 +838,56 @@ private:
     }
 
     void reload() {
-        if (history_.empty()) return;
-        history_.back().top = top_;
-        Visit v = history_.back();
+        if (hist().empty()) return;
+        if (full_) {
+            if (engine_ && engine_->running()) engine_->reload();
+            else open(hist().back(), false);
+            return;
+        }
+        if (hist().back().is_post) {   // a form: sending it twice can buy two of something
+            shell_confirm("Send the form again?", "Reloading this page sends what you filled in once more.", "Send",
+                          [this] { reload_now(); });
+            return;
+        }
+        reload_now();
+    }
+
+    void reload_now() {
+        if (hist().empty()) return;
+        hist().back().top = top_;
+        Visit v = hist().back();
         open(v, false);
         restore_top_ = v.top;
+    }
+
+    // One step back in this tab. False: there is none (the shell leaves the app).
+    bool back_step() {
+        if (hist().size() <= 1) return false;
+        hist().back().top = top_;
+        tabs_[tab_].forward.push_back(hist().back());
+        hist().pop_back();
+        open(hist().back(), true);
+        return true;
+    }
+
+    void forward_step() {
+        if (full_ && engine_ && fmode_ == FullMode::Browse) {
+            engine_->forward();   // AtEnd: this tab's own forward steps (forward_tab())
+            return;
+        }
+        forward_tab();
+    }
+
+    void forward_tab() {
+        auto& fwd = tabs_[tab_].forward;
+        if (fwd.empty()) {
+            shell_toast("No page to go forward to");
+            return;
+        }
+        if (!hist().empty()) hist().back().top = top_;
+        hist().push_back(fwd.back());
+        fwd.pop_back();
+        open(hist().back(), true);
     }
 
     void stop() {
@@ -866,9 +901,20 @@ private:
     }
 
     void loaded(const Fetched& f) {
+        Visit* v = hist().empty() ? nullptr : &hist().back();
+        if (f.too_big) {   // not a page: a file
+            show_message(LV_SYMBOL_DOWNLOAD " This is too big to show as a page, so it is being saved to Downloads.", f.url);
+            start_download(f.url, v ? v->referer : "");
+            return;
+        }
+        if (f.wants_sign_in) {
+            show_message(LV_SYMBOL_WARNING " " + f.error, f.url);
+            ask_sign_in(f);
+            return;
+        }
         if (!f.ok) {
             show_message(LV_SYMBOL_WARNING " " + f.error, f.url.empty() ? loading_url_ : f.url);
-            lv_label_set_text(pos_, "");
+            update_pos();
             return;
         }
         Kind k = content_kind(f.url, f.content_type, f.body);
@@ -878,10 +924,21 @@ private:
         std::string page_url = f.url;
         split_fragment(page_url);
         std::string name = page_url.substr(page_url.find_last_of('/') + 1);
+        name = name.substr(0, name.find('?'));
         bool picture = k == Kind::Unsupported &&
                        (f.content_type.compare(0, 6, "image/") == 0 || image_by_name(f.url));
-        if (k == Kind::Unsupported && !picture) {
-            show_message(LV_SYMBOL_WARNING " Can't show this kind of file yet", f.url);
+        if (k == Kind::Unsupported && !picture) {   // a file that came as a page: keep it
+            if (f.url.compare(0, 7, "file://") == 0) {
+                show_message(LV_SYMBOL_WARNING " Can't show this kind of file. Files or Media may open it.", f.url);
+                return;
+            }
+            std::string dir = downloads_dir();
+            std::string file = free_name(dir, download_name(f.url, f.content_type));
+            if (write_file(dir + "/" + file, f.body, 0644))
+                show_message(LV_SYMBOL_DOWNLOAD " Saved to Downloads: " + fold(file) + " (" + size_text((long long)f.body.size()) +
+                             "). The browser can't show this kind of file; Files or Media may open it.", f.url);
+            else
+                show_message(LV_SYMBOL_WARNING " Can't show this kind of file, and couldn't save it (is the card full?)", f.url);
             return;
         }
         clear_pictures();
@@ -896,25 +953,80 @@ private:
             doc_.blocks.push_back(b);
         } else {
             std::string body = to_utf8(f.body, f.content_type);
-            doc_ = k == Kind::Markdown ? parse_markdown(body) : k == Kind::Html ? parse_html(body) : parse_text(body);
+            if (v && v->source) doc_ = parse_text(body);
+            else doc_ = k == Kind::Markdown ? parse_markdown(body) : k == Kind::Html ? parse_html(body)
+                        : k == Kind::Feed ? parse_feed(body) : parse_text(body);
         }
         page_url_ = page_url;
-        // Relative links resolve against the address after redirects.
-        if (!history_.empty() && f.url != kHomeUrl && !f.from_cache) {
-            std::string frag = split_fragment(history_.back().url);
-            history_.back().url = page_url_ + (frag.empty() ? "" : "#" + frag);
+        page_type_ = f.content_type;
+        // Relative links resolve against the address after redirects (or the page's <base>).
+        link_base_ = doc_.base.empty() ? page_url_ : resolve_url(page_url_, doc_.base);
+        if (v && f.url != kHomeUrl && !f.from_cache) {
+            std::string frag = split_fragment(v->url);
+            v->url = page_url_ + (frag.empty() ? "" : "#" + frag);
+        }
+        // A page that only says "go there" (<meta http-equiv="refresh">): go there.
+        if (v && !v->source && !doc_.refresh.empty() && doc_.refresh_delay <= 10 && redirects_ < 5) {
+            std::string to = resolve_url(link_base_, doc_.refresh);
+            if (to != page_url_) {
+                ++redirects_;
+                Visit next;
+                next.url = rewrite_url(to);
+                next.referer = page_url_;
+                *v = next;
+                open(*v, false);
+                return;
+            }
         }
         title_text_ = f.url == kHomeUrl ? std::string(LV_SYMBOL_HOME " Home")
                       : !doc_.title.empty() ? doc_.title : !name.empty() ? name : short_url(page_url_);
+        if (v && v->source) title_text_ = "Source: " + title_text_;
+        tabs_[tab_].title = title_text_;
         focus_ = -1;
         lines_ = layout(doc_, kScreenW - 2 * kPad, metrics_);
         index_links();
         top_ = std::min(restore_top_, lines_.empty() ? 0 : lines_.size() - 1);
+        // A fresh page starts at its own content, past the site's menus (Home goes up to them).
+        if (restore_top_ == 0 && doc_.main_block > 0 && !f.from_cache)
+            for (size_t i = 0; i < lines_.size(); ++i)
+                if (lines_[i].block >= doc_.main_block) {
+                    top_ = std::min(i, max_top());
+                    break;
+                }
         if (!pending_frag_.empty()) jump_to(pending_frag_, false);
         render();
         if (f.from_cache && !f.error.empty()) shell_toast("Offline: showing a saved copy");
+        else if (f.status >= 400) shell_toast(f.error);
         if (f.url != kHomeUrl) remember_visit();
+        // Nothing to read, and scripts: the page is drawn by JavaScript. The full view shows those.
+        if (v && doc_.needs_js && !v->keep_page_view && !v->source && !v->is_post &&
+            page_url_.compare(0, 4, "http") == 0) {
+#ifndef __EMSCRIPTEN__
+            if (!Engine::find_browser().empty()) {
+                shell_toast("This page needs JavaScript: opening the full view");
+                v->full = true;
+                open(*v, false);
+                return;
+            }
+#endif
+            shell_toast("This page needs JavaScript: V is the full view");
+        }
         start_pictures();
+    }
+
+    // The site asks who you are (HTTP authentication): user name, then password.
+    void ask_sign_in(const Fetched& f) {
+        std::string host = url_host(f.url);
+        bool wrong = sign_ins_.erase(host) > 0;
+        if (wrong) shell_toast("Wrong user name or password");
+        std::string what = f.realm.empty() ? host : fold(f.realm) + " (" + host + ")";
+        ask("User name for " + what, "", [this, host](const std::string& user) {
+            if (user.empty()) return;
+            ask("Password for " + user, "", [this, host, user](const std::string& password) {
+                sign_ins_[host] = {user, password};   // for this session; never written to the card
+                reload_now();
+            }, "", true);
+        });
     }
 
     void index_links() {
@@ -929,6 +1041,7 @@ private:
     // Lay the page out again (a picture arrived, a form control changed),
     // keeping the same text at the top of the screen.
     void relayout() {
+        if (full_) return;
         size_t block = 0, into = 0;
         if (top_ < lines_.size()) {
             block = lines_[top_].block;
@@ -968,9 +1081,20 @@ private:
         if (redraw) render();
     }
 
+    // What relative links on this page are relative to.
+    std::string link_base() const { return page_url_ == kHomeUrl ? std::string("https://") : link_base_; }
+
+    // The focused link's address, or "" (nothing focused, or a form control).
+    std::string focused_link() const {
+        if (focus_ < 0 || size_t(focus_) >= doc_.links.size()) return "";
+        const std::string& href = doc_.links[size_t(focus_)];
+        if (href_field(href) >= 0) return "";
+        return resolve_url(link_base(), href);
+    }
+
     void follow() {
         if (focus_ < 0 || size_t(focus_) >= doc_.links.size()) {
-            shell_toast("No link chosen");
+            shell_toast("No link chosen: Left and Right pick one");
             return;
         }
         std::string href = doc_.links[size_t(focus_)];
@@ -979,7 +1103,23 @@ private:
             use_field(field);
             return;
         }
-        go(resolve_url(page_url_ == kHomeUrl ? std::string("https://") : page_url_, href));
+        go(resolve_url(link_base(), href));
+    }
+
+    void open_in_tab() {
+        std::string url = focused_link();
+        if (url.empty()) {
+            shell_toast("Choose a link first (Left and Right)");
+            return;
+        }
+        new_tab(url);
+    }
+
+    void toggle_source() {
+        if (hist().empty() || hist().back().url == kHomeUrl || lines_.empty()) return;
+        hist().back().top = 0;
+        hist().back().source = !hist().back().source;
+        open(hist().back(), true);
     }
 
     // ---- forms
@@ -992,18 +1132,18 @@ private:
             case Field::Password: {
                 std::string title = !f.label.empty() ? f.label : !f.name.empty() ? f.name : "Text";
                 if (title.size() > 40) title = title.substr(0, 40);
-                ask(title.c_str(), f.value, [this, fi](const std::string& v) {
+                ask(fold(title), f.value, [this, fi](const std::string& v) {
                     Field& f = doc_.fields[size_t(fi)];
                     f.value = v;
                     update_field(doc_, fi);
                     // A search box (the form's only one): Enter sends it. Otherwise on to the next box.
-                    if (f.form >= 0 && text_fields(doc_, f.form) == 1) {
+                    if (f.type != Field::TextArea && f.form >= 0 && text_fields(doc_, f.form) == 1) {
                         submit(f.form, -1);
                         return;
                     }
                     relayout();
                     next_link(1);
-                }, "", f.type == Field::Password);
+                }, "", f.type == Field::Password, f.type == Field::TextArea);
                 break;
             }
             case Field::Checkbox:
@@ -1013,7 +1153,7 @@ private:
                 break;
             case Field::Select: {
                 std::vector<std::string> rows;
-                for (auto& o : f.options) rows.push_back(o.first);
+                for (auto& o : f.options) rows.push_back(fold(o.first));
                 open_picker(rows, f.selected, "No choices", [this, fi](int i) {
                     doc_.fields[size_t(fi)].selected = i;
                     update_field(doc_, fi);
@@ -1021,8 +1161,15 @@ private:
                 });
                 break;
             }
+            case Field::File:
+                pick_file(home_dir(), [this, fi](const std::string& path) {
+                    doc_.fields[size_t(fi)].value = path;
+                    update_field(doc_, fi);
+                    relayout();
+                });
+                break;
             case Field::Submit:
-                if (f.form < 0) shell_toast("This button needs JavaScript");
+                if (f.form < 0) shell_toast("This button needs JavaScript: V is the full view");
                 else submit(f.form, fi);
                 break;
             case Field::Hidden: break;
@@ -1030,9 +1177,44 @@ private:
     }
 
     void submit(int form, int button) {
-        Submission s = submit_form(doc_, form, button, page_url_);
+        Submission s = submit_form(doc_, form, button, link_base());
         if (s.url.empty()) return;
-        go(s.url, s.is_post ? (s.post.empty() ? std::string("=") : s.post) : "");
+        go(s.url, &s);
+    }
+
+    // Choose a file on the card (for a form that uploads one): a folder at a time.
+    void pick_file(const std::string& dir, std::function<void(const std::string&)> done) {
+        struct E {
+            std::string name;
+            bool dir;
+        };
+        auto es = std::make_shared<std::vector<E>>();
+        if (dir != "/") es->push_back({"..", true});
+        size_t fixed = es->size();
+        if (DIR* d = opendir(dir.c_str())) {
+            while (dirent* e = readdir(d)) {
+                std::string n = e->d_name;
+                if (n.empty() || n[0] == '.') continue;
+                struct stat st{};
+                if (stat((dir + "/" + n).c_str(), &st) != 0) continue;
+                if (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode)) es->push_back({n, S_ISDIR(st.st_mode)});
+            }
+            closedir(d);
+        }
+        std::sort(es->begin() + long(fixed), es->end(),
+                  [](const E& a, const E& b) { return a.dir != b.dir ? a.dir : a.name < b.name; });
+        std::vector<std::string> rows;
+        for (auto& e : *es) rows.push_back(e.name == ".." ? ".. (up)" : fold(e.name) + (e.dir ? "/" : ""));
+        open_picker(rows, 0, "Empty folder", [this, dir, es, done](int i) {
+            const E& e = (*es)[size_t(i)];
+            std::string path = dir == "/" ? "/" + e.name : dir + "/" + e.name;
+            if (e.name == "..") {
+                path = dir.substr(0, dir.rfind('/'));
+                if (path.empty()) path = "/";
+            }
+            if (e.dir) pick_file(path, done);
+            else done(path);
+        }, "File to send, from " + fold(dir));
     }
 
     // ---- pictures
@@ -1040,19 +1222,22 @@ private:
     void clear_pictures() {
         stop_pictures();
         if (view_) lv_obj_clean(view_);   // no image widget may point at a descriptor about to go
+        full_img_ = nullptr;
+        cursor_ = nullptr;
         for (auto& s : shown_) lv_image_cache_drop(&s.second->dsc);
         shown_.clear();
     }
 
     void start_pictures() {
-        if (!pictures_on_ || doc_.images.empty()) return;
+        if (!pictures_on_ || doc_.images.empty() || full_) return;
         auto job = std::make_shared<PictureJob>();
         job->max_w = kScreenW - 2 * kPad;
         job->max_h = view_h() - 8;
+        job->page = page_url_;
         for (size_t i = 0; i < doc_.images.size() && job->wants.size() < kMaxPictures; ++i) {
             if (shown_.count(int(i))) continue;
             const Image& im = doc_.images[i];
-            std::string url = im.src.compare(0, 5, "data:") == 0 ? im.src : resolve_url(page_url_, im.src);
+            std::string url = im.src.compare(0, 5, "data:") == 0 ? im.src : resolve_url(link_base(), im.src);
             if (url.compare(0, 5, "data:") != 0 && url.find("://") == std::string::npos) continue;
             job->wants.push_back({int(i), url, im.w, im.h});
         }
@@ -1087,13 +1272,7 @@ private:
         for (auto& g : got) {
             auto s = std::make_unique<Shown>();
             s->pic = g.second;
-            s->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-            s->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-            s->dsc.header.w = uint32_t(s->pic->w);
-            s->dsc.header.h = uint32_t(s->pic->h);
-            s->dsc.header.stride = uint32_t(s->pic->w * 2);
-            s->dsc.data_size = uint32_t(s->pic->pixels.size() * 2);
-            s->dsc.data = reinterpret_cast<const uint8_t*>(s->pic->pixels.data());
+            describe(s->dsc, *s->pic);
             shown_[g.first] = std::move(s);
         }
         if (done) {
@@ -1116,14 +1295,124 @@ private:
         }
     }
 
-    // ---- bookmarks and history
+    // ---- downloads
+
+    void start_download(const std::string& url, const std::string& referer) {
+#ifdef __EMSCRIPTEN__
+        (void)url;
+        (void)referer;
+        shell_toast("The simulator can't save files. The Cardputer saves them to Downloads");
+#else
+        if (downloads_.size() >= kMaxDownloads) {
+            shell_toast("Three files are being saved already: wait for one to finish");
+            return;
+        }
+        auto d = std::make_unique<Download>();
+        std::string dir = downloads_dir();
+        d->name = free_name(dir, download_name(url, ""));
+        d->path = dir + "/" + d->name;
+        Request r;
+        r.url = url;
+        split_fragment(r.url);
+        r.referer = referer;
+        r.save_to = d->path;
+        auto it = sign_ins_.find(url_host(r.url));
+        if (it != sign_ins_.end()) {
+            r.user = it->second.first;
+            r.password = it->second.second;
+        }
+        Download* raw = d.get();
+        d->worker = std::thread([raw, r] {
+            Fetched f = fetch_http(r, &raw->pid);
+            std::lock_guard<std::mutex> l(raw->m);
+            raw->result = std::move(f);
+            raw->done = true;
+        });
+        shell_toast("Saving " + fold(d->name) + " to Downloads");
+        downloads_.push_back(std::move(d));
+        set_actions();
+        update_pos();
+#endif
+    }
+
+    // Downloads that finished since the last tick; the first one's progress.
+    void take_downloads() {
+        if (downloads_.empty()) return;
+        bool changed = false;
+        for (size_t i = 0; i < downloads_.size();) {
+            Download& d = *downloads_[i];
+            bool done;
+            {
+                std::lock_guard<std::mutex> l(d.m);
+                done = d.done;
+            }
+            if (!done) {
+                ++i;
+                continue;
+            }
+            if (d.worker.joinable()) d.worker.join();
+            if (d.result.ok && d.result.status < 300) shell_toast("Saved to Downloads: " + fold(d.name));
+            else if (d.result.stopped) shell_toast("Stopped saving " + fold(d.name));
+            else shell_toast("Couldn't save " + fold(d.name) + ": " + d.result.error);
+            downloads_.erase(downloads_.begin() + long(i));
+            changed = true;
+        }
+        if (changed) set_actions();
+        update_pos();
+    }
+
+    void stop_downloads() {
+        for (auto& d : downloads_)
+            if (int pid = d->pid.load()) kill(pid, SIGTERM);
+    }
+
+    // "45%" or "1.2 MB" for the download that started first.
+    std::string download_progress() const {
+        if (downloads_.empty()) return "";
+        const Download& d = *downloads_.front();
+        struct stat st{};
+        long long have = stat((d.path + ".part").c_str(), &st) == 0 ? (long long)st.st_size : 0;
+        long long total = 0;
+        std::ifstream hdr(d.path + ".hdr");
+        std::string line;
+        while (std::getline(hdr, line)) {   // the last one: after the redirects
+            if (line.size() > 15 && lower(line.substr(0, 15)) == "content-length:") total = std::atoll(line.c_str() + 15);
+        }
+        if (total > 0 && have <= total) return fmt("%d%%", int(have * 100 / total));
+        return size_text(have);
+    }
+
+    // D: save the focused link's file, or else the page itself.
+    void save() {
+        std::string url = focused_link();
+        if (!url.empty()) {
+            if (url.compare(0, 4, "http") != 0) shell_toast("That link isn't a file on the web");
+            else start_download(rewrite_url(url), page_url_);
+            return;
+        }
+        if (hist().empty() || page_url_ == kHomeUrl || page_url_.compare(0, 4, "http") != 0 || lines_.empty()) {
+            shell_toast("Open a web page to save it");
+            return;
+        }
+        Fetched f;
+        if (!cache_get(cache_key(request_for(hist().back())), f)) {
+            start_download(page_url_, hist().back().referer);
+            return;
+        }
+        std::string dir = downloads_dir();
+        std::string file = free_name(dir, download_name(page_url_, f.content_type.empty() ? page_type_ : f.content_type));
+        if (write_file(dir + "/" + file, f.body, 0644)) shell_toast("Saved to Downloads: " + fold(file));
+        else shell_toast("Couldn't save the page (is the card full?)");
+    }
+
+    // ---- bookmarks, history, tabs
 
     void toggle_bookmark() {
-        if (history_.empty() || history_.back().url == kHomeUrl || lines_.empty()) {
+        if (hist().empty() || hist().back().url == kHomeUrl || (lines_.empty() && !full_)) {
             shell_toast("Open a page to bookmark it");
             return;
         }
-        std::string url = history_.back().url;
+        std::string url = hist().back().url;
         auto it = std::find_if(bookmarks_.begin(), bookmarks_.end(), [&](auto& b) { return b.first == url; });
         if (it != bookmarks_.end()) {
             bookmarks_.erase(it);
@@ -1136,9 +1425,10 @@ private:
     }
 
     void remember_visit() {
-        if (history_.empty() || !history_.back().post.empty()) return;
-        std::string url = history_.back().url;
+        if (hist().empty() || hist().back().is_post || hist().back().source) return;
+        std::string url = hist().back().url;
         split_fragment(url);
+        if (url.compare(0, 6, "about:") == 0 || url.empty()) return;
         visited_.erase(std::remove_if(visited_.begin(), visited_.end(), [&](auto& v) { return v.first == url; }),
                        visited_.end());
         visited_.push_back({url, title_text_});
@@ -1155,6 +1445,494 @@ private:
         Bookmarks list(visited_.rbegin(), visited_.rend());   // newest first
         for (auto& v : list) rows.push_back(v.second.empty() ? short_url(v.first) : v.second);
         open_picker(rows, 0, "No pages", [this, list](int i) { go(list[size_t(i)].first); });
+    }
+
+    void new_tab(const std::string& url) {
+        if (tabs_.size() >= kMaxTabs) {
+            shell_toast("Nine tabs are open: close one first (W)");
+            return;
+        }
+        if (!hist().empty()) hist().back().top = top_;
+        std::string from = page_url_;
+        tabs_.emplace_back();
+        tab_ = tabs_.size() - 1;
+        page_url_ = from == kHomeUrl ? "" : from;   // what the new page is told it came from
+        go(url);
+    }
+
+    void switch_tab(size_t i) {
+        if (i >= tabs_.size() || i == tab_) return;
+        if (!hist().empty()) hist().back().top = top_;
+        tab_ = i;
+        if (hist().empty()) go(kHomeUrl);
+        else open(hist().back(), true);
+    }
+
+    void close_tab() {
+        if (tabs_.size() == 1) {   // the last one: an empty tab in its place
+            tabs_[0] = Tab{};
+            page_url_.clear();
+            go(kHomeUrl);
+            return;
+        }
+        tabs_.erase(tabs_.begin() + long(tab_));
+        if (tab_ >= tabs_.size()) tab_ = tabs_.size() - 1;
+        if (hist().empty()) go(kHomeUrl);
+        else open(hist().back(), true);
+    }
+
+    void open_tabs() {
+        std::vector<std::string> rows;
+        for (size_t i = 0; i < tabs_.size(); ++i) {
+            const Tab& t = tabs_[i];
+            std::string name = !t.title.empty() ? t.title : t.back.empty() ? std::string("New tab") : short_url(t.back.back().url);
+            rows.push_back(name);
+        }
+        rows.push_back(LV_SYMBOL_PLUS " New tab");
+        open_picker(rows, int(tab_), "No tabs", [this](int i) {
+            if (size_t(i) >= tabs_.size()) new_tab(kHomeUrl);
+            else switch_tab(size_t(i));
+        });
+    }
+
+    void clear_data() {
+        engine_.reset();   // Chromium is using its folder
+        bool was_full = full_;
+        visited_.clear();
+        write_list(data_dir() + "/history", visited_);
+        unlink((data_dir() + "/cookies.txt").c_str());
+        sign_ins_.clear();
+        remove_tree(cache_dir());
+        remove_tree(engine_dir());
+        shell_toast("History, cookies and saved pages cleared");
+        if (was_full && !hist().empty()) open(hist().back(), false);
+    }
+
+    // ---- the full view
+
+    // Chromium, started if it isn't running. False (and why, on the screen) if this device has none.
+    bool ensure_engine() {
+        engine_idle_ = 0;
+        if (engine_ && engine_->running()) return true;
+        engine_.reset();
+        std::string bin = Engine::find_browser();
+        if (!bin.empty()) {
+            EngineOptions o;
+            o.binary = bin;
+            o.profile_dir = engine_dir();
+            o.download_dir = downloads_dir();
+            o.language = net_setup().language;
+            o.width = kScreenW;
+            o.height = view_h();
+            engine_ = std::make_unique<Engine>();
+            if (engine_->start(o)) return true;
+            engine_.reset();
+        }
+        leave_full();
+#ifdef __EMSCRIPTEN__
+        show_message("The full view shows pages that need JavaScript, with Chromium. The simulator doesn't have it; "
+                     "the Cardputer does once Chromium is installed.");
+#else
+        show_message(bin.empty() ? "The full view shows pages that need JavaScript. It uses Chromium, which isn't on this "
+                                   "Cardputer yet (about 220 MB).\n\nEnter installs it in the Terminal (it asks for your "
+                                   "password). The Dock app brings Chromium too."
+                                 : LV_SYMBOL_WARNING " Chromium didn't start, so there is no full view just now.");
+        install_offer_ = bin.empty();
+        if (install_offer_) shell_set_actions({{"Install Chromium", 0, "Enter", nullptr}, {"Back", 0, "Esc", nullptr}});
+#endif
+        return false;
+    }
+
+    void install_engine() {
+        install_offer_ = false;
+        // The small Chromium without windows if the system has it, else the whole browser.
+        if (!shell_open_terminal("sudo apt-get install -y chromium-headless-shell || sudo apt-get install -y chromium"))
+            shell_toast("Install it with: sudo apt install chromium-headless-shell");
+    }
+
+    void open_full(const Visit& v) {
+        if (!ensure_engine()) {   // no Chromium: this visit is a page-view one after all
+            if (!hist().empty()) {
+                hist().back().full = false;
+                hist().back().keep_page_view = true;
+            }
+            return;
+        }
+        clear_pictures();
+        lines_.clear();
+        doc_ = Doc{};
+        link_line_.clear();
+        focus_ = -1;
+        top_ = 0;
+        full_ = true;
+        fmode_ = FullMode::Browse;
+        full_loading_ = true;
+        frame_.reset();
+        lv_image_cache_drop(&full_dsc_);
+        full_img_ = lv_image_create(view_);
+        lv_obj_set_pos(full_img_, 0, 0);
+        std::string url = v.url;
+        page_url_ = url;
+        split_fragment(page_url_);
+        link_base_ = page_url_;
+        title_text_ = short_url(url);
+        tabs_[tab_].title = title_text_;
+        lv_obj_t* note = label(view_, ("Loading " + short_url(url)).c_str(), &zs_font_12, kMuted);
+        lv_obj_set_pos(note, kPad, 8);
+        lv_obj_set_width(note, kScreenW - 2 * kPad);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        full_note_ = note;
+        engine_->navigate(url);
+        set_actions();
+        show_title();
+        update_pos();
+    }
+
+    // Out of the full view (the page view is about to draw). Chromium stays for a while, showing nothing.
+    void leave_full() {
+        if (!full_) return;
+        full_ = false;
+        fmode_ = FullMode::Browse;
+        full_loading_ = false;
+        lv_obj_clean(view_);
+        full_img_ = nullptr;
+        cursor_ = nullptr;
+        full_note_ = nullptr;
+        lv_image_cache_drop(&full_dsc_);
+        frame_.reset();
+        engine_idle_ = 0;
+        if (engine_ && engine_->running()) engine_->navigate("about:blank");   // the page stops running
+        set_actions();
+    }
+
+    void toggle_view() {
+        if (hist().empty()) return;
+        Visit& v = hist().back();
+        if (v.url == kHomeUrl) {
+            shell_toast("The home page has no full view: open a web page first");
+            return;
+        }
+        if (!full_) v.top = top_;
+        v.full = !full_;
+        v.keep_page_view = !v.full;
+        v.source = false;
+        Visit copy = v;
+        open(copy, !copy.full);   // back to the page view: the saved copy will do
+    }
+
+    void set_full_mode(FullMode m) {
+        if (!full_) return;
+        fmode_ = m;
+        if (cursor_) {
+            lv_obj_delete(cursor_);
+            cursor_ = nullptr;
+        }
+        if (m == FullMode::Point) {
+            px_ = std::clamp(px_, 0, kScreenW - 1);
+            py_ = std::clamp(py_, 0, view_h() - 1);
+            // a cross-hair: two bars, light with a dark edge so it shows on any page
+            cursor_ = lv_obj_create(view_);
+            style_plain(cursor_);
+            lv_obj_remove_flag(cursor_, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(cursor_, 11, 11);
+            for (int bar = 0; bar < 2; ++bar) {
+                lv_obj_t* b = lv_obj_create(cursor_);
+                style_plain(b);
+                lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_size(b, bar ? 3 : 11, bar ? 11 : 3);
+                lv_obj_set_pos(b, bar ? 4 : 0, bar ? 0 : 4);
+                lv_obj_set_style_bg_color(b, c(kAccent), 0);
+                lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(b, 1, 0);
+                lv_obj_set_style_border_color(b, c(0x000000), 0);
+                lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+                lv_obj_set_style_radius(b, 0, 0);
+            }
+            place_cursor();
+            if (engine_) engine_->move(px_, py_);
+        }
+        set_actions();
+        update_pos();
+    }
+
+    void place_cursor() {
+        if (cursor_) lv_obj_set_pos(cursor_, px_ - 5, py_ - 5);
+    }
+
+    void zoom() {
+        if (!engine_) return;
+        int w = engine_->page_width();
+        w = w < kScreenW * 3 / 2 ? kScreenW * 3 / 2 : w < kScreenW * 2 ? kScreenW * 2 : w < kScreenW * 3 ? kScreenW * 3 : kScreenW;
+        engine_->set_page_width(w);
+        shell_toast(w == kScreenW ? "Page at its real size" : fmt("Zoomed out: the page is %d wide", w));
+    }
+
+    void full_scroll(int dy) {
+        if (engine_) engine_->wheel(fmode_ == FullMode::Point ? px_ : kScreenW / 2, fmode_ == FullMode::Point ? py_ : view_h() / 2, 0, dy);
+    }
+
+    // A typed character as UTF-8.
+    static std::string utf8(uint32_t cp) {
+        std::string out;
+        if (cp < 0x80) {
+            out += char(cp);
+        } else if (cp < 0x800) {
+            out += char(0xC0 | (cp >> 6));
+            out += char(0x80 | (cp & 0x3F));
+        } else {
+            out += char(0xE0 | (cp >> 12));
+            out += char(0x80 | ((cp >> 6) & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        }
+        return out;
+    }
+
+    bool full_key(uint32_t key) {
+        if (!engine_) return false;
+        engine_idle_ = 0;
+        if (is_shell_key(key) && key != kKeyPageDown && key != kKeyPageUp) return false;   // volume, brightness...
+        if (is_ctrl_key(key) || key == kKeyNext) return false;                              // the menu and its letters
+        if (fmode_ == FullMode::Type) {   // every key goes to the page; Esc (on_back) ends it
+            switch (key) {
+                case LV_KEY_ENTER: case '\r': engine_->key("Enter"); return true;
+                case LV_KEY_BACKSPACE: engine_->key("Backspace"); return true;
+                case LV_KEY_DEL: engine_->key("Delete"); return true;
+                case LV_KEY_LEFT: engine_->key("ArrowLeft"); return true;
+                case LV_KEY_RIGHT: engine_->key("ArrowRight"); return true;
+                case LV_KEY_UP: engine_->key("ArrowUp"); return true;
+                case LV_KEY_DOWN: engine_->key("ArrowDown"); return true;
+                case LV_KEY_HOME: engine_->key("Home"); return true;
+                case LV_KEY_END: engine_->key("End"); return true;
+                case kKeyPageDown: full_scroll(view_h() - 20); return true;
+                case kKeyPageUp: full_scroll(-(view_h() - 20)); return true;
+                default: break;
+            }
+            if (key >= 0x20 && key != 0x7F && key < 0xE000) {
+                engine_->type(utf8(key));
+                return true;
+            }
+            return false;
+        }
+        switch (key) {
+            case 'j': full_scroll(40); return true;
+            case 'k': full_scroll(-40); return true;
+            case kKeyPageDown: full_scroll(view_h() - 20); return true;
+            case kKeyPageUp: full_scroll(-(view_h() - 20)); return true;
+            case LV_KEY_HOME: engine_->eval("window.scrollTo(0, 0), ''", ""); return true;
+            case LV_KEY_END: engine_->eval("window.scrollTo(0, document.documentElement.scrollHeight), ''", ""); return true;
+            case LV_KEY_BACKSPACE: return on_back();
+            default: break;
+        }
+        if (fmode_ == FullMode::Point) {
+            int dx = key == LV_KEY_LEFT ? -1 : key == LV_KEY_RIGHT ? 1 : 0;
+            int dy = key == LV_KEY_UP ? -1 : key == LV_KEY_DOWN ? 1 : 0;
+            if (dx || dy) {
+                // a held key gathers speed
+                uint32_t now = lv_tick_get();
+                step_ = key == last_move_ && now - last_move_at_ < 250 ? std::min(step_ + 2, 24) : 4;
+                last_move_ = key;
+                last_move_at_ = now;
+                int nx = px_ + dx * step_, ny = py_ + dy * step_;
+                if (ny < 0 || ny >= view_h()) engine_->wheel(px_, py_, 0, dy * 40);   // past the edge: the page moves
+                if (nx < 0 || nx >= kScreenW) engine_->wheel(px_, py_, dx * 40, 0);
+                px_ = std::clamp(nx, 0, kScreenW - 1);
+                py_ = std::clamp(ny, 0, view_h() - 1);
+                place_cursor();
+                engine_->move(px_, py_);
+                return true;
+            }
+            if (key == LV_KEY_ENTER || key == '\r') {
+                engine_->click(px_, py_);
+                engine_->eval(kActiveJs, "clicked");   // a text box or a list under the pointer?
+                return true;
+            }
+            if (key == 'm' || key == 'M') {
+                set_full_mode(FullMode::Browse);
+                return true;
+            }
+            return common_key(key);
+        }
+        switch (key) {
+            case LV_KEY_DOWN: full_scroll(40); return true;
+            case LV_KEY_UP: full_scroll(-40); return true;
+            case LV_KEY_RIGHT: engine_->key("Tab"); return true;
+            case LV_KEY_LEFT: engine_->key("Tab", true); return true;
+            case LV_KEY_ENTER: case '\r': engine_->eval(kActiveJs, "enter"); return true;
+            case 'm': case 'M': set_full_mode(FullMode::Point); return true;
+            case 'z': case 'Z': zoom(); return true;
+            case 'c': case 'C': case 'i': case 'I': case 'u': case 'U': case 'o': case 'O': case 'd': case 'D':
+                shell_toast("That's for the page view (V)");
+                return true;
+            default: return common_key(key);
+        }
+    }
+
+    // What Enter (or a click) landed on in the page.
+    void full_active(const std::string& tag, const std::string& json) {
+        Json j;
+        if (!Json::parse(json, j)) return;
+        std::string kind = j["kind"].str();
+        if (kind == "text") {
+            set_full_mode(FullMode::Type);
+            shell_toast("Typing in the page: Esc when done");
+        } else if (kind == "select") {
+            auto index = std::make_shared<std::vector<int>>();   // row -> the option's number
+            std::vector<std::string> rows;
+            int focus = 0;
+            for (size_t i = 0; i < j["options"].a.size(); ++i) {
+                const Json& o = j["options"].a[i];
+                if (o.type != Json::Str) continue;   // an option that can't be chosen
+                if (int(i) == j["selected"].integer()) focus = int(rows.size());
+                rows.push_back(fold(o.s));
+                index->push_back(int(i));
+            }
+            open_picker(rows, focus, "No choices", [this, index](int i) {
+                if (!engine_) return;
+                engine_->eval(fmt("(() => { const e = document.activeElement; if (!e || e.tagName !== 'SELECT') return '';"
+                                  " e.selectedIndex = %d; e.dispatchEvent(new Event('input', {bubbles: true}));"
+                                  " e.dispatchEvent(new Event('change', {bubbles: true})); return ''; })()",
+                                  (*index)[size_t(i)]), "");
+            });
+        } else if (tag == "enter") {
+            if (kind == "none") shell_toast("Left and Right pick a link or a box. M is a pointer");
+            else if (kind == "check") engine_->type(" ");   // Space ticks a box
+            else engine_->key("Enter");
+        }
+    }
+
+    void full_event(const EngineEvent& ev) {
+        switch (ev.type) {
+            case EngineEvent::Navigated: {
+                // only real pages: not the empty one Chromium starts with, nor its own error page
+                if (!full_ || (ev.a.compare(0, 4, "http") != 0 && ev.a.compare(0, 7, "file://") != 0)) break;
+                page_url_ = ev.a;
+                split_fragment(page_url_);
+                link_base_ = page_url_;
+                if (!hist().empty()) hist().back().url = ev.a;
+                title_text_ = short_url(ev.a);
+                tabs_[tab_].title = title_text_;
+                show_title();
+                break;
+            }
+            case EngineEvent::Title:
+                if (!full_ || ev.a.empty()) break;
+                title_text_ = fold(ev.a);
+                tabs_[tab_].title = title_text_;
+                show_title();
+                remember_visit();
+                break;
+            case EngineEvent::Loading:
+                if (!full_) break;
+                full_loading_ = true;
+                if (fmode_ == FullMode::Type) set_full_mode(FullMode::Browse);   // what was typed has been sent
+                update_pos();
+                break;
+            case EngineEvent::Loaded:
+                full_loading_ = false;
+                update_pos();
+                break;
+            case EngineEvent::Failed:
+                if (!full_) break;
+                // In words, in place of Chromium's own error page. The visit stays a full-view one: R tries again.
+                show_message(std::string(LV_SYMBOL_WARNING " ") +
+                             (ev.a.find("NAME_NOT_RESOLVED") != std::string::npos ? "Couldn't find that site. Check the name, and that Wi-Fi is on"
+                              : ev.a.find("INTERNET_DISCONNECTED") != std::string::npos ? "No internet connection"
+                              : ev.a.find("CERT_") != std::string::npos ? "The site's security certificate isn't valid, so the page wasn't loaded"
+                              : ev.a.find("TIMED_OUT") != std::string::npos ? "The site took too long to answer"
+                              : ev.a.find("CONNECTION_") != std::string::npos ? "Couldn't connect: the site isn't answering"
+                              : "The page didn't load (" + ev.a + ")"),
+                             hist().empty() ? "" : hist().back().url);
+                break;
+            case EngineEvent::Dialog: {
+                if (!full_ || !engine_) {
+                    if (engine_) engine_->dialog(false);
+                    break;
+                }
+                std::string text = fold(ev.a.size() > 300 ? ev.a.substr(0, 300) : ev.a);
+                if (ev.b == "prompt") {
+                    ask(text.empty() ? "The page asks" : text, ev.c, [this](const std::string& v) {
+                        if (engine_) engine_->dialog(true, v);
+                    }, "", false, false, [this] {
+                        if (engine_) engine_->dialog(false);
+                    });
+                } else if (ev.b == "confirm") {
+                    open_picker({"OK", "Cancel"}, 0, "", [this](int i) {
+                        if (engine_) engine_->dialog(i == 0);
+                    }, text, [this] {
+                        if (engine_) engine_->dialog(false);
+                    });
+                } else if (ev.b == "alert") {
+                    open_picker({"OK"}, 0, "", [this](int) {
+                        if (engine_) engine_->dialog(true);
+                    }, text, [this] {
+                        if (engine_) engine_->dialog(true);
+                    });
+                } else {   // "leave this page?": yes
+                    engine_->dialog(true);
+                }
+                break;
+            }
+            case EngineEvent::Eval:
+                if (full_ && (ev.a == "enter" || ev.a == "clicked")) full_active(ev.a, ev.b);
+                else if (full_ && ev.a == "find" && ev.b != "true") shell_toast("\"" + find_ + "\" isn't on this page");
+                break;
+            case EngineEvent::DownloadStarted: shell_toast("Saving " + fold(ev.a) + " to Downloads"); break;
+            case EngineEvent::DownloadDone: shell_toast("Saved to Downloads: " + fold(ev.a)); break;
+            case EngineEvent::DownloadFailed: shell_toast("Couldn't save " + fold(ev.a)); break;
+            case EngineEvent::FileChooser: {
+                if (!full_) break;
+                int control = ev.n;
+                pick_file(home_dir(), [this, control](const std::string& path) {
+                    if (engine_) engine_->set_file(control, path);
+                });
+                break;
+            }
+            case EngineEvent::AtStart:
+                // nothing before this in Chromium: the page before the full view, or out of the app
+                if (full_ && !back_step()) shell_go_home();
+                break;
+            case EngineEvent::AtEnd:
+                if (full_) forward_tab();
+                break;
+            case EngineEvent::Crashed:
+            case EngineEvent::Exited: {
+                bool was_full = full_;
+                leave_full();
+                engine_.reset();
+                if (was_full) {
+                    lines_.clear();
+                    show_message(LV_SYMBOL_WARNING " The full view stopped: this page needs more memory than the Cardputer "
+                                 "has free. R tries again, V is the page view.");
+                    full_stopped_ = true;
+                }
+                break;
+            }
+            case EngineEvent::Ready: break;
+        }
+    }
+
+    // The full view's timer: what Chromium said, and its newest picture of the page.
+    void full_poll() {
+        if (!engine_) return;
+        for (auto& ev : engine_->take_events()) {
+            full_event(ev);
+            if (!engine_) return;   // it stopped
+        }
+        if (!full_ || !full_img_) return;
+        std::shared_ptr<Picture> f;
+        if (!engine_->take_frame(f)) return;
+        // The first pictures are of the empty page Chromium starts with: wait for the real one.
+        if (page_url_.empty()) return;
+        std::shared_ptr<Picture> old = frame_;   // alive until the widget has let go of it
+        lv_image_cache_drop(&full_dsc_);
+        frame_ = f;
+        describe(full_dsc_, *frame_);
+        lv_image_set_src(full_img_, &full_dsc_);
+        lv_obj_invalidate(full_img_);
+        if (full_note_) {
+            lv_obj_delete(full_note_);
+            full_note_ = nullptr;
+        }
     }
 
     // ---- moving around
@@ -1230,6 +2008,7 @@ private:
     }
 
     void next_link(int dir) {
+        if (lines_.empty()) return;
         int n = int(doc_.links.size());
         for (int pass = 0; pass < 2; ++pass) {
             int start = focus_ >= 0 ? focus_ + dir : dir > 0 ? 0 : n - 1;
@@ -1253,12 +2032,14 @@ private:
     // ---- drawing
 
     void show_message(const std::string& msg, const std::string& url = "") {
+        leave_full();
         clear_pictures();
         lines_.clear();
         doc_ = Doc{};
         link_line_.clear();
         focus_ = -1;
         top_ = 0;
+        full_stopped_ = false;
         lv_obj_clean(view_);
         lv_obj_t* l = label(view_, msg.c_str(), &zs_font_12, kText);
         lv_obj_set_pos(l, kPad, 8);
@@ -1270,6 +2051,40 @@ private:
             lv_obj_set_pos(u, kPad, 8 + lv_obj_get_height(l) + 8);
             lv_obj_set_width(u, kScreenW - 2 * kPad);
             lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
+        }
+        show_title();
+        update_pos();
+    }
+
+    // The title row: which tab, and the page's title. With a link in focus: where it goes.
+    void show_title() {
+        std::string t;
+        if (tabs_.size() > 1) t = fmt("%d/%d ", int(tab_ + 1), int(tabs_.size()));
+        std::string link = full_ ? "" : focused_link();
+        t += link.empty() ? title_text_ : short_url(link);
+        lv_label_set_text(title_, t.c_str());
+        lv_obj_set_style_text_color(title_, c(link.empty() ? kAccent : kMuted), 0);
+    }
+
+    // The right of the title row: a file being saved, then how far down the
+    // page you are (or that it is loading; in the full view, what the keys do).
+    void update_pos() {
+        static const char* const dots[] = {"", ".", "..", "..."};
+        std::string s;
+        if (!downloads_.empty()) s = std::string(LV_SYMBOL_DOWNLOAD " ") + download_progress() + "  ";
+        if (full_) {
+            s += fmode_ == FullMode::Type ? LV_SYMBOL_KEYBOARD : fmode_ == FullMode::Point ? LV_SYMBOL_GPS
+                 : full_loading_ ? dots[(dots_ / 3) % 4] : "";
+        } else if (job_) {
+            s += dots[(dots_ / 3) % 4];
+        } else if (!lines_.empty()) {
+            size_t mt = max_top();
+            if (mt) s += fmt("%d%%", int(std::min<size_t>(100, top_ * 100 / mt)));
+        }
+        if (s != pos_text_) {
+            pos_text_ = s;
+            lv_label_set_text(pos_, s.c_str());
+            lv_obj_set_width(title_, kScreenW - 2 * kPad - (downloads_.empty() ? 40 : 110));
         }
     }
 
@@ -1286,8 +2101,9 @@ private:
     }
 
     void render() {
+        if (full_) return;
         lv_obj_clean(view_);
-        lv_label_set_text(title_, title_text_.c_str());
+        show_title();
         int y = 0;
         size_t end = last_visible();
         for (size_t i = top_; i < end; ++i) {
@@ -1344,50 +2160,66 @@ private:
             }
             y += ln.h;
         }
-        if (lines_.empty()) {
-            lv_label_set_text(pos_, "");
-        } else {
-            size_t mt = max_top();
-            lv_label_set_text(pos_, mt == 0 ? "" : fmt("%zu%%", std::min<size_t>(100, top_ * 100 / mt)).c_str());
-        }
+        update_pos();
     }
 
     // ---- address, find, contents
 
     using Done = std::function<void(const std::string&)>;
-    // One-line text box over the page (a Text screen while it is up).
-    void ask(const char* title, const std::string& initial, Done done, const std::string& hint = "",
-             bool password = false) {
+    // A text box over the page (a Text screen while it is up). lines: a box
+    // of several lines, where Enter is a new line and Ctrl + D is done.
+    // cancel: what Esc does besides closing it.
+    void ask(const std::string& title, const std::string& initial, Done done, const std::string& hint = "",
+             bool password = false, bool lines = false, std::function<void()> cancel = nullptr) {
+        close_input();
         done_ = std::move(done);
-        shell_set_actions({{"OK", 0, "Enter", nullptr}, {"Cancel", 0, "Esc", nullptr}});
+        cancel_ = std::move(cancel);
+        if (lines)
+            shell_set_actions({{"New line", 0, "Enter", nullptr}, {"Done", 'd', "Ctrl D", [this] { finish_input(); }},
+                               {"Cancel", 0, "Esc", nullptr}});
+        else
+            shell_set_actions({{"OK", 0, "Enter", nullptr}, {"Cancel", 0, "Esc", nullptr}});
         input_ = lv_obj_create(root_);
         look::raised(input_);
-        lv_obj_set_size(input_, 300, 64);
-        lv_obj_align(input_, LV_ALIGN_TOP_MID, 0, 18);
-        lv_obj_t* t = label(input_, title, &zs_font_12, kMuted);
+        lv_obj_set_size(input_, 300, lines ? 112 : 64);
+        lv_obj_align(input_, LV_ALIGN_TOP_MID, 0, lines ? 8 : 18);
+        lv_obj_remove_flag(input_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t* t = label(input_, title.c_str(), &zs_font_12, kMuted);
         lv_obj_set_width(t, 280);
         lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
         lv_obj_t* ta = lv_textarea_create(input_);
         look::field(ta);
-        lv_textarea_set_one_line(ta, true);
+        lv_textarea_set_one_line(ta, !lines);
         lv_textarea_set_password_mode(ta, password);
         lv_textarea_set_text(ta, initial.c_str());
         if (!hint.empty()) lv_textarea_set_placeholder_text(ta, hint.c_str());
         lv_obj_set_width(ta, 280);
         lv_obj_set_style_text_font(ta, &zs_font_12, 0);
         lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_align(ta, LV_ALIGN_BOTTOM_MID, 0, 0);
+        // under the title, whatever height the box's own style gives a line
+        lv_obj_update_layout(input_);
+        int edges = int(lv_obj_get_height(input_)) - int(lv_obj_get_content_height(input_));
+        if (lines) lv_obj_set_height(ta, int(lv_obj_get_content_height(input_)) - 18);
+        else lv_obj_set_height(input_, 18 + int(lv_obj_get_height(ta)) + edges);   // the box fits its one line
+        lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 18);
         lv_obj_add_event_cb(ta, [](lv_event_t* e) {
-            auto* self = static_cast<BrowserApp*>(lv_event_get_user_data(e));
-            std::string v = lv_textarea_get_text(lv_event_get_target_obj(e));
-            Done d = std::move(self->done_);
-            if (lv_indev_t* in = lv_indev_active()) lv_indev_wait_release(in);
-            self->close_input();
-            if (d) d(v);
+            static_cast<BrowserApp*>(lv_event_get_user_data(e))->finish_input();
         }, LV_EVENT_READY, this);
+        input_ta_ = ta;
         lv_group_add_obj(group, ta);
         lv_group_focus_obj(ta);
         lv_group_set_editing(group, true);
+    }
+
+    void finish_input() {
+        if (!input_ || !input_ta_) return;
+        std::string v = lv_textarea_get_text(input_ta_);
+        Done d = std::move(done_);
+        done_ = nullptr;
+        cancel_ = nullptr;
+        if (lv_indev_t* in = lv_indev_active()) lv_indev_wait_release(in);
+        close_input();
+        if (d) d(v);
     }
 
     void close_input() {
@@ -1395,13 +2227,14 @@ private:
         lv_group_set_editing(group, false);
         lv_obj_t* in = input_;
         input_ = nullptr;
+        input_ta_ = nullptr;
         lv_obj_delete_async(in);
         set_actions();
     }
 
     void ask_address() {
         // Empty, so typing starts a new address; the current one is the hint.
-        std::string cur = history_.empty() || history_.back().url == kHomeUrl ? "" : short_url(history_.back().url);
+        std::string cur = hist().empty() || hist().back().url == kHomeUrl ? "" : short_url(hist().back().url);
         ask("Address, or words to search for", "", [this](const std::string& v) {
             std::string u = typed_url(v, home_dir());
             if (!u.empty()) go(u);
@@ -1412,15 +2245,26 @@ private:
         ask("Search the web (DuckDuckGo)", "", [this](const std::string& v) {
             std::string t = v;
             t.erase(0, t.find_first_not_of(' '));
-            if (!t.empty()) go(search_url(t));
+            if (t.empty()) return;
+            // The search page is a plain one: the page view shows it best, wherever you searched from.
+            if (!hist().empty()) hist().back().top = top_;
+            Visit s;
+            s.url = search_url(t);
+            hist().push_back(s);
+            tabs_[tab_].forward.clear();
+            open(hist().back(), false);
         });
     }
 
     void ask_find() {
-        if (lines_.empty()) return;
+        if (lines_.empty() && !full_) return;
         ask("Find on this page", find_, [this](const std::string& v) {
             bool again = v == find_;
             find_ = v;
+            if (full_) {
+                if (engine_ && !find_.empty()) engine_->eval("String(window.find(" + json_quote(find_) + ", false, false, true))", "find");
+                return;
+            }
             find(again);
         });
     }
@@ -1431,7 +2275,7 @@ private:
     }
 
     void find(bool again) {
-        if (find_.empty()) return;
+        if (find_.empty() || lines_.empty()) return;
         std::string q = lower(find_);
         size_t n = lines_.size();
         size_t from = again ? top_ + 1 : top_;
@@ -1471,10 +2315,14 @@ private:
         open_picker(rows, focus, "No headings", [this, heads](int i) { contents_pick(heads[size_t(i)]); });
     }
 
-    // A List screen over the page (contents, history, a form's choices):
-    // typing narrows it, Enter picks a row.
+    // A List screen over the page (contents, history, tabs, a form's
+    // choices): typing narrows it, Enter picks a row. heading: a question
+    // above the rows. cancel: what Esc does besides closing it.
     void open_picker(const std::vector<std::string>& rows, int focus, const char* empty,
-                     std::function<void(int)> pick) {
+                     std::function<void(int)> pick, const std::string& heading = "",
+                     std::function<void()> cancel = nullptr) {
+        close_picker();
+        picker_cancel_ = std::move(cancel);
         shell_set_actions({{"Choose", 0, "Enter", nullptr}, {"Close", 0, "Esc", nullptr}});
         picker_ = lv_obj_create(root_);
         style_panel(picker_);
@@ -1482,10 +2330,22 @@ private:
         lv_obj_set_pos(picker_, 4, 2);
         lv_obj_set_style_pad_all(picker_, 2, 0);
         lv_obj_remove_flag(picker_, LV_OBJ_FLAG_SCROLLABLE);
-        picker_list_.build(picker_, 0, 0, kScreenW - 12, kBodyH - 8);
+        int y = 0;
+        if (!heading.empty()) {
+            lv_obj_t* h = label(picker_, heading.c_str(), &zs_font_12, kText);
+            lv_obj_set_pos(h, 4, 2);
+            lv_obj_set_width(h, kScreenW - 24);
+            lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+            lv_obj_update_layout(h);
+            int hh = std::min(int(lv_obj_get_height(h)), kBodyH - 8 - 48);   // room for two rows under it
+            lv_obj_set_height(h, hh);
+            y = hh + 6;
+        }
+        picker_list_.build(picker_, 0, y, kScreenW - 12, kBodyH - 8 - y);
         picker_list_.set_empty_text(empty);
         for (size_t i = 0; i < rows.size(); ++i)
             picker_list_.add(nullptr, rows[i], "", [this, pick, i] {
+                picker_cancel_ = nullptr;
                 close_picker();   // ListView runs this after the key, so the list may go
                 pick(int(i));
             });
@@ -1495,6 +2355,7 @@ private:
 
     void close_picker() {
         if (!picker_) return;
+        picker_cancel_ = nullptr;
         lv_obj_t* p = picker_;
         picker_ = nullptr;
         lv_group_remove_all_objs(group);
@@ -1509,7 +2370,7 @@ private:
                 top_ = std::min(i, max_top());
                 break;
             }
-        if (!history_.empty()) history_.back().top = top_;
+        if (!hist().empty()) hist().back().top = top_;
         focus_ = -1;
         render();
     }
@@ -1519,20 +2380,25 @@ private:
     lv_obj_t* pos_ = nullptr;
     lv_obj_t* view_ = nullptr;
     lv_obj_t* input_ = nullptr;
+    lv_obj_t* input_ta_ = nullptr;
     lv_obj_t* picker_ = nullptr;
     ListView picker_list_;
     Done done_;
+    std::function<void()> cancel_, picker_cancel_;
 
     Metrics metrics_;
     Doc doc_;
     std::vector<Line> lines_;
     std::vector<int> link_line_;   // first line of each link
-    std::string page_url_, title_text_, loading_url_, pending_frag_, find_;
-    std::vector<Visit> history_;   // this session's Back steps
+    std::string page_url_, page_type_, link_base_, title_text_, loading_url_, pending_frag_, find_, pos_text_;
+    std::vector<Tab> tabs_;
+    size_t tab_ = 0;
     Bookmarks bookmarks_, visited_;
+    std::map<std::string, std::pair<std::string, std::string>> sign_ins_;   // host -> (user, password), this session
     size_t top_ = 0, restore_top_ = 0;
     int focus_ = -1;
     int dots_ = 0;
+    int redirects_ = 0;   // <meta refresh> hops since the last link
 
     std::shared_ptr<Job> job_;
     std::thread worker_;
@@ -1541,6 +2407,26 @@ private:
     std::map<int, std::unique_ptr<Shown>> shown_;   // Doc::images index -> picture
     std::shared_ptr<PictureJob> pictures_;
     std::thread picture_worker_;
+
+    std::vector<std::unique_ptr<Download>> downloads_;
+
+    // the full view
+    std::unique_ptr<Engine> engine_;
+    lv_timer_t* full_timer_ = nullptr;
+    bool full_ = false;            // the screen shows Chromium's picture of the page
+    bool full_loading_ = false;
+    bool full_stopped_ = false;    // it ran out of memory on this page
+    bool install_offer_ = false;   // the screen says "Enter installs Chromium"
+    FullMode fmode_ = FullMode::Browse;
+    int engine_idle_ = 0;          // ticks since the full view was left
+    lv_obj_t* full_img_ = nullptr;
+    lv_obj_t* full_note_ = nullptr;
+    lv_obj_t* cursor_ = nullptr;
+    lv_image_dsc_t full_dsc_{};
+    std::shared_ptr<Picture> frame_;
+    int px_ = kScreenW / 2, py_ = 60;   // the pointer
+    int step_ = 4;
+    uint32_t last_move_ = 0, last_move_at_ = 0;
 };
 }  // namespace
 

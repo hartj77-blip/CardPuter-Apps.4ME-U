@@ -4,6 +4,7 @@
 //   navit_test town.navit
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -24,7 +25,10 @@ int main(int argc, char** argv) {
     e->position(f);
     e->go({51.499247, -0.122893}, "South Row", {0, 0});
     Snapshot s;
-    for (int i = 0; i < 120; i++) {   // a minute at most
+    auto began = std::chrono::steady_clock::now();
+    // Four minutes at most: Navit starting can take a minute or more on a
+    // busy machine (the engine itself gives it two).
+    for (int i = 0; i < 480; i++) {
         e->position(f);
         s = e->take();
         if (s.state == Snapshot::kFailed) {
@@ -34,14 +38,16 @@ int main(int argc, char** argv) {
         if (s.route && !s.route->turns.empty() && s.left_m > 0) break;
         usleep(500000);
     }
+    double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     if (!s.route || s.route->turns.empty()) {
-        std::printf("FAIL no route with turns (state %d, %zu points)\n", int(s.state), s.route ? s.route->line.size() : size_t(0));
+        std::printf("FAIL no route with turns after %.0f s (state %d, %zu points)\n", took, int(s.state),
+                    s.route ? s.route->line.size() : size_t(0));
         return 1;
     }
     const Route& r = *s.route;
     double km = r.cum.back() / 1000;
-    std::printf("route: %zu points, %.2f km, %zu turns, %.0f m and %.0f s left:", r.line.size(), km, r.turns.size(), s.left_m,
-                s.left_s);
+    std::printf("route after %.1f s: %zu points, %.2f km, %zu turns, %.0f m and %.0f s left:", took, r.line.size(), km,
+                r.turns.size(), s.left_m, s.left_s);
     for (const Maneuver& m : r.turns) std::printf(" [%s]", m.text.c_str());
     std::printf("\n");
     int fails = 0;

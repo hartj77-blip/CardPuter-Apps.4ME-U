@@ -18,6 +18,13 @@ the law where you are.
 > same `kit::EinkView` as Bjorn; its screen is the same Bjorn-family layout, so
 > the regions map unchanged). Several optional action modules need Python
 > packages that aren't present and log non-fatal import errors at startup.
+>
+> **Fixed in 1.0.4:** up to 1.0.3, **Show on screen** and the dashboard's
+> e-paper panel showed a sample picture that ships with Ragnar's source (Wi-Fi
+> `skynet_5G`, made-up counts), not your device: headless Ragnar never redraws
+> its screen. 1.0.4 starts Ragnar's own screen renderer, so both show this
+> device's network and findings. Checked on a Linux PC; not yet confirmed on a
+> Cardputer Zero.
 
 ## Bjorn and Ragnar
 
@@ -102,10 +109,16 @@ others. No internet account or API key is needed for the core.
 - **The source** is vendored by `prepare.sh` from the Ragnar repository at a
   pinned commit, pruned of firmware, demos and the e-paper driver, and installed
   read-only to `/usr/lib/zeroos/ragnar`.
-- **The service** (`files/ragnar.service`) runs `headlessRagnar.py` with
-  `RAGNAR_HEADLESS=1`. It is not started at boot; the app starts it. On each
-  start it `rsync`s the code into `/var/lib/ragnar` (keeping your data) and runs
-  from there.
+- **The service** (`files/ragnar.service`) runs `files/zeroos_ragnar.py` with
+  `RAGNAR_HEADLESS=1`. That runs Ragnar's own `headlessRagnar.py` unchanged and
+  also starts Ragnar's `Display` renderer, which `headlessRagnar.py` leaves out.
+  With no panel driver the renderer only draws `web/screen.png` (it touches no
+  SPI, GPIO, LCD or keyboard), and that file is what the dashboard's e-paper
+  panel and **Show on screen** show. `prepare.sh` deletes the sample
+  `screen.png` that ships in Ragnar's source, so a frame from someone else's
+  device is never shown. The service is not started at boot; the app starts it.
+  On each start it `rsync`s the code into `/var/lib/ragnar` (keeping your data)
+  and runs from there.
 - **Not as root.** Upstream runs Ragnar as root. Here it runs as a locked-down
   systemd `DynamicUser` with only `CAP_NET_RAW` and `CAP_NET_ADMIN` — the raw
   sockets its scanners need — the same trade ZeroOS makes for Net Tools. The

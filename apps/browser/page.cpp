@@ -2668,6 +2668,21 @@ std::string resolve_url(const std::string& base, const std::string& ref_in) {
 
 std::string rewrite_url(const std::string& url) {
     Url u = parse_url(url);
+    // Wikipedia: its mobile layout. The desktop page puts about 100 language
+    // links (a drop-down its style sheet hides) between the title and the
+    // article; with useformat=mobile the article and its first picture come
+    // straight after the title. en.m.wikipedia.org now redirects to the desktop
+    // page, so the parameter goes on the main address.
+    const std::string wp = ".wikipedia.org";
+    if ((u.scheme == "https" || u.scheme == "http") && u.host.size() > wp.size() &&
+        u.host.compare(u.host.size() - wp.size(), wp.size(), wp) == 0 && u.path.compare(0, 6, "/wiki/") == 0 &&
+        u.query.find("useformat=") == std::string::npos) {
+        std::string host = u.host;
+        size_t m = host.find(".m.wikipedia.org");
+        if (m != std::string::npos) host.erase(m, 2);
+        return "https://" + host + u.path + "?" + (u.query.empty() ? "" : u.query + "&") + "useformat=mobile" +
+               (u.frag.empty() ? "" : "#" + u.frag);
+    }
     if ((u.scheme != "https" && u.scheme != "http") || (u.host != "github.com" && u.host != "www.github.com"))
         return url;
     std::vector<std::string> seg;

@@ -401,6 +401,17 @@ int main() {
              "https://raw.githubusercontent.com/o/r/main/apps/x/README.md");
     CHECK_EQ(rewrite_url("https://github.com/o/r/releases/latest"), "https://github.com/o/r/releases/latest");
     CHECK_EQ(rewrite_url("https://example.com/"), "https://example.com/");
+    // Wikipedia: the mobile layout, once, fragment and query kept.
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi#History"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile#History");
+    CHECK_EQ(rewrite_url("http://de.m.wikipedia.org/wiki/Pi?oldid=5"),
+             "https://de.wikipedia.org/wiki/Pi?oldid=5&useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Pi?useformat=mobile"),
+             "https://en.wikipedia.org/wiki/Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/w/index.php?search=pi"), "https://en.wikipedia.org/w/index.php?search=pi");
+    CHECK_EQ(rewrite_url("https://wikipedia.org/"), "https://wikipedia.org/");
     CHECK_EQ(typed_url("example.com", "/home/pi"), "https://example.com");
     CHECK_EQ(typed_url("o/r", "/home/pi"), "https://github.com/o/r");
     CHECK_EQ(typed_url("~/Notes", "/home/pi"), "file:///home/pi/Notes");

@@ -187,7 +187,9 @@ std::vector<Line> layout(const Doc& doc, int width, const Metrics& m);
 std::string resolve_url(const std::string& base, const std::string& ref);
 // What to fetch for a URL: GitHub pages become the raw file behind them
 // (github.com/o/r -> its README, .../blob/b/path -> the file), so docs come
-// as Markdown, not 300 KB of GitHub's HTML. Fragment kept.
+// as Markdown, not 300 KB of GitHub's HTML. Wikipedia articles get its mobile
+// layout (?useformat=mobile): the article starts under the title, not after
+// a hundred language links. Fragment kept.
 std::string rewrite_url(const std::string& url);
 // What was typed into the address box: "example.com" -> https://...,
 // "owner/repo" -> that GitHub repository, "/path" or "~/x" -> a local file.

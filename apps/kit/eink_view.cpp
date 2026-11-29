@@ -126,8 +126,15 @@ void EinkView::run() {
             stbi_uc* px = stbi_load_from_memory(
                 reinterpret_cast<const stbi_uc*>(png.data()), int(png.size()), &sw, &sh, &comp, 1);
             if (px && sw > 0 && sh > 0 && sw <= 2000 && sh <= 2000) {
-                // Lay the portrait regions out across the landscape screen.
                 std::vector<uint16_t> dst(size_t(kOutW) * kOutH, 0xFFFF);  // white
+              if (sw >= sh) {
+                // A landscape face (Pwnagotchi): already laid out for a wide
+                // screen, so show the whole frame scaled to fit, no cutting up.
+                blit_fit(dst.data(), px, sw, sh, 0, sh, 0, 0, kOutW, kOutH - 1);
+                hline(dst.data(), 0, kOutW, kOutH - 1);
+              } else {
+                // A portrait e-paper panel (Bjorn/Ragnar): cut it into its
+                // regions and lay them across the landscape screen.
                 // Divider rows of the 122x250 panel, scaled to this frame; the
                 // Bjorn and Ragnar panels share these fractions.
                 auto ry = [&](int v) { return int(double(v) * sh / 250.0 + 0.5); };
@@ -152,6 +159,7 @@ void EinkView::run() {
                 hline(dst.data(), 2, kDiv - 4, top + lvH + 1);
                 hline(dst.data(), rx, kOutW - 2, top + rsH + 1);
                 hline(dst.data(), 0, kOutW, kOutH - 1);
+              }
                 {
                     std::lock_guard<std::mutex> lock(mu_);
                     frame_.swap(dst);

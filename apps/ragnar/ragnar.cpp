@@ -2,15 +2,15 @@
 // The real work is a background service (headlessRagnar.py) and its web
 // dashboard on port 8000; this screen is a control panel over it.
 //
-//   Off       -> Turn on Ragnar (asks first: it actively scans the network)
+//   Off       -> Turn on (asks first: it actively scans the network)
 //   Starting  -> the service is coming up
-//   Running   -> Open dashboard (in the Browser app, on this device),
-//                Open on monitor (Dock), Allow on this network / Block,
-//                Turn off Ragnar. When the dashboard is allowed on the LAN,
+//   Running   -> Dashboard (in the Browser app, on this device),
+//                On monitor (Dock), Allow network / Block network,
+//                Turn off. When the dashboard is allowed on the LAN,
 //                the left panel shows a QR code and link to it.
 //
 // The dashboard answers this device and your Tailscale network as soon as
-// Ragnar is on; "Allow on this network" opens it to the LAN too (the service is
+// Ragnar is on; "Allow network" opens it to the LAN too (the service is
 // otherwise firewalled, files/zeroos-ragnar-firewall, because Ragnar serves an
 // unauthenticated endpoint until you set a login in it). Only use Ragnar on
 // networks you own or are allowed to test. See README.md.
@@ -246,7 +246,7 @@ private:
             label(panel, head, &zs_font_16, st_.failed ? kBad : st_.running ? kGood : kText);
             const char* hint =
                 st_.failed    ? "It stopped soon after starting. Check journalctl -u ragnar; some Python parts may be missing (see the app's README)."
-                : st_.running ? "The dashboard is at http://localhost:8000, and on your Tailscale network. Allow on this network to reach it from other devices here."
+                : st_.running ? "The dashboard is at http://localhost:8000, and on your Tailscale network. Allow network lets other devices here reach it."
                 : starting_   ? "Bringing up the service and the web dashboard..."
                               : "Autonomous network recon. Turn it on, then drive it from the web dashboard. Only on networks you own or may test.";
             lv_obj_t* h = label(panel, hint, &zs_font_12, kMuted);
@@ -257,18 +257,18 @@ private:
         // Right: actions.
         list_.build(root_, 162, 4, 152, kBodyH - 8);
         if (!st_.running && !starting_) {
-            list_.add(LV_SYMBOL_POWER, "Turn on Ragnar", "", [this] { start(); });
+            list_.add(LV_SYMBOL_POWER, "Turn on", "", [this] { start(); });
         } else {
-            list_.add(LV_SYMBOL_POWER, "Turn off Ragnar", "", [this] { stop(); });
+            list_.add(LV_SYMBOL_POWER, "Turn off", "", [this] { stop(); });
         }
         if (st_.running) {
             list_.add(LV_SYMBOL_EYE_OPEN, "Show on screen", "", [this] { enter_view(); });
-            list_.add(LV_SYMBOL_HOME, "Open dashboard", "", [this] { open_dashboard(); });
-            list_.add(LV_SYMBOL_IMAGE, "Open on monitor", "", [this] { open_on_monitor(); });
+            list_.add(LV_SYMBOL_HOME, "Dashboard", "", [this] { open_dashboard(); });
+            list_.add(LV_SYMBOL_IMAGE, "On monitor", "", [this] { open_on_monitor(); });
             if (st_.lan)
-                list_.add(LV_SYMBOL_CLOSE, "Block on network", "", [this] { set_lan(false); });
+                list_.add(LV_SYMBOL_CLOSE, "Block network", "", [this] { set_lan(false); });
             else
-                list_.add(LV_SYMBOL_WIFI, "Allow on this network", "", [this] { set_lan(true); });
+                list_.add(LV_SYMBOL_WIFI, "Allow network", "", [this] { set_lan(true); });
         }
         list_.finish();
     }

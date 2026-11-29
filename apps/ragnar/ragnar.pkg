@@ -18,7 +18,7 @@ DEPENDS="python3, python3-flask, python3-flask-cors, python3-flask-socketio, pyt
 NEEDS="Python, nmap, scapy, tcpdump"
 # Not enabled at boot: the Ragnar app starts the service when you turn it on,
 # and the dashboard stays firewalled to this device and your tailnet until you
-# choose "Allow on this network".
+# choose "Allow network".
 STOP_ON_REMOVE="zeroos-ragnar-lan.service ragnar.service"
 payload() {
     # The pristine code tree, read-only. The service copies it into its own

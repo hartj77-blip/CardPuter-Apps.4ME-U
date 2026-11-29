@@ -1,4 +1,4 @@
-# "Allow on this network" in the Bjorn app: open the dashboard (:8000) to the
+# "Allow network" in the Bjorn app: open the dashboard (:8000) to the
 # network the Cardputer is on. Stopping it, or stopping Bjorn, closes it again
 # so only this device and your tailnet can reach it. Runs as root (default) to
 # change the firewall.

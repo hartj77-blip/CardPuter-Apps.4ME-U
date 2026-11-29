@@ -37,19 +37,19 @@ want to switch between them.
 
 ## Using it
 
-Open **Bjorn** and press **Enter** on **Turn on Bjorn**. It asks first, because
+Open **Bjorn** and press **Enter** on **Turn on**. It asks first, because
 turning it on starts active scanning. Then:
 
 | Row | What it does |
 | --- | --- |
-| Turn on / off Bjorn | Start or stop the background service |
-| Open dashboard | Open the dashboard in the **Browser** app, on this device |
-| Open on monitor | Open it full size on an HDMI monitor (Dock mode) |
-| Allow on this network / Block | Let other devices on this network reach the dashboard, or not |
+| Turn on / Turn off | Start or stop the background service |
+| Dashboard | Open the dashboard in the **Browser** app, on this device |
+| On monitor | Open it full size on an HDMI monitor (Dock mode) |
+| Allow network / Block network | Let other devices on this network reach the dashboard, or not |
 
 While Bjorn is on, the dashboard is at **http://localhost:8000** on the device,
 and on your **Tailscale** network if Remote is set up. It is **not** open to the
-rest of the local network until you choose **Allow on this network** — see
+rest of the local network until you choose **Allow network** — see
 [Who can reach it](#who-can-reach-it).
 
 ## How headless works
@@ -89,11 +89,11 @@ firewalls it by default:
 
 - **Locked (default):** only this device (loopback) and your Tailscale network
   can reach port 8000. Set every time Bjorn starts.
-- **Allowed on the network:** **Allow on this network** removes the block so the
+- **Allowed on the network:** **Allow network** removes the block so the
   LAN can reach it too. **Block**, turning Bjorn off, or removing the app closes
   it again.
 
-Bjorn has no built-in authentication, so treat "Allow on this network" as making
+Bjorn has no built-in authentication, so treat "Allow network" as making
 it readable (and controllable) by anyone on that network.
 
 ## What it needs

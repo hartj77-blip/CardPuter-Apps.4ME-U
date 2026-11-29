@@ -1,10 +1,11 @@
 # Ragnar (README.md): a Bjorn-family network reconnaissance tool, packaged to
-# run headless on ZeroOS -- the Python service (headlessRagnar.py) in the
+# run headless on ZeroOS -- the Python service (headlessRagnar.py, started by
+# zeroos_ragnar.py so its e-paper screen is still drawn) in the
 # background, its web dashboard on :8000, and a ZeroShell control panel. The
 # source is vendored at a pinned commit by prepare.sh.
 NAME="Ragnar"
 SUMMARY="Bjorn-family network recon: a background service with a web dashboard on :8000"
-APP_VERSION="1.0.3"
+APP_VERSION="1.0.4"
 # Debian's own packages for Ragnar's headless core, so apt resolves them and no
 # pip --break-system-packages is needed. The Python web UI and scanners:
 # flask + cors + socketio (the dashboard), scapy/python-nmap (scanning),
@@ -28,6 +29,9 @@ payload() {
     cp -a "$WORK/ragnar/." "$D/usr/lib/zeroos/ragnar/"
     find "$D/usr/lib/zeroos/ragnar" -type d -exec chmod 0755 {} +
     find "$D/usr/lib/zeroos/ragnar" -type f -exec chmod 0644 {} +
+    # The entry point: headlessRagnar.py plus Ragnar's Display renderer, so
+    # web/screen.png (the dashboard panel and "Show on screen") is live.
+    install -m 0644 "$F/zeroos_ragnar.py" "$D/usr/lib/zeroos/ragnar/zeroos_ragnar.py"
     # The service, its LAN-access toggle, and the firewall helper.
     install -D -m 0644 "$F/ragnar.service" "$D/etc/systemd/system/ragnar.service"
     install -D -m 0644 "$F/zeroos-ragnar-lan.service" "$D/etc/systemd/system/zeroos-ragnar-lan.service"

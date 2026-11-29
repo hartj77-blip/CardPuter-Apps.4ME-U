@@ -108,7 +108,150 @@ static Metrics mono() {
     return m;
 }
 
+// Every block's text, one per line.
+static std::string all_text(const Doc& d) {
+    std::string s;
+    for (auto& b : d.blocks) s += text_of(b) + "\n";
+    return s;
+}
+static bool has(const Doc& d, const char* part) { return all_text(d).find(part) != std::string::npos; }
+
+// What a browser without JavaScript and CSS still has to get right.
+static void web_tests() {
+    // <noscript> is for us; what is hidden stays hidden.
+    Doc d = parse_html("<html><head><title>T</title><style>.gone{display:none} #x{visibility:hidden} "
+                       "@media (min-width:600px){.wide{display:none}} @media (max-width:600px){.narrow{display:none}}"
+                       " .back{display:none} .back{display:block}</style></head><body>"
+                       "<p>Seen <noscript>and the no-script text</noscript></p>"
+                       "<p hidden>attr</p><div style='display: none'>inline <p>nested</p></div>"
+                       "<p class='a gone'>by class</p><p id=x>by id</p><span aria-hidden=true>icon</span>"
+                       "<p class=wide>for small screens too</p><p class=narrow>only wide</p><p class=back>shown again</p>"
+                       "<dialog>closed dialog</dialog><template>tpl</template><p>" + std::string(300, 'z') + "</p></body></html>");
+    CHECK_EQ(d.title, "T");
+    CHECK(has(d, "Seen and the no-script text"));
+    CHECK(!has(d, "attr") && !has(d, "inline") && !has(d, "nested") && !has(d, "by class") && !has(d, "by id"));
+    CHECK(!has(d, "icon") && !has(d, "closed dialog") && !has(d, "tpl") && !has(d, "only wide"));
+    CHECK(has(d, "for small screens too") && has(d, "shown again"));
+
+    // type=hidden is not the hidden attribute; a hidden part of a form still sends its tokens.
+    d = parse_html("<form action=/login method=post><div style='display:none'><input type=hidden name=csrf value=tok>"
+                   "<input name=trap></div><input name=user value=ada><input type=hidden name=h value=1>"
+                   "<input name=off value=x disabled><input name=ro value=fixed readonly><input type=submit value=Go></form>");
+    Submission sub = submit_form(d, 0, -1, "https://example.com/a");
+    CHECK(sub.is_post && !sub.multipart);
+    CHECK_EQ(sub.post, "csrf=tok&user=ada&h=1&ro=fixed");
+    CHECK(has(d, "[fixed]"));
+
+    // A style sheet that hides everything (a menu a script would open): shown after all.
+    d = parse_html("<style>.app{display:none}</style><div class=app><p>" + std::string(400, 'w') + "</p></div>");
+    CHECK(has(d, "wwww"));
+
+    // <base>, a page that sends you on, the site's feed, frames, sound and video.
+    d = parse_html("<head><base href='https://cdn.example/dir/'><meta http-equiv=Refresh content=\"3; URL='/next page'\">"
+                   "<link rel=alternate type='application/rss+xml' href=/feed.xml></head>"
+                   "<iframe src='https://maps.example/embed' title='Map'>fallback</iframe>"
+                   "<iframe src='https://t.example/pixel' width=0 height=0></iframe>"
+                   "<video poster=p.jpg><source src='clip.mp4' type='video/mp4'>No video</video>"
+                   "<audio src=song.mp3 title='A song'></audio>");
+    CHECK_EQ(d.base, "https://cdn.example/dir/");
+    CHECK_EQ(d.refresh, "/next page");
+    CHECK_EQ(d.refresh_delay, 3);
+    CHECK_EQ(d.feed, "/feed.xml");
+    CHECK(has(d, "[Frame: Map]") && has(d, "[Video]") && has(d, "[Sound: A song]"));
+    CHECK(!has(d, "fallback") && !has(d, "No video") && !has(d, "pixel"));
+    CHECK_EQ(d.links.size(), size_t(3));
+    CHECK_EQ(d.links[1], "clip.mp4");
+
+    // Pictures a script would have loaded; the same one twice is shown once.
+    d = parse_html("<p><img data-src='real.jpg' src='data:image/gif;base64,R0lGOD' alt=one>"
+                   "<noscript><img src='real.jpg' alt=one></noscript>"
+                   "<img srcset='small.png 320w, big.png 1024w' alt=two></p>");
+    CHECK_EQ(d.images.size(), size_t(2));
+    CHECK_EQ(d.images[0].src, "real.jpg");
+    CHECK_EQ(d.images[1].src, "small.png");
+
+    // A form that sends a file.
+    d = parse_html("<form action='/up' method=post enctype='multipart/form-data'><input type=file name=doc>"
+                   "<textarea name=note>hi</textarea><button>Send</button></form>");
+    CHECK_EQ(int(d.fields[0].type), int(Field::File));
+    CHECK_EQ(field_text(d.fields[0]), "[\xC2\xA0" "Choose\xC2\xA0" "a\xC2\xA0" "file\xC2\xA0]");
+    d.fields[0].value = "/home/pi/Pictures/cat photo.jpg";
+    update_field(d, 0);
+    CHECK(has(d, "cat\xC2\xA0photo.jpg"));
+    sub = submit_form(d, 0, -1, "https://example.com/");
+    CHECK(sub.is_post && sub.multipart);
+    CHECK_EQ(sub.url, "https://example.com/up");
+    CHECK_EQ(sub.parts.size(), size_t(2));
+    CHECK(sub.parts[0].file && sub.parts[0].name == "doc" && sub.parts[0].value == "/home/pi/Pictures/cat photo.jpg");
+    CHECK(!sub.parts[1].file && sub.parts[1].value == "hi");
+
+    // The page's own content, past its menus.
+    d = parse_html("<nav><a href=/a>Menu</a><img src=logo-big.png width=200 height=80></nav><main><h1>Story</h1><p>Text</p></main>");
+    CHECK(d.main_block > 0 && d.main_block < d.blocks.size());
+    CHECK_EQ(text_of(d.blocks[d.main_block]), "Story");
+
+    // A page that is all script.
+    d = parse_html("<html><body><div id=root></div><noscript>You need to enable JavaScript to run this app.</noscript>"
+                   "<script src=app.js></script></body></html>");
+    CHECK(d.needs_js);
+    d = parse_html("<p>" + std::string(500, 'a') + "</p><script>var x;</script>");
+    CHECK(!d.needs_js);
+    d = parse_html("<form action=/s><input name=q></form><script>var x;</script>");
+    CHECK(!d.needs_js);
+
+    // Lists of terms, numbered lists that start elsewhere, quotes.
+    d = parse_html("<dl><dt>Term</dt><dd>Meaning</dd></dl><ol start=4><li>four</ol><p>He said <q>hi</q></p>");
+    CHECK_EQ(text_of(d.blocks[0]), "Term");
+    CHECK_EQ(int(d.blocks[0].runs[0].style), int(Style::Strong));
+    CHECK_EQ(d.blocks[1].level, 1);
+    CHECK_EQ(text_of(d.blocks[2]), "4. four");
+    CHECK_EQ(text_of(d.blocks[3]), "He said \"hi\"");
+
+    // Feeds.
+    CHECK(content_kind("https://example.com/feed", "application/rss+xml", "<?xml version='1.0'?><rss>") == Kind::Feed);
+    CHECK(content_kind("https://example.com/atom.xml", "text/xml", "<feed xmlns='http://www.w3.org/2005/Atom'>") == Kind::Feed);
+    CHECK(content_kind("https://example.com/x.xml", "text/xml", "<config/>") == Kind::Text);
+    CHECK(content_kind("https://example.com/", "text/html", "<html><p>about <feed> tags") == Kind::Html);
+    d = parse_feed("<?xml version='1.0'?><rss><channel><title>News &amp; more</title><description>All of it</description>"
+                   "<item><title><![CDATA[First <b>story</b>]]></title><link>https://example.com/1</link>"
+                   "<pubDate>Tue, 03 Jun 2025 09:00:00 +0000</pubDate>"
+                   "<description>&lt;p&gt;It &lt;i&gt;happened&lt;/i&gt;.&lt;/p&gt;&lt;img src='x.png'&gt;</description></item>"
+                   "<item><title>Second</title><guid>https://example.com/2</guid></item></channel></rss>");
+    CHECK_EQ(d.title, "News & more");
+    CHECK(has(d, "First story") && has(d, "Tue, 03 Jun 2025\n") && has(d, "It happened.") && has(d, "Second"));
+    CHECK_EQ(d.links.size(), size_t(2));
+    CHECK_EQ(d.links[0], "https://example.com/1");
+    CHECK_EQ(d.links[1], "https://example.com/2");
+    d = parse_feed("<feed xmlns='http://www.w3.org/2005/Atom'><title>Blog</title>"
+                   "<link rel='self' href='https://example.com/atom.xml'/>"
+                   "<entry><title>Post</title><link rel='replies' href='https://example.com/c'/>"
+                   "<link rel='alternate' href='https://example.com/post'/><updated>2025-06-03T09:00:00Z</updated>"
+                   "<summary>Short.</summary></entry></feed>");
+    CHECK_EQ(d.title, "Blog");
+    CHECK_EQ(d.links.size(), size_t(1));
+    CHECK_EQ(d.links[0], "https://example.com/post");
+    CHECK(has(d, "2025-06-03\n") && has(d, "Short."));
+
+    // Text the font can't draw, written with what it can.
+    CHECK_EQ(fold("Łódź, Čeština, Türkçe ş, Œuvre"), "Lódz, Cestina, Türkçe s, OEuvre");
+    CHECK_EQ(fold("Привет, мир"), "Privet, mir");
+    CHECK_EQ(fold("Ελλάδα"), "Ellada");
+    CHECK_EQ(fold("5 € · 10 ₽ → ★ ½ ２０２５"), "5 EUR · 10 RUB -> * ½ 2025");
+    CHECK_EQ(fold("日本語 のページ ok"), "? ok");
+    CHECK_EQ(fold("co\xC2\xADoperate e\xCC\x81"), "cooperate e");
+
+    // Names for saved files.
+    CHECK_EQ(download_name("https://example.com/files/My%20Report.pdf?dl=1#p2", ""), "My Report.pdf");
+    CHECK_EQ(download_name("https://example.com/", "application/pdf"), "download.pdf");
+    CHECK_EQ(download_name("https://example.com/get/..%2F..%2F.bashrc", ""), "_.._.bashrc");
+    CHECK_EQ(download_name("https://example.com/report", "text/html; charset=utf-8"), "report.html");
+    CHECK(media_by_name("https://example.com/a/song.MP3?x=1") && !media_by_name("https://example.com/song.txt"));
+    CHECK(unsupported_by_name("https://example.com/a.zip") && !unsupported_by_name("https://example.com/a.html"));
+}
+
+
 int main() {
+    web_tests();
     // ---- Markdown blocks
     {
         Doc d = parse_markdown(

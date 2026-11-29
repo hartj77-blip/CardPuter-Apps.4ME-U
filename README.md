@@ -712,7 +712,7 @@ against the pin only.
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
-| Pi-hole for real | `apps/pihole/tests/pihole-live.sh`, in the same container: installs Pi-hole, starts Pi-hole's own FTL as the `pihole` user, downloads the real blocklist, then checks DNS answers, where it listens, pausing, the helper run as the home-screen user and the web admin's password | Pi-hole that doesn't start, doesn't block, or listens where it shouldn't |
+| Pi-hole for real | `apps/pihole/tests/pihole-live.sh build/apps`, in the same container: installs Pi-hole, starts Pi-hole's own FTL as the `pihole` user, downloads the real blocklist, then checks DNS answers, where it listens, pausing, the helper run as the home-screen user and the web admin's password | Pi-hole that doesn't start, doesn't block, or listens where it shouldn't |
 
 The packages from that last job are attached to every pull request as the `zeroos-apps`
 artifact, so you can try a change on a device before it merges:

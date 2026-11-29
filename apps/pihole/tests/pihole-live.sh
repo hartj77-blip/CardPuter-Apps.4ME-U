@@ -12,8 +12,12 @@
 #   - `pihole -up` points to the Apps app.
 # Then removes the app again.
 #
-#   apps/pihole/tests/pihole-live.sh      (as root, in a throwaway container)
+#   apps/pihole/tests/pihole-live.sh <apps-dir>   (as root, in a throwaway container)
+#     <apps-dir>  zeroos-apps.index and the packages (tools/build.sh), as for
+#                 base/image/tests/apps-install-test.sh, which must have run first
+#                 (it installs the stand-in zeroos package)
 set -uo pipefail
+APPS=$(realpath "${1:?usage: pihole-live.sh <apps-dir>}")
 [ "$(id -u)" = 0 ] || { echo "needs root, in a throwaway system" >&2; exit 1; }
 [ -f /.dockerenv ] || [ "${ZEROOS_TEST_SYSTEM_IS_THROWAWAY:-}" = 1 ] ||
     { echo "refusing: not in a container (set ZEROOS_TEST_SYSTEM_IS_THROWAWAY=1 to override)" >&2; exit 1; }
@@ -35,6 +39,13 @@ trap finish EXIT
 
 # The home-screen user, as on the device.
 id pi >/dev/null 2>&1 || useradd -m -s /bin/bash pi
+
+# The store reads the packages folder as its one source, as in the install test.
+mkdir -p /etc/zeroos
+echo "file://$APPS" > /etc/zeroos/apps.sources
+export ZEROOS_APPS_ALLOW_FILE=1
+zeroos-apps refresh > /tmp/pihole-refresh.log 2>&1 && ok "catalog read" ||
+    { bad "zeroos-apps refresh"; sed 's/^/     /' /tmp/pihole-refresh.log; }
 
 if zeroos-apps install pihole > /tmp/pihole-install.log 2>&1; then
     ok "installs"

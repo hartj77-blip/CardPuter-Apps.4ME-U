@@ -201,6 +201,9 @@ std::string short_url(const std::string& url);
 
 // A search for what was typed (DuckDuckGo Lite: made for browsers without JavaScript).
 std::string search_url(const std::string& query);
+// Where the results start on a DuckDuckGo Lite page (its "Zero-click info" or
+// result 1), past the search form at the top; 0 on any other page.
+size_t search_results_start(const Doc& doc, const std::string& url);
 // Typed text that is a search, not an address ("cheap flights", "weather").
 bool looks_like_search(const std::string& typed);
 

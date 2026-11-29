@@ -268,7 +268,7 @@ the app. It all goes again when you remove the app.
 | [Files](apps/files/README.md) | `files` | Browse the device's files; rename, copy, move and delete them. Opens text in Notes, plays music, plays video on a monitor, sends a file with Taildrop | nothing |
 | [Notes](apps/notes/README.md) | `notes` | Plain-text notes in `~/Notes` that save as you type: a list of notes, find in a note, share with Taildrop | nothing |
 | [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen: pages with their pictures (PNG, JPEG, GIF), forms and sign-ins, DuckDuckGo search, bookmarks and history, the ZeroOS docs, Markdown and local files. Keeps pages to read offline. No JavaScript | nothing (pages are fetched with curl, which is in ZeroOS) |
-| [Clock](apps/clock/README.md) | `clock` | Time and date from the battery-backed clock, and a stopwatch with laps | nothing |
+| [Clock](apps/clock/README.md) | `clock` | Time and date on a watch dial, from the battery-backed clock; a stopwatch with laps and a timer that rings, both keep going when you leave the app | sox (the timer's beeps) |
 | [System](apps/sysmon/README.md) | `sysmon` | CPU, memory and what uses it, storage, temperature, versions | nothing |
 | [Compass](apps/compass/README.md) | `compass` | Compass and spirit level (standard model; the Lite has no motion sensor) | nothing |
 
@@ -519,8 +519,8 @@ Each app's `<id>.pkg` says what the package is. It is a bash fragment, read by
 `make-app-deb.sh`. The smallest:
 
 ```sh
-NAME="Clock"
-SUMMARY="Clock and stopwatch"
+NAME="Compass"
+SUMMARY="Compass and spirit level"
 APP_VERSION="1.0.0"
 ```
 
@@ -826,8 +826,8 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
 
 ## Write a new app
 
-1. Copy the smallest app, `apps/clock`, to `apps/<id>`. The id is lower-case letters, digits and
-   `-`. Rename `clock.cpp` and `clock.pkg` to `<id>.cpp` and `<id>.pkg`.
+1. Copy a small app, `apps/compass`, to `apps/<id>`. The id is lower-case letters, digits and
+   `-`. Rename `compass.cpp` and `compass.pkg` to `<id>.cpp` and `<id>.pkg`.
 2. In `app.cmake`, set the id, name, icon (an `LV_SYMBOL_*` or `ZS_ICON_*`, see the OS's
    `shell/src/ui/theme.h`), colour, factory function and `ORDER`, the place on the home screen.
    Lower comes first; these are taken:
@@ -1050,7 +1050,7 @@ under its own licence.
 | [Navit](https://www.navit-project.org) (GPL-2.0, its maptool too, when the package is built), [Xvfb](https://www.x.org), [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) | Maps: Navit plans the routes, Xvfb gives it a screen in memory, eSpeak NG speaks the turns |
 | [mpv](https://github.com/mpv-player/mpv) and libmpv | Media, Jellyfin |
 | [libretro](https://www.libretro.com) cores: Nestopia, Gambatte and mGBA from Debian; more downloaded when you ask, from [libretro's buildbot](https://buildbot.libretro.com) | Libretro. Each core has its own licence; a few, such as Snes9x and Genesis Plus GX, are for non-commercial use only |
-| [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [Hamlib](https://github.com/Hamlib/Hamlib), [SoX](https://sourceforge.net/projects/sox/) | RF Tools |
+| [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [Hamlib](https://github.com/Hamlib/Hamlib), [SoX](https://sourceforge.net/projects/sox/) | RF Tools; SoX also Recorder and Clock (the timer's beeps) |
 | [nmap](https://nmap.org), [arp-scan](https://github.com/royhills/arp-scan), [mtr](https://github.com/traviscross/mtr), dig, [tcpdump](https://www.tcpdump.org), dnsmasq, nftables | Net Tools, Router |
 | [tmux](https://github.com/tmux/tmux), [micro](https://github.com/zyedidia/micro), git, gcc, Lua, SQLite | Terminal, Dev Tools |
 | gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Desktop, Tether, Car, IR Remote, Camera |

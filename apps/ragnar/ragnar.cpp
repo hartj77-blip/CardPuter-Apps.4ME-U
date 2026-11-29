@@ -21,9 +21,11 @@
 #include "ui/list_view.h"
 #include "ui/power.h"
 #include "apps/kit/look.h"
+#include "apps/kit/eink_view.h"
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace zs {
 namespace {
@@ -52,6 +54,7 @@ public:
     }
 
     void tick() override {
+        if (viewing_) { blit_frame(); return; }   // the live screen owns the view
         if (dirty_) { dirty_ = false; rebuild(); return; }
         if (++n_ % 10) return;   // about once a second
         std::string was = sig_;
@@ -59,7 +62,18 @@ public:
         if (sig_ != was) rebuild();
     }
 
-    bool on_key(uint32_t key) override { return list_.key(key); }
+    bool on_key(uint32_t key) override {
+        if (viewing_) {
+            if (key == LV_KEY_ESC) leave_view();
+            return true;   // the live screen swallows everything else
+        }
+        return list_.key(key);
+    }
+
+    bool on_back() override {
+        if (viewing_) { leave_view(); return true; }
+        return false;
+    }
 
 private:
     struct Status { bool running = false, failed = false, lan = false; std::string ip; };
@@ -136,6 +150,60 @@ private:
         shell_toast("Opening the dashboard on the monitor");
     }
 
+    // ---- The e-paper screen, mirrored on the LCD (same as Bjorn).
+    void enter_view() {
+        if (!st_.running) { shell_toast("Turn Ragnar on first"); return; }
+        viewing_ = true;
+        lv_obj_clean(root_);
+        if (group) lv_group_remove_all_objs(group);
+        shell_set_actions({});
+        lv_obj_set_style_bg_color(root_, c(0xffffff), 0);
+        lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
+        img_ = lv_image_create(root_);
+        lv_obj_set_pos(img_, 0, 0);
+        hint_ = label(root_, "Waking the screen...", &zs_font_12, kMuted);
+        lv_obj_center(hint_);
+        foot_ = lv_obj_create(root_);
+        lv_obj_remove_style_all(foot_);
+        lv_obj_set_size(foot_, kScreenW, 15);
+        lv_obj_align(foot_, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_set_style_bg_color(foot_, c(0x000000), 0);
+        lv_obj_set_style_bg_opa(foot_, LV_OPA_COVER, 0);
+        std::string where = st_.ip.empty() ? std::string("localhost") : st_.ip;
+        lv_obj_t* u = label(foot_, fmt(LV_SYMBOL_WIFI " http://%s:%d", where.c_str(), kPort).c_str(),
+                            &zs_font_12, 0xffffff);
+        lv_obj_align(u, LV_ALIGN_LEFT_MID, 3, 0);
+        lv_obj_t* esc = label(foot_, LV_SYMBOL_LEFT " Esc", &zs_font_12, 0xcccccc);
+        lv_obj_align(esc, LV_ALIGN_RIGHT_MID, -3, 0);
+        lv_obj_move_foreground(foot_);
+        eink_.start(fmt("http://127.0.0.1:%d/web/screen.png", kPort));
+    }
+
+    void leave_view() {
+        eink_.stop();
+        viewing_ = false;
+        img_ = hint_ = foot_ = nullptr;
+        lv_obj_set_style_bg_opa(root_, LV_OPA_TRANSP, 0);
+        dirty_ = true;
+    }
+
+    void blit_frame() {
+        int w = 0, h = 0;
+        if (!eink_.take_frame(fbuf_, w, h) || w <= 0 || h <= 0) return;
+        if (hint_) { lv_obj_delete(hint_); hint_ = nullptr; }
+        dsc_ = {};
+        dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
+        dsc_.header.cf = LV_COLOR_FORMAT_RGB565;
+        dsc_.header.w = uint32_t(w);
+        dsc_.header.h = uint32_t(h);
+        dsc_.header.stride = uint32_t(w * 2);
+        dsc_.data = reinterpret_cast<const uint8_t*>(fbuf_.data());
+        dsc_.data_size = uint32_t(size_t(w) * size_t(h) * 2);
+        lv_image_set_src(img_, &dsc_);
+        lv_obj_set_pos(img_, 0, 0);
+        lv_obj_invalidate(img_);
+    }
+
     void rebuild() {
         lv_obj_clean(root_);
         list_.reset();
@@ -190,6 +258,7 @@ private:
             list_.add(LV_SYMBOL_POWER, "Turn off Ragnar", "", [this] { stop(); });
         }
         if (st_.running) {
+            list_.add(LV_SYMBOL_EYE_OPEN, "Show on screen", "", [this] { enter_view(); });
             list_.add(LV_SYMBOL_HOME, "Open dashboard", "", [this] { open_dashboard(); });
             list_.add(LV_SYMBOL_IMAGE, "Open on monitor", "", [this] { open_on_monitor(); });
             if (st_.lan)
@@ -207,6 +276,15 @@ private:
     bool starting_ = false, dirty_ = false;
     bool sim_running_ = false, sim_lan_ = false;
     int n_ = 0;
+
+    // Live e-paper mirror.
+    bool viewing_ = false;
+    lv_obj_t* img_ = nullptr;
+    lv_obj_t* hint_ = nullptr;
+    lv_obj_t* foot_ = nullptr;
+    kit::EinkView eink_;
+    std::vector<uint16_t> fbuf_;
+    lv_image_dsc_t dsc_{};
 };
 }  // namespace
 

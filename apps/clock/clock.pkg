@@ -1,3 +1,6 @@
 NAME="Clock"
-SUMMARY="Clock and stopwatch"
-APP_VERSION="1.1.2"
+SUMMARY="Watch dial, stopwatch and timer"
+APP_VERSION="1.2.0"
+# sox plays the timer's beeps (hal().beep() runs its play command).
+DEPENDS="sox, libsox-fmt-alsa"
+NEEDS="sox"

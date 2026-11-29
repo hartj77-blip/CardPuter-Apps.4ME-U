@@ -15,10 +15,13 @@ would on the HAT.
 scanning and probing of networks you don't have permission for is likely against
 the law where you are.
 
-> **Early, and not yet run on hardware.** The ZeroOS integration (the mock
-> display, the service, the firewall, the control panel) is written and builds,
-> but Bjorn's Python dependency closure and its behaviour on a real Cardputer
-> Zero have not been confirmed. See [To confirm on hardware](#to-confirm-on-hardware).
+> **Runs on a Cardputer Zero (ZeroOS 0.9.7).** The service starts, the
+> orchestrator runs, and the web dashboard works on this device and over
+> Tailscale. The app can also mirror Bjorn's e-paper screen onto the LCD:
+> **Show on screen** lays its four regions (the character and its status, the
+> badges, the title, and the speech) out across the landscape display and
+> refreshes a few times a second, with the dashboard URL along the bottom.
+> Not every action module's Python dependencies have been exercised yet.
 
 ## Bjorn and Ragnar
 

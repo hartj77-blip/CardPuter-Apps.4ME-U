@@ -181,11 +181,11 @@ has "status: signs out again" "$T/api.log" "DELETE /api/auth SID1"
 echo "mode=ethernet" > "$R/run/zeroos/router.state"
 H status > "$T/status"
 has "status: Router's mode, for the clash" "$T/status" "router=ethernet"
-echo "wrong" > "$R/run/zeroos/pihole-cli-pw"
+rm -f "$R/run/zeroos/pihole-cli-pw"; echo "wrong" > "$R/run/zeroos/pihole-cli-pw"
 H status > "$T/status"
 has "status: no numbers without the CLI password" "$T/status" "api=noauth"
 hasnt "status: no numbers without the CLI password (2)" "$T/status" "queries="
-echo "s3cret" > "$R/run/zeroos/pihole-cli-pw"
+rm -f "$R/run/zeroos/pihole-cli-pw"; echo "s3cret" > "$R/run/zeroos/pihole-cli-pw"
 
 H action wifi
 H status > "$T/status"

@@ -37,6 +37,10 @@ class OutputView {
 public:
     void build(lv_obj_t* root, int top, int bottom_gap = 2);
     void append(const std::string& line);
+    // Batch appends (a burst of lines from a fast device): while on, append()
+    // only stores the text; turning it off draws once. Drawing the whole
+    // backlog per line made a GPS at 15 lines/s stall ZeroShell.
+    void batch(bool on);
     void clear();
     void set_placeholder(const std::string& text);
     bool empty() const { return lines_ == 0; }
@@ -48,6 +52,8 @@ private:
     lv_obj_t* placeholder_ = nullptr;
     std::string text_;
     int lines_ = 0;
+    bool batching_ = false;
+    bool dirty_ = false;
 };
 
 // Run a shell command in the Terminal app (tmux on the built-in screen), in

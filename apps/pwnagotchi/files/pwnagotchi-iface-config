@@ -1,0 +1,22 @@
+#!/bin/sh
+# ExecStartPre for pwnagotchi.service: pick the USB adapter and write it into
+# Pwnagotchi's config as main.iface. Fails (non-zero) if no adapter is attached,
+# so the service stops with a clear reason instead of hunting on a radio that
+# can't go to monitor mode.
+set -eu
+
+IFACE=$(/usr/lib/zeroos/pwnagotchi-iface) || {
+    echo "pwnagotchi: no monitor-mode USB Wi-Fi adapter found." >&2
+    echo "pwnagotchi: plug one in (Atheros AR9271, MediaTek MT7612U, ...); the built-in radio can't do monitor mode." >&2
+    exit 1
+}
+echo "pwnagotchi: hunting interface is $IFACE"
+
+CONF=/etc/pwnagotchi/config.toml
+mkdir -p "$(dirname "$CONF")" /etc/pwnagotchi/log
+# Keep everything the user/ZeroOS set; replace only the main.iface line.
+if grep -q '^main.iface' "$CONF" 2>/dev/null; then
+    sed -i "s|^main.iface.*|main.iface = \"$IFACE\"|" "$CONF"
+else
+    printf 'main.iface = "%s"\n' "$IFACE" >> "$CONF"
+fi

@@ -1824,8 +1824,9 @@ Doc parse_html_as(const std::string& h, bool use_css) {
         }
     if (!t.empty()) doc.title = fold(t);
     // Nearly nothing to read on a page with scripts: JavaScript draws it. (A
-    // page with a form or a few links is a page, however short.)
-    bool thin = chars < 300 && doc.fields.empty() && doc.images.empty() && doc.links.size() < 4;
+    // page with a form or a few links is a page, however short. So is one with a
+    // sentence to read: example.com is 170 characters and an analytics script.)
+    bool thin = chars < 120 && doc.fields.empty() && doc.images.empty() && doc.links.size() < 4;
     doc.needs_js = scripts > 0 && doc.refresh.empty() && (thin || (wants_js && chars < 1200 && doc.links.size() < 8));
     return doc;
 }

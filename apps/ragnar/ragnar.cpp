@@ -39,7 +39,11 @@ bool simulated() {
     return s == 1;
 }
 
-// systemctl on a real device; true on exit 0.
+// systemctl on a real device; true on exit 0. Start and stop go in with
+// --no-block: systemctl then only queues the job and returns at once, and the
+// once-a-second poll() shows the result. Waiting for it here held up the whole
+// screen: the service's Python takes more than 10 s to stop, ZeroShell missed
+// its watchdog and systemd restarted it.
 bool sysctl(const char* verb, const char* unit) {
     std::string cmd = std::string("systemctl ") + verb + " " + unit + " >/dev/null 2>&1";
     return std::system(cmd.c_str()) == 0;
@@ -108,7 +112,7 @@ private:
             starting_ = true;
             if (simulated()) {
                 sim_running_ = true;
-            } else if (!sysctl("start", "ragnar.service")) {
+            } else if (!sysctl("start --no-block", "ragnar.service")) {
                 starting_ = false;
                 shell_toast("Couldn't start. See journalctl -u ragnar");
             }
@@ -119,7 +123,7 @@ private:
 
     void stop() {
         if (simulated()) { sim_running_ = false; sim_lan_ = false; }
-        else sysctl("stop", "ragnar.service");
+        else sysctl("stop --no-block", "ragnar.service");
         starting_ = false;
         shell_toast("Ragnar off");
         dirty_ = true;
@@ -128,7 +132,7 @@ private:
     void set_lan(bool on) {
         if (simulated()) {
             sim_lan_ = on;
-        } else if (!sysctl(on ? "start" : "stop", "zeroos-ragnar-lan.service")) {
+        } else if (!sysctl(on ? "start --no-block" : "stop --no-block", "zeroos-ragnar-lan.service")) {
             shell_toast("Couldn't change it. Update ZeroOS and try again");
             return;
         }

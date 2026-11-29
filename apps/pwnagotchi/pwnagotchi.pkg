@@ -1,0 +1,29 @@
+NAME="Pwnagotchi"
+SUMMARY="Wi-Fi handshake hunter with a face (needs a monitor-mode USB adapter); web face on :8080"
+# What's in Debian. bettercap and pwngrid are NOT packaged at pwnagotchi-
+# compatible versions and are fetched in prepare.sh / installed separately;
+# see README "What's left".
+DEPENDS="python3, python3-flask, python3-pil, python3-numpy, python3-scapy, python3-toml, python3-dbus, python3-flask-cors, python3-requests, python3-yaml, iw, wireless-tools, iproute2, network-manager, nftables, rsync"
+NEEDS="a monitor-mode USB Wi-Fi adapter, bettercap"
+STOP_ON_REMOVE="zeroos-pwnagotchi-lan.service pwnagotchi.service"
+payload() {
+    # The vendored Pwnagotchi tree (prepare.sh fetched it and wrote the
+    # headless config and launch script under $WORK/pwnagotchi).
+    install -d "$D/usr/lib/zeroos/pwnagotchi"
+    cp -a "$WORK/pwnagotchi/." "$D/usr/lib/zeroos/pwnagotchi/"
+    find "$D/usr/lib/zeroos/pwnagotchi" -type d -exec chmod 0755 {} +
+    find "$D/usr/lib/zeroos/pwnagotchi" -type f -exec chmod 0644 {} +
+    chmod 0755 "$D/usr/lib/zeroos/pwnagotchi/launch"
+
+    install -D -m 0644 "$F/pwnagotchi.service"            "$D/etc/systemd/system/pwnagotchi.service"
+    install -D -m 0644 "$F/zeroos-pwnagotchi-lan.service" "$D/etc/systemd/system/zeroos-pwnagotchi-lan.service"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-firewall"    "$D/usr/lib/zeroos/pwnagotchi-firewall"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-iface"       "$D/usr/lib/zeroos/pwnagotchi-iface"
+    install -D -m 0755 "$F/pwnagotchi-iface-config"       "$D/usr/lib/zeroos/pwnagotchi-iface-config"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-restore-iface" "$D/usr/lib/zeroos/pwnagotchi-restore-iface"
+    # The ZeroOS config overlay (seeded on install, never clobbered after).
+    install -D -m 0644 "$F/zeroos-pwnagotchi.toml"        "$D/usr/share/zeroos/pwnagotchi/zeroos-pwnagotchi.toml"
+    # Let ZeroShell (pi) start and stop the service without root (like Bjorn).
+    install -D -m 0644 "$F/91-zeroos-pwnagotchi.rules"    "$D/etc/polkit-1/rules.d/91-zeroos-pwnagotchi.rules"
+    install -D -m 0644 "$F/THIRD_PARTY.md"                "$D/usr/share/doc/zeroos-app-pwnagotchi/THIRD_PARTY.md"
+}

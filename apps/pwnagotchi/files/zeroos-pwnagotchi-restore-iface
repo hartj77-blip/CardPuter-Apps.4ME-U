@@ -1,0 +1,16 @@
+#!/bin/sh
+# ExecStopPost for pwnagotchi.service: hand the USB adapter back to normal use
+# after a hunt. bettercap leaves it in monitor mode (often as <iface>mon); bring
+# any monitor interface down and let NetworkManager manage the base adapter
+# again. Best-effort: never fail the stop.
+set -u
+for dev in /sys/class/net/*mon /sys/class/net/mon*; do
+    [ -e "$dev" ] || continue
+    ip link set "${dev##*/}" down 2>/dev/null || true
+done
+IFACE=$(/usr/lib/zeroos/pwnagotchi-iface 2>/dev/null) || exit 0
+ip link set "$IFACE" down 2>/dev/null || true
+iw dev "$IFACE" set type managed 2>/dev/null || true
+ip link set "$IFACE" up 2>/dev/null || true
+nmcli device set "$IFACE" managed yes 2>/dev/null || true
+exit 0

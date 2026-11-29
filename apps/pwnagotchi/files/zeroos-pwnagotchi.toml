@@ -1,0 +1,27 @@
+# ZeroOS overlay on Pwnagotchi's defaults (/etc/pwnagotchi/config.toml).
+# Only the keys ZeroOS needs; everything else stays at jayofelony's defaults.
+#
+# The hunting interface (main.iface) is NOT set here: the service's
+# ExecStartPre writes it from zeroos-pwnagotchi-iface (the plugged-in USB
+# adapter), because its name isn't known until one is attached.
+
+main.name = "zeroshell"
+main.lang = "en"
+
+# The web face EinkView mirrors and the dashboard open from. Auth off: the
+# firewall (zeroos-pwnagotchi-firewall) keeps :8080 to loopback + Tailscale
+# until "Allow on this network", so there is no login to add here.
+ui.web.enabled = true
+ui.web.address = "0.0.0.0"
+ui.web.auth = false
+ui.web.port = 8080
+
+# No e-paper HAT on the Cardputer: the LCD shows the web face instead.
+ui.display.enabled = false
+
+# Plugins that need accounts, the internet or extra packages, off so a first
+# run on the device doesn't fail on them. Turn them back on once the base hunt
+# works (see README).
+main.plugins.grid.enabled = false
+main.plugins.auto-update.enabled = false
+main.plugins.ohcapi.enabled = false

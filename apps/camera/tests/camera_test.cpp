@@ -215,6 +215,58 @@ static void test_develop() {
     Developer(plain).preview(src, 1.0, w, h, p.data(), w);
     CHECK(std::abs(int(p[size_t(h - 1) * w + (w - 1)] >> 11) * 255 / 31 - 255) < 24);
 
+    // Turned (the Cardputer Zero's camera is upside down): the top-left
+    // pixel of the result is the source's bottom-right.
+    {
+        Yuv t = src;
+        t.turned = true;
+        std::vector<uint8_t> a(size_t(w) * h * 3), b(size_t(w) * h * 3);
+        Developer(plain).develop(src, 1.0, w, h, a.data(), w * 3);
+        Developer(plain).develop(t, 1.0, w, h, b.data(), w * 3);
+        bool same = true;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 3; ++c)
+                    same = same && a[(size_t(y) * w + x) * 3 + c] == b[(size_t(h - 1 - y) * w + (w - 1 - x)) * 3 + c];
+        CHECK(same);
+        std::vector<uint16_t> pa(size_t(w) * h), pb(size_t(w) * h);
+        Developer(plain).preview(src, 1.0, w, h, pa.data(), w);
+        Developer(plain).preview(t, 1.0, w, h, pb.data(), w);
+        CHECK(pa[0] == pb[size_t(w) * h - 1]);
+    }
+
+    // The scenes change the picture itself, not only its colours. Detail is
+    // measured as the mean step between neighbouring pixels, in the middle
+    // and at the edge of a fine checkerboard.
+    {
+        const int W = 160, H = 120;
+        std::vector<uint8_t> fine(size_t(W) * H * 3);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int c = 0; c < 3; ++c) fine[(size_t(y) * W + x) * 3 + c] = ((x / 3 + y / 3) & 1) ? 190 : 70;
+        std::vector<uint8_t> fy = to_yuv(fine, W, H);
+        Yuv fs{W, H, fy.data(), fy.data() + W * H, fy.data() + W * H * 5 / 4};
+        auto detail = [&](Scene sc, int x0, int x1) {
+            Look l;
+            l.scene = sc;
+            std::vector<uint8_t> o2(size_t(W) * H * 3);
+            Developer(l).develop(fs, 1.0, W, H, o2.data(), W * 3);
+            double d = 0;
+            int n = 0;
+            for (int y = H / 2 - 10; y < H / 2 + 10; ++y)
+                for (int x = x0; x < x1; ++x, ++n) d += std::abs(o2[(size_t(y) * W + x) * 3 + 1] - o2[(size_t(y) * W + x + 1) * 3 + 1]);
+            return d / n;
+        };
+        double auto_mid = detail(Scene::Auto, W / 2 - 10, W / 2 + 10), auto_edge = detail(Scene::Auto, 2, 22);
+        CHECK(detail(Scene::Portrait, 2, 22) < auto_edge * 0.5);                // the edges go soft
+        CHECK(detail(Scene::Portrait, W / 2 - 10, W / 2 + 10) > auto_mid * 0.6);  // the middle stays sharp-ish
+        CHECK(detail(Scene::Landscape, W / 2 - 10, W / 2 + 10) > auto_mid * 1.1);  // sharper
+        CHECK(detail(Scene::Night, W / 2 - 10, W / 2 + 10) < auto_mid);           // smoother
+        Look night, day;
+        night.scene = Scene::Night;
+        CHECK(mean(night, 1) > mean(day, 1) + 15);   // and much brighter
+    }
+
     // The date stamp: orange in the bottom right, nothing at the top left.
     std::vector<uint8_t> blank(size_t(640) * 480 * 3, 0);
     stamp_date(blank.data(), 640, 480, 640 * 3, 1796000000L, true);

@@ -3,7 +3,9 @@
 // 2000s point-and-shoot put on top, done on YUV with tables.
 #include "apps/camera/develop.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstring>
 #include <ctime>
 
@@ -25,12 +27,13 @@ Developer::Developer(const Look& look) {
     // a shoulder so highlights roll off instead of clipping.
     double ev = look.ev / 3.0, contrast = 1.0, lift = 0.0, fade = 0.0, fill = look.flash ? 0.45 : 0.0;
     double sat = 1.0;
+    scene_ = look.scene;
     switch (look.scene) {
     case Scene::Auto: break;
-    case Scene::Portrait: ev += 0.2; contrast = 0.92; sat = 0.95; cr_shift_ += 3; cb_shift_ -= 3; break;
-    case Scene::Landscape: contrast = 1.12; sat = 1.25; break;
-    case Scene::Night: ev += 0.7; lift = 0.06; break;
-    case Scene::Sports: contrast = 1.06; break;
+    case Scene::Portrait: ev += 0.33; contrast = 0.88; sat = 0.9; cr_shift_ += 6; cb_shift_ -= 5; break;
+    case Scene::Landscape: contrast = 1.2; sat = 1.4; cb_shift_ += 2; break;
+    case Scene::Night: ev += 1.0; lift = 0.07; sat = 0.85; break;
+    case Scene::Sports: contrast = 1.16; sat = 1.15; break;
     }
     double r = 1, g = 1, b = 1;
     switch (look.wb) {
@@ -91,7 +94,7 @@ void Developer::develop(const Yuv& s, double zoom, int ow, int oh, uint8_t* rgb,
         int cy = iy / 2 < chgt ? iy / 2 : chgt - 1;
         const uint8_t* ur = s.u + size_t(cy) * cwid;
         const uint8_t* vr = s.v + size_t(cy) * cwid;
-        uint8_t* o = rgb + size_t(y) * stride;
+        uint8_t* o = rgb + size_t(s.turned ? oh - 1 - y : y) * stride;
         for (int x = 0; x < ow; ++x) {
             int64_t fx = bx + sx * x;
             if (fx < 0) fx = 0;
@@ -100,25 +103,98 @@ void Developer::develop(const Yuv& s, double zoom, int ow, int oh, uint8_t* rgb,
             int top = r0[ix] * (256 - wx) + r0[ix1] * wx, bot = r1[ix] * (256 - wx) + r1[ix1] * wx;
             int Y = (top * (256 - wy) + bot * wy + 32768) >> 16;
             int cx = ix / 2 < cwid ? ix / 2 : cwid - 1;
-            pixel(Y, ur[cx], vr[cx], o + x * 3);
+            pixel(Y, ur[cx], vr[cx], o + (s.turned ? ow - 1 - x : x) * 3);
         }
     }
+    finish(rgb, ow, oh, stride);
 }
 
 void Developer::preview(const Yuv& s, double zoom, int ow, int oh, uint16_t* out, int stride_px) const {
     if (zoom < 1) zoom = 1;
     int cw = int(s.w / zoom), ch = int(s.h / zoom), x0 = (s.w - cw) / 2, y0 = (s.h - ch) / 2;
-    uint8_t px[3];
+    std::vector<uint8_t> rgb(size_t(ow) * oh * 3);
     for (int y = 0; y < oh; ++y) {
         int sy = y0 + y * ch / oh;
         const uint8_t* yr = s.y + size_t(sy) * s.w;
         const uint8_t* ur = s.u + size_t(sy / 2) * (s.w / 2);
         const uint8_t* vr = s.v + size_t(sy / 2) * (s.w / 2);
-        uint16_t* o = out + size_t(y) * stride_px;
+        uint8_t* o = &rgb[size_t(s.turned ? oh - 1 - y : y) * ow * 3];
         for (int x = 0; x < ow; ++x) {
             int sx = x0 + x * cw / ow;
-            pixel(yr[sx], ur[sx / 2], vr[sx / 2], px);
-            o[x] = uint16_t(((px[0] & 0xf8) << 8) | ((px[1] & 0xfc) << 3) | (px[2] >> 3));
+            pixel(yr[sx], ur[sx / 2], vr[sx / 2], o + (s.turned ? ow - 1 - x : x) * 3);
+        }
+    }
+    finish(rgb.data(), ow, oh, ow * 3);
+    for (int y = 0; y < oh; ++y) {
+        const uint8_t* p = &rgb[size_t(y) * ow * 3];
+        uint16_t* o = out + size_t(y) * stride_px;
+        for (int x = 0; x < ow; ++x, p += 3) o[x] = uint16_t(((p[0] & 0xf8) << 8) | ((p[1] & 0xfc) << 3) | (p[2] >> 3));
+    }
+}
+
+namespace {
+
+// A box blur of radius r (each pixel the mean of a (2r+1)^2 square), in
+// two running-sum passes: the same cost at any radius.
+std::vector<uint8_t> box_blur(const uint8_t* src, int w, int h, int stride, int r) {
+    std::vector<uint8_t> tmp(size_t(w) * h * 3), out(size_t(w) * h * 3);
+    int n = 2 * r + 1;
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = src + size_t(y) * stride;
+        uint8_t* t = &tmp[size_t(y) * w * 3];
+        for (int c = 0; c < 3; ++c) {
+            int sum = 0;
+            for (int k = -r; k <= r; ++k) sum += row[std::clamp(k, 0, w - 1) * 3 + c];
+            for (int x = 0; x < w; ++x) {
+                t[x * 3 + c] = uint8_t(sum / n);
+                sum += row[std::min(x + r + 1, w - 1) * 3 + c] - row[std::max(x - r, 0) * 3 + c];
+            }
+        }
+    }
+    for (int x = 0; x < w; ++x)
+        for (int c = 0; c < 3; ++c) {
+            auto at = [&](int y) { return int(tmp[(size_t(std::clamp(y, 0, h - 1)) * w + x) * 3 + c]); };
+            int sum = 0;
+            for (int k = -r; k <= r; ++k) sum += at(k);
+            for (int y = 0; y < h; ++y) {
+                out[(size_t(y) * w + x) * 3 + c] = uint8_t(sum / n);
+                sum += at(y + r + 1) - at(y - r);
+            }
+        }
+    return out;
+}
+
+}  // namespace
+
+void Developer::finish(uint8_t* rgb, int w, int h, int stride) const {
+    if (scene_ == Scene::Auto || w < 8 || h < 8) return;
+    // Radii follow the picture's size, so the live view looks like the photo.
+    int r = scene_ == Scene::Portrait ? std::max(2, w / 55) : scene_ == Scene::Night ? std::max(1, w / 400)
+                                                                                    : std::max(1, w / 640);
+    std::vector<uint8_t> blur = box_blur(rgb, w, h, stride, r);
+    double amount = scene_ == Scene::Landscape ? 0.9 : scene_ == Scene::Sports ? 0.6 : 0;
+    for (int y = 0; y < h; ++y) {
+        uint8_t* o = rgb + size_t(y) * stride;
+        const uint8_t* b = &blur[size_t(y) * w * 3];
+        double dy = (y - h / 2.0) / (h / 2.0);
+        for (int x = 0; x < w; ++x) {
+            for (int c = 0; c < 3; ++c) {
+                int v = o[x * 3 + c], bv = b[x * 3 + c];
+                if (scene_ == Scene::Portrait) {
+                    // Sharp in the middle, soft toward the edges: the
+                    // background a portrait lens throws out of focus.
+                    double dx = (x - w / 2.0) / (w / 2.0);
+                    double d = std::sqrt(dx * dx * 0.8 + dy * dy * 1.2);
+                    double m = std::clamp((d - 0.45) / 0.45, 0.0, 1.0);
+                    m = m * m * (3 - 2 * m) * 0.95;
+                    v = int(v + (bv - v) * m + 0.5);
+                } else if (scene_ == Scene::Night) {
+                    v = (v + bv + 1) / 2;   // half the grain
+                } else {
+                    v = int(v + (v - bv) * amount + 0.5);   // unsharp mask
+                }
+                o[x * 3 + c] = uint8_t(clamp255(v));
+            }
         }
     }
 }

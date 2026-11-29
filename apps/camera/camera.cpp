@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -314,9 +315,10 @@ std::string clock_text(int seconds) {
 // The 640 x 480 stream's frame, copied (the HAL's buffer changes with the next call).
 struct YuvCopy {
     int w = 0, h = 0;
+    bool turned = false;
     std::vector<uint8_t> data;
     Yuv view() const {
-        return {w, h, data.data(), data.data() + size_t(w) * h, data.data() + size_t(w) * h * 5 / 4};
+        return {w, h, data.data(), data.data() + size_t(w) * h, data.data() + size_t(w) * h * 5 / 4, turned};
     }
 };
 
@@ -858,7 +860,7 @@ private:
         seq_ = f.seq;
         last_w_ = f.w;
         last_h_ = f.h;
-        Yuv y{f.w, f.h, f.y, f.u, f.v};
+        Yuv y{f.w, f.h, f.y, f.u, f.v, turned_};
         if (++frames_ % 10 == 1) scene_ev_ = Developer::brightness(y);
         if (recording()) record_frame(y);
         if (!live_phase()) return;   // the review keeps the stream warm, but shows the photo
@@ -1154,6 +1156,7 @@ private:
             if (f.y) {
                 live_.w = f.w;
                 live_.h = f.h;
+                live_.turned = turned_;
                 live_.data.assign(f.y, f.y + size_t(f.w) * f.h * 3 / 2);
             }
         }
@@ -1186,6 +1189,7 @@ private:
                                              "--width", std::to_string(s.w), "--height", std::to_string(s.h),
                                              "--roi", fmt("%.4f,%.4f,%.4f,%.4f", off, off, side, side),
                                              "--output", still_path_};
+            argv.insert(argv.end(), {"--rotation", still_rotation_});
             if (mode_ == kNight) argv.insert(argv.end(), {"--exposure", "long"});
             if (mode_ == kSports) argv.insert(argv.end(), {"--exposure", "sport"});
             job_.reset();
@@ -1227,7 +1231,8 @@ private:
                         for (int y = 0; y < s.h / 2; ++y, o += s.w / 2)
                             std::memcpy(o, up + (size_t(p) * (s.h / 2) + size_t(y)) * (stride / 2), size_t(s.w / 2));
                 }
-                zoom = 1;   // rpicam-still cropped already
+                zoom = 1;   // rpicam-still cropped (and turned) already
+                src->turned = false;
             } else {
                 fallback = true;
             }
@@ -1900,11 +1905,15 @@ private:
     void qr_found(const QrResult& r, const CameraFrame& f) {
         // Outline the code on the picture (it is drawn with the zoom's crop).
         double cw = f.w / zoom_, ch = f.h / zoom_, x0 = (f.w - cw) / 2, y0 = (f.h - ch) / 2;
-        for (int i = 0; i < 4; ++i) {
-            int j = (i + 1) % 4;
-            line(int((r.x[i] - x0) * kLcdW / cw), int((r.y[i] - y0) * kLcdH / ch), int((r.x[j] - x0) * kLcdW / cw),
-                 int((r.y[j] - y0) * kLcdH / ch), 0x07e0);
-        }
+        auto px = [&](int i) {
+            int x = int((r.x[i] - x0) * kLcdW / cw);
+            return turned_ ? kLcdW - 1 - x : x;
+        };
+        auto py = [&](int i) {
+            int y = int((r.y[i] - y0) * kLcdH / ch);
+            return turned_ ? kLcdH - 1 - y : y;
+        };
+        for (int i = 0; i < 4; ++i) line(px(i), py(i), px((i + 1) % 4), py((i + 1) % 4), 0x07e0);
         lv_obj_invalidate(img_);
         qr_text_ = r.text;
         hal().scan_stop();   // the frozen picture stays; no need to keep the sensor on
@@ -2032,6 +2041,13 @@ private:
     uint32_t zoom_shown_until_ = 0, slow_at_ = 0;
 
     bool camera_on_ = false, slept_ = false;
+    // The Cardputer Zero's camera sits upside down. A newer ZeroOS turns its
+    // stream and says so in ZEROOS_CAMERA_ROTATION (the angle, for our own
+    // rpicam-still photos too); with an older one DigiCam turns the stream
+    // itself. The simulator's pretend camera is the right way up.
+    const char* const os_rotation_ = std::getenv("ZEROOS_CAMERA_ROTATION");
+    const bool turned_ = !kit::simulated() && !os_rotation_;
+    const std::string still_rotation_ = os_rotation_ ? os_rotation_ : "180";
     CamState cam_state_ = CamState::Off;
     uint32_t seq_ = 0;
     int frames_ = 0, last_w_ = 0, last_h_ = 0;

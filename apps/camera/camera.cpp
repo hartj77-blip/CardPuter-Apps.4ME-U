@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -1188,7 +1189,7 @@ private:
                                              "--width", std::to_string(s.w), "--height", std::to_string(s.h),
                                              "--roi", fmt("%.4f,%.4f,%.4f,%.4f", off, off, side, side),
                                              "--output", still_path_};
-            if (turned_) argv.insert(argv.end(), {"--rotation", "180"});
+            argv.insert(argv.end(), {"--rotation", still_rotation_});
             if (mode_ == kNight) argv.insert(argv.end(), {"--exposure", "long"});
             if (mode_ == kSports) argv.insert(argv.end(), {"--exposure", "sport"});
             job_.reset();
@@ -2040,9 +2041,13 @@ private:
     uint32_t zoom_shown_until_ = 0, slow_at_ = 0;
 
     bool camera_on_ = false, slept_ = false;
-    // The Cardputer Zero's camera sits upside down: its pictures are turned
-    // 180 degrees (the simulator's pretend camera is the right way up).
-    const bool turned_ = !kit::simulated();
+    // The Cardputer Zero's camera sits upside down. A newer ZeroOS turns its
+    // stream and says so in ZEROOS_CAMERA_ROTATION (the angle, for our own
+    // rpicam-still photos too); with an older one DigiCam turns the stream
+    // itself. The simulator's pretend camera is the right way up.
+    const char* const os_rotation_ = std::getenv("ZEROOS_CAMERA_ROTATION");
+    const bool turned_ = !kit::simulated() && !os_rotation_;
+    const std::string still_rotation_ = os_rotation_ ? os_rotation_ : "180";
     CamState cam_state_ = CamState::Off;
     uint32_t seq_ = 0;
     int frames_ = 0, last_w_ = 0, last_h_ = 0;

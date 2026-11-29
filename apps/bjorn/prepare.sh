@@ -64,4 +64,30 @@ PY
 grep -q "self.web_screen_reversed = True" "$DEST.tmp/shared.py" \
     || { echo "error: screen_reversed default not applied" >&2; exit 1; }
 
+# Wi-Fi check without nmcli. Bjorn calls `nmcli` to decide it has a network
+# before starting the orchestrator, but this service is a locked-down dynamic
+# user that can't reach NetworkManager, so nmcli always failed and Bjorn never
+# started scanning. Treat "connected" as having a global IPv4 address on an
+# interface other than Tailscale (Wi-Fi, Ethernet or USB).
+python3 - "$DEST.tmp/Bjorn.py" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = ("        result = subprocess.Popen(['nmcli', '-t', '-f', 'active', 'dev', 'wifi'], "
+       "stdout=subprocess.PIPE, text=True).communicate()[0]\n"
+       "        self.wifi_connected = 'yes' in result\n")
+if s.count(old) != 1:
+    sys.exit(f"error: Bjorn.py nmcli check count={s.count(old)}, expected 1 (changed upstream?)")
+new = ("        try:\n"
+       "            out = subprocess.run(['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],\n"
+       "                                 capture_output=True, text=True, timeout=5).stdout\n"
+       "        except Exception:\n"
+       "            out = ''\n"
+       "        self.wifi_connected = any(len(l.split()) > 1 and l.split()[1] != 'tailscale0'\n"
+       "                                  for l in out.splitlines())\n")
+open(p, "w").write(s.replace(old, new, 1))
+PY
+grep -q "scope', 'global'" "$DEST.tmp/Bjorn.py" \
+    || { echo "error: Wi-Fi check patch not applied" >&2; exit 1; }
+
 mv "$DEST.tmp" "$DEST"

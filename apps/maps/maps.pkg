@@ -1,12 +1,13 @@
 # Maps (README.md): an offline map with directions, and the GPS screen
 # (position, saved spots, GPX tracks) that was the GPS app. The map of New
-# Jersey, its search index and Navit's routing map come in the package
+# York, New Jersey and Connecticut (one map, so routes cross the state
+# lines), its search index, house numbers and Navit's routing map come in the package
 # (prepare.sh builds them from OpenStreetMap data). Navit plans the routes,
 # run by the app with Xvfb and a D-Bus of its own (nav.cpp); espeak-ng
 # speaks the turns.
 NAME="Maps"
-SUMMARY="Offline map of New Jersey with spoken turn-by-turn directions, and your position and GPX tracks, with a GPS module"
-APP_VERSION="1.3.1"
+SUMMARY="Offline map of New York, New Jersey and Connecticut with spoken turn-by-turn directions, and your position and GPX tracks, with a GPS module"
+APP_VERSION="1.4.0"
 REPLACES="gps"   # the GPS app, now a screen in Maps (Tab > Position and tracks)
 DEPENDS="gpsd, gpsd-clients, navit, xvfb, dbus-daemon, dbus-bin, espeak-ng"
 NEEDS="gpsd, Navit, Xvfb, espeak-ng"
@@ -17,8 +18,8 @@ STOP_ON_REMOVE="gpsd.service"
 payload() {
     local f
     for f in zmap search addr navit; do
-        [ -s "$WORK/maps/new-jersey.$f" ] || { echo "error: no new-jersey.$f at $WORK/maps (prepare.sh builds it)" >&2; exit 1; }
-        install -D -m 0644 "$WORK/maps/new-jersey.$f" "$D/usr/share/zeroos/maps/new-jersey.$f"
+        [ -s "$WORK/maps/ny-nj-ct.$f" ] || { echo "error: no ny-nj-ct.$f at $WORK/maps (prepare.sh builds it)" >&2; exit 1; }
+        install -D -m 0644 "$WORK/maps/ny-nj-ct.$f" "$D/usr/share/zeroos/maps/ny-nj-ct.$f"
     done
     # gpsd reads the UART (Cap LoRa-1262, Grove GPS) and USB GPS dongles.
     install -D -m 0644 "$F/gpsd.default" "$D/usr/share/zeroos/app-overrides/maps/etc/default/gpsd"

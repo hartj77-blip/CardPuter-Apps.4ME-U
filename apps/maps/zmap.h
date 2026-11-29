@@ -88,7 +88,7 @@ struct Header {
     uint32_t flags;
     uint32_t reserved;
     uint64_t strings_off, strings_size;
-    char name[40];                        // "New Jersey"
+    char name[40];                        // "New York, New Jersey and Connecticut"
     char date[24];                        // of the OpenStreetMap data, "2026-11-26"
 };
 

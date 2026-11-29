@@ -6,7 +6,8 @@
 //
 //   --name     what the app calls the map
 //   --poly     the region's outline, in Osmosis .poly format (Geofabrik has
-//              one beside every extract). Without it, the outline is the box
+//              one beside every extract). Give it once for each part of a
+//              map of several (three states). Without it, the outline is the box
 //              around the data. Outside the outline the app shows "no map"
 //   --imperial the app shows miles and mph by default on this map
 //   --date     the data's date (default: the file's own timestamp)
@@ -562,6 +563,8 @@ struct Builder {
     void write_addresses(const std::string& path) const;
     void make_features();
     void make_sea(std::vector<Line>& land_sample);
+    bool sea_in(const Outline& shell, const std::vector<Line>& closed, const std::vector<Line>& open, std::vector<Line>& parts,
+                size_t& stretches) const;
     void write(const std::string& path, const std::string& name, const std::string& date, bool imperial);
 };
 
@@ -817,25 +820,16 @@ void Builder::make_features() {
 // stretch of coast is joined to the next one along the outline itself,
 // going clockwise, which keeps the water on the right. Islands are closed
 // coastlines; they become holes (the fill is even-odd).
-void Builder::make_sea(std::vector<Line>& land_sample) {
-    if (coast_ways.empty()) return;
-    // The outline without its holes: the sea is worked out against that.
-    Outline shell;
-    shell.rings = outline.rings;
-    shell.finish();
-    std::vector<int64_t> ids;
-    for (size_t w : coast_ways) ids.push_back(way_id[w]);
-    std::vector<Line> closed, open;
-    join_ways(*this, ids, true, closed, open);
-
-    Feat sea;
-    sea.kind = kSea;
-    std::vector<Line> chains = std::move(open);
-    for (Line& r : closed) {
+// The sea inside one ring of the outline (make_sea()). False if the
+// coastline there doesn't join up.
+bool Builder::sea_in(const Outline& shell, const std::vector<Line>& closed, const std::vector<Line>& open,
+                     std::vector<Line>& parts, size_t& stretches) const {
+    std::vector<Line> chains = open;
+    for (Line r : closed) {
         size_t in = 0;
         for (const Pt& p : r) in += shell.contains(p);
         if (in == r.size()) {
-            sea.parts.push_back(std::move(r));   // an island
+            parts.push_back(std::move(r));   // an island
         } else if (in > 0) {
             // Crosses the outline: start it at a point outside and treat it as a chain.
             size_t s = 0;
@@ -921,10 +915,7 @@ void Builder::make_sea(std::vector<Line>& land_sample) {
             }
         }
     }
-    if (bad) {
-        std::fprintf(stderr, "warning: the coastline stops inside the outline; the sea is left out\n");
-        return;
-    }
+    if (bad) return false;
     // Follow each piece, then the outline clockwise to the next piece's start.
     for (size_t first = 0; first < pieces.size() && !bad; first++) {
         if (pieces[first].used) continue;
@@ -959,12 +950,43 @@ void Builder::make_sea(std::vector<Line>& land_sample) {
             }
             cur = size_t(next);
         }
-        if (!bad && poly.size() >= 3) sea.parts.push_back(std::move(poly));
+        if (!bad && poly.size() >= 3) parts.push_back(std::move(poly));
     }
-    if (bad) {
-        std::fprintf(stderr, "warning: the coastline doesn't join up; the sea is left out\n");
-        return;
+    stretches += pieces.size();
+    return !bad;
+}
+
+// The sea. OpenStreetMap has no sea areas, only the coastline: ways with
+// land on their left and water on their right. Inside the outline, each
+// stretch of coast is joined to the next one along the outline itself,
+// going clockwise, which keeps the water on the right. Islands are closed
+// coastlines; they become holes (the fill is even-odd). With several
+// rings (three states), each ring is done on its own: where the coast
+// crosses from one state into the next, the walk along the outline can't
+// follow it, and the rings don't overlap, so their seas just add up.
+void Builder::make_sea(std::vector<Line>& land_sample) {
+    if (coast_ways.empty()) return;
+    std::vector<int64_t> ids;
+    for (size_t w : coast_ways) ids.push_back(way_id[w]);
+    std::vector<Line> closed, open;
+    join_ways(*this, ids, true, closed, open);
+
+    Feat sea;
+    sea.kind = kSea;
+    size_t stretches = 0, failed = 0;
+    for (const Line& ring : outline.rings) {
+        Outline shell;   // this ring, without holes
+        shell.rings = {ring};
+        shell.finish();
+        std::vector<Line> parts;
+        if (sea_in(shell, closed, open, parts, stretches)) sea.parts.insert(sea.parts.end(), parts.begin(), parts.end());
+        else failed++;
     }
+    if (failed) std::fprintf(stderr, "warning: the coastline doesn't join up in %zu of %zu parts of the outline; no sea there\n", failed,
+                             outline.rings.size());
+    Outline shell;   // the whole outline, without holes, for the check below
+    shell.rings = outline.rings;
+    shell.finish();
     // Check it against the roads: if many of them are under water, the
     // coastline is wrong somewhere, and a map with no sea beats one with
     // no land.
@@ -987,7 +1009,7 @@ void Builder::make_sea(std::vector<Line>& land_sample) {
         return;
     }
     std::fprintf(stderr, "sea: %zu stretches of coast, %zu areas and islands, %zu of %zu sampled roads over water\n",
-                 pieces.size(), sea.parts.size(), wet, tried);
+                 stretches, sea.parts.size(), wet, tried);
     if (!sea.parts.empty()) feats.push_back(std::move(sea));
 }
 
@@ -1414,7 +1436,8 @@ void read_poly(const std::string& path, Outline& o) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string name, poly, date, in, out, search, roads_out, addresses;
+    std::string name, date, in, out, search, roads_out, addresses;
+    std::vector<std::string> polys;
     bool imperial = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -1423,7 +1446,7 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (a == "--name") name = value();
-        else if (a == "--poly") poly = value();
+        else if (a == "--poly") polys.push_back(value());   // again for each region (state) of the map
         else if (a == "--date") date = value();
         else if (a == "--imperial") imperial = true;
         else if (a == "--search") search = value();
@@ -1449,8 +1472,8 @@ int main(int argc, char** argv) {
         die(e.what());
     }
     std::fprintf(stderr, "read %zu nodes, %zu ways, %zu areas from relations\n", b.node_id.size(), b.way_id.size(), b.multis.size());
-    if (!poly.empty()) {
-        read_poly(poly, b.outline);
+    if (!polys.empty()) {
+        for (const std::string& p : polys) read_poly(p, b.outline);
         b.have_outline = true;
     } else {   // the box around the data
         int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;

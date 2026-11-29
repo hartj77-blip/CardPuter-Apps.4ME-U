@@ -69,7 +69,7 @@ std::vector<Address> AddressFile::find(const std::string& street_key, const std:
             AddrStreet s = street(i);
             if (street_key != str(s.key)) break;
             if (s.first > head_.naddrs || s.count > head_.naddrs - s.first) continue;
-            for (uint32_t k = 0; k < s.count && out.size() < 50; k++) {
+            for (uint32_t k = 0; k < s.count && out.size() < 400; k++) {
                 Addr a;
                 std::memcpy(&a, data_ + head_.addrs_off + uint64_t(s.first + k) * sizeof a, sizeof a);
                 std::string n = fold_key(str(a.number));

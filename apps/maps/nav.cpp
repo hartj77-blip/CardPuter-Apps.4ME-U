@@ -107,13 +107,16 @@ Child spawn(const std::vector<std::string>& argv, const std::vector<std::string>
         prctl(PR_SET_PDEATHSIG, SIGTERM);   // if ZeroShell dies, so does this
 #endif
         int null = open("/dev/null", O_RDWR);
+        // With ZS_MAPS_NAVIT_DEBUG, what Navit, Xvfb and D-Bus say about
+        // themselves comes out on ours (tests/maps_check.sh).
+        bool talk = std::getenv("ZS_MAPS_NAVIT_DEBUG") != nullptr;
         dup2(null, 0);
         if (capture) {
             dup2(p[1], 1);
-            dup2(null, 2);
+            if (!talk) dup2(null, 2);
         } else {
             dup2(null, 1);
-            dup2(null, 2);
+            if (!talk) dup2(null, 2);
             if (info_fd) dup2(p[1], 3);
         }
         signal(SIGPIPE, SIG_DFL);
@@ -440,16 +443,23 @@ private:
             return false;
         }
         fcntl(navit_.out, F_SETFL, O_NONBLOCK);
-        // Up when it answers.
-        auto until = Clock::now() + std::chrono::seconds(60);
+        // Up when it answers: usually a few seconds, but loading the roads
+        // can take much longer on a slow or busy machine (a Cardputer, CI).
+        auto began = Clock::now(), until = began + std::chrono::seconds(120);
+        bool debug = std::getenv("ZS_MAPS_NAVIT_DEBUG") != nullptr;
         while (Clock::now() < until) {
             bool ok = false;
             ask("route.route_status", &ok);
-            if (ok) return true;
+            if (ok) {
+                if (debug)
+                    std::fprintf(stderr, "navit: answered after %.1f s\n",
+                                 std::chrono::duration<double>(Clock::now() - began).count());
+                return true;
+            }
             if (!alive(navit_)) break;
             if (wait_ms(500)) return false;
         }
-        fail("Navit didn't start");
+        fail(alive(navit_) ? "Navit didn't answer in two minutes" : "Navit stopped as it started");
         return false;
     }
 

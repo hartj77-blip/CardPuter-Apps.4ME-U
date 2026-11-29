@@ -201,6 +201,10 @@ public:
 
     void tick() override {
         if (gps_panel_ && ++gps_n_ % 5 == 0) update_gps();
+        if (searching_ && search_due_ && int32_t(lv_tick_get() - search_due_) >= 0) {
+            search_due_ = 0;
+            refresh_search();
+        }
         if (!map_) return;
         uint32_t now = lv_tick_get();
         read_gps(now);
@@ -777,15 +781,28 @@ private:
             }
             do query_.pop_back();
             while (!query_.empty() && (uint8_t(query_.back()) & 0xC0) == 0x80);
-            refresh_search();
+            query_changed();
             return true;
         }
         if (key >= 32 && key < 127 && query_.size() < 40) {
             query_ += char(key);
-            refresh_search();
+            query_changed();
             return true;
         }
         return false;   // arrows, Enter, Tab and the shell's keys
+    }
+
+    // The box shows each key at once; the search waits for a pause in the
+    // typing (a quarter of a second), as on a big map one takes a moment.
+    void query_changed() {
+        lv_label_set_text(search_query_, (query_ + "_").c_str());
+        if (query_.empty()) {
+            search_due_ = 0;
+            refresh_search();
+        } else {
+            search_due_ = lv_tick_get() + 250;
+            if (!search_due_) search_due_ = 1;
+        }
     }
 
     void refresh_search() {
@@ -818,7 +835,7 @@ private:
             if (saved) headers[0] = "Saved";
             if (results_.size() > saved) headers[saved] = "Recent";
             if (results_.empty())
-                note = search_.ok() ? (search_.has_addresses() ? "Type an address, a street or a town:\n\"20 nassau st\", \"main st princeton\",\nor \"gas\", \"food\", \"parking\""
+                note = search_.ok() ? (search_.has_addresses() ? "Type an address, a street or a town:\n\"350 5th ave\", \"washington st hoboken\",\nor \"gas\", \"food\", \"parking\""
                                                                : "Type a town or a street.\nAdd the town to narrow it down: \"main st princeton\"")
                                     : "No search index for this map.";
             else if (saved_place('h').name.empty())
@@ -1488,6 +1505,7 @@ private:
     std::string colours_ = "auto";
     uint32_t manual_zoom_at_ = 0, zoom_wanted_at_ = 0;
     int zoom_wanted_ = -1;
+    uint32_t search_due_ = 0;   // when to search what was typed (query_changed)
     double est_s_ = -1;   // the shortest route's time, worked out here (estimate_time)
     std::vector<char> roles_;   // Go to's rows: 'h' Home, 'w' Work, 's' saved, 'r' recent, 0 found
     // Position and tracks

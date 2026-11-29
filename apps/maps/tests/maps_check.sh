@@ -33,7 +33,9 @@ for p in navit maptool Xvfb dbus-daemon dbus-send; do
     command -v "$p" >/dev/null || { echo "skip maps: a route by Navit (no $p here)"; exit 0; }
 done
 maptool -i "$TMP/town.roads.osm" "$TMP/town.navit" >"$TMP/maptool.log" 2>&1 || { tail "$TMP/maptool.log"; echo "FAIL maptool"; exit 1; }
-XDG_RUNTIME_DIR=$TMP "$NAVIT_TEST" "$TMP/town.navit"
+# Navit's own messages go to the log, to read if this fails (ctest shows them then).
+XDG_RUNTIME_DIR=$TMP ZS_MAPS_NAVIT_DEBUG=1 "$NAVIT_TEST" "$TMP/town.navit" 2>&1 | grep -v '^navit: status ' | tail -40
+[ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL a route by Navit"; exit 1; }
 # Nothing of Navit's is left running, and its folder is gone.
 sleep 0.5
 if pgrep -f "navit -c $TMP/" >/dev/null; then echo "FAIL Navit was left running"; exit 1; fi

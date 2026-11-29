@@ -1,0 +1,11 @@
+# Pi-hole (README.md): an update from Apps replaces FTL; the running one is
+# then restarted, so the new one answers.
+[Unit]
+Description=ZeroOS Pi-hole: watch FTL for updates
+
+[Path]
+PathChanged=/usr/bin/pihole-FTL
+Unit=zeroos-pihole-upgrade.service
+
+[Install]
+WantedBy=multi-user.target

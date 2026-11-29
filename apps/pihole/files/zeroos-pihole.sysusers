@@ -1,0 +1,3 @@
+# Pi-hole (zeroos-app-pihole): FTL runs as this user, as Pi-hole's installer sets it up.
+g pihole -
+u pihole -:pihole "Pi-hole" /nonexistent /usr/sbin/nologin

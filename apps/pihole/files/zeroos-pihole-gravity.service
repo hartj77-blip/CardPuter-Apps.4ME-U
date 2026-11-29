@@ -1,0 +1,12 @@
+# Pi-hole (README.md): download the blocklists again (pihole -g). The app's
+# "Update blocklists", the weekly timer, and the first time Pi-hole is on.
+[Unit]
+Description=ZeroOS Pi-hole: update the blocklists
+After=network-online.target pihole-FTL.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/zeroos/pihole gravity
+TimeoutStartSec=20min
+Nice=10

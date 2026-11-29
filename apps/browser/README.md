@@ -39,13 +39,16 @@ them.
 
 Pages in Latin-1 or Windows-1252 (older sites) are converted, so accents show properly. The
 screen's font has Latin letters only, so other text is written with them: `Łódź` as `Lódz`,
-`Привет` as `Privet`, `Ελλάδα` as `Ellada`. Scripts that can't be written that way (Chinese,
-Japanese, Arabic ...) show as `?` in the page view; the full view draws them, if the system has a
-font for them.
+`Привет` as `Privet`, `Ελλάδα` as `Ellada`, `Tiếng Việt` as `Tieng Viet`. Text in a script that
+can't be written that way is named in the page view: `[Arabic]`, `[Chinese characters]`,
+`[Japanese]`, `[Korean]`, `[Hebrew]`, `[Thai]` and so on (`?` for the rest). The full view draws
+them, if the system has a font for them.
 
 GitHub links open the file behind them: `github.com/owner/repo` opens that repository's README,
 and a `.../blob/...` link opens the raw file. So docs come as Markdown, which reads well on a small
-screen, instead of GitHub's full web page.
+screen, instead of GitHub's full web page. Wikipedia articles open in Wikipedia's mobile layout,
+so the article and its pictures come right after the title (the desktop page starts with a hundred
+language links).
 
 A page that only sends you on (`<meta http-equiv="refresh">`) is followed. A site's own error page
 (404 and the like) is shown, with what the error was.
@@ -68,6 +71,9 @@ the page and a pointer mark while the pointer is on.
 | Esc, Backspace | Back |
 | G, S, F, B, L, R, H, N, T, W, 1 to 9 | As in the page view |
 
+Wikipedia's fundraising banner starts closed in the full view, as if you had pressed its Close
+button: on a 320-pixel screen it covers the article.
+
 A page's questions (alert, confirm, prompt) are asked on the screen, a link that would open a new
 window opens in this one, a page that asks for a file to upload gets the file chooser, and files
 it offers are saved to `~/Downloads`.
@@ -87,7 +93,8 @@ What to know about it:
 ## Searching
 
 **S** asks what to search for and searches DuckDuckGo (its Lite page, made for browsers without
-JavaScript), in the page view. The address box (**G**) searches too when what you type isn't an
+JavaScript), in the page view. The results open at the first result, past the search form; **Right**
+picks a result and **Enter** opens it. The address box (**G**) searches too when what you type isn't an
 address: two or more words, or one word with no dot. Google only shows results to browsers with
 JavaScript: open `google.com` and press **V** for the full view to search with it.
 

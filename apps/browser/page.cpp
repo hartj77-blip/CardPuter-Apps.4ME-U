@@ -195,20 +195,65 @@ bool translit(uint32_t cp, std::string& out) {
     return true;
 }
 
+// Latin letters with marks outside Latin-1 and Latin Extended-A (Vietnamese is
+// in the second table: "Tiếng Việt" -> "Tieng Viet"). Made from Unicode's
+// decompositions.
+// U+0180..U+024F: the base letter, "." where there is none
+const char kLatinB[] =
+    "................................Oo.............Uu..............."
+    ".............AaIiOoUuUuUuUuUu.AaAa....GgKkOoOo..j...Gg..NnAa...."
+    "AaAaEeEeIiIiOoOoRrRrUuUuSsTt..Hh......AaEeOoOoOoOoYy............"
+    "................"
+    ;
+// U+1E00..U+1EFF: the base letter, "." where there is none
+const char kLatinExtra[] =
+    "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMm"
+    "MmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVv"
+    "WwWwWwWwWwXxXxYyZzZzZzhtwy......AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEe"
+    "EeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy......"
+    ;
+
+// The name of the writing system a letter the font can't draw belongs to, or
+// nullptr. A run of them is written as "[Arabic]", so a list of languages or a
+// name in another script says what it is instead of "?".
+const char* script_name(uint32_t cp) {
+    struct R { uint32_t lo, hi; const char* name; };
+    static const R kScripts[] = {
+        {0x0530, 0x058F, "Armenian"}, {0x0590, 0x05FF, "Hebrew"}, {0x0600, 0x06FF, "Arabic"},
+        {0x0750, 0x077F, "Arabic"}, {0x08A0, 0x08FF, "Arabic"}, {0x0900, 0x097F, "Devanagari"},
+        {0x0980, 0x09FF, "Bengali"}, {0x0A00, 0x0A7F, "Gurmukhi"}, {0x0A80, 0x0AFF, "Gujarati"},
+        {0x0B00, 0x0B7F, "Odia"}, {0x0B80, 0x0BFF, "Tamil"}, {0x0C00, 0x0C7F, "Telugu"},
+        {0x0C80, 0x0CFF, "Kannada"}, {0x0D00, 0x0D7F, "Malayalam"}, {0x0D80, 0x0DFF, "Sinhala"},
+        {0x0E00, 0x0E7F, "Thai"}, {0x0E80, 0x0EFF, "Lao"}, {0x0F00, 0x0FFF, "Tibetan"},
+        {0x1000, 0x109F, "Burmese"}, {0x10A0, 0x10FF, "Georgian"}, {0x1100, 0x11FF, "Korean"},
+        {0x1200, 0x137F, "Ethiopic"}, {0x1780, 0x17FF, "Khmer"}, {0x3040, 0x30FF, "Japanese"},
+        {0x3130, 0x318F, "Korean"}, {0x31F0, 0x31FF, "Japanese"}, {0x3400, 0x4DBF, "Chinese characters"},
+        {0x4E00, 0x9FFF, "Chinese characters"}, {0xAC00, 0xD7AF, "Korean"}, {0xF900, 0xFAFF, "Chinese characters"},
+        {0xFB1D, 0xFB4F, "Hebrew"}, {0xFB50, 0xFDFF, "Arabic"}, {0xFE70, 0xFEFF, "Arabic"},
+        {0x20000, 0x2FFFF, "Chinese characters"},
+    };
+    for (const R& r : kScripts)
+        if (cp >= r.lo && cp <= r.hi) return r.name;
+    return nullptr;
+}
+
 }  // namespace
 
 // The UI font has ASCII, Latin-1 and a little punctuation (shell's
 // tools/fonts.sh). Anything else would draw as nothing, so it is written with
 // what the font has: plain letters for accented ones, Latin for Cyrillic and
 // Greek, ASCII for arrows and box drawing. Emoji go, and a run of anything
-// else (Chinese, Arabic ...) is one "?".
+// else is named once: "[Arabic]", "[Chinese characters]" ("[Japanese]" once there is kana
+// in it), or "?" for a script without a name here.
 std::string fold(const std::string& s) {
     bool plain = true;
     for (char ch : s)
         if (uint8_t(ch) >= 0x80) plain = false;
     if (plain) return s;
     std::string out;
-    bool unknown = false;   // the last thing written was the "?" of an unknown run...
+    bool unknown = false;   // the last thing written was the name ("?") of an unknown run...
+    size_t name_at = 0;     // ...which starts here in out
+    std::string name;
     std::string held;       // ...and these spaces came after it (dropped if more of the run follows)
     auto known = [&] {
         out += held;
@@ -232,6 +277,12 @@ std::string fold(const std::string& s) {
         if (translit(cp, t)) {
             known();
             out += t;
+        } else if (cp >= 0x180 && cp <= 0x24F && kLatinB[cp - 0x180] != '.') {
+            known();
+            out += kLatinB[cp - 0x180];
+        } else if (cp >= 0x1E00 && cp <= 0x1EFF && kLatinExtra[cp - 0x1E00] != '.') {
+            known();
+            out += kLatinExtra[cp - 0x1E00];
         } else if (cp >= 0x2500 && cp <= 0x257F) {   // box drawing
             static const uint32_t horiz[] = {0x2500, 0x2501, 0x2504, 0x2505, 0x2508, 0x2509, 0x254C, 0x254D, 0x2550};
             static const uint32_t vert[] = {0x2502, 0x2503, 0x2506, 0x2507, 0x250A, 0x250B, 0x254E, 0x254F, 0x2551};
@@ -249,10 +300,19 @@ std::string fold(const std::string& s) {
                    cp == 0xFEFF || cp == 0x20E3) {
             // emoji, symbols, icon fonts, combining marks, variation selectors, zero-width: drop
         } else if (!unknown) {
-            out += '?';
+            const char* s = script_name(cp);
+            name = s ? s : "";
+            name_at = out.size();
+            out += s ? "[" + name + "]" : "?";
             unknown = true;
         } else {
             held.clear();
+            // Chinese characters with kana among them are Japanese
+            const char* s = script_name(cp);
+            if (s && name == "Chinese characters" && std::string(s) == "Japanese") {
+                out.replace(name_at, name.size() + 2, "[Japanese]");
+                name = s;
+            }
         }
     }
     out += held;
@@ -2668,6 +2728,21 @@ std::string resolve_url(const std::string& base, const std::string& ref_in) {
 
 std::string rewrite_url(const std::string& url) {
     Url u = parse_url(url);
+    // Wikipedia: its mobile layout. The desktop page puts about 100 language
+    // links (a drop-down its style sheet hides) between the title and the
+    // article; with useformat=mobile the article and its first picture come
+    // straight after the title. en.m.wikipedia.org now redirects to the desktop
+    // page, so the parameter goes on the main address.
+    const std::string wp = ".wikipedia.org";
+    if ((u.scheme == "https" || u.scheme == "http") && u.host.size() > wp.size() &&
+        u.host.compare(u.host.size() - wp.size(), wp.size(), wp) == 0 && u.path.compare(0, 6, "/wiki/") == 0 &&
+        u.query.find("useformat=") == std::string::npos) {
+        std::string host = u.host;
+        size_t m = host.find(".m.wikipedia.org");
+        if (m != std::string::npos) host.erase(m, 2);
+        return "https://" + host + u.path + "?" + (u.query.empty() ? "" : u.query + "&") + "useformat=mobile" +
+               (u.frag.empty() ? "" : "#" + u.frag);
+    }
     if ((u.scheme != "https" && u.scheme != "http") || (u.host != "github.com" && u.host != "www.github.com"))
         return url;
     std::vector<std::string> seg;
@@ -2776,6 +2851,22 @@ std::string download_name(const std::string& url, const std::string& content_typ
 bool image_by_name(const std::string& url) {
     std::string e = extension(url);
     return e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "bmp";
+}
+
+size_t search_results_start(const Doc& doc, const std::string& url) {
+    Url u = parse_url(url);
+    bool lite = u.host == "lite.duckduckgo.com" || u.host == "html.duckduckgo.com" ||
+                ((u.host == "duckduckgo.com" || u.host == "www.duckduckgo.com") &&
+                 (u.path.compare(0, 5, "/lite") == 0 || u.path.compare(0, 5, "/html") == 0));
+    if (!lite) return 0;
+    for (size_t i = 0; i < doc.blocks.size(); ++i) {
+        std::string t;
+        for (const Run& r : doc.blocks[i].runs) t += r.text;
+        t = trim(t);
+        if (t.compare(0, 11, "Zero-click ") == 0 || (t.size() > 2 && t[0] == '1' && t[1] == '.' && t[2] == ' '))
+            return i;
+    }
+    return 0;
 }
 
 std::string search_url(const std::string& query) {

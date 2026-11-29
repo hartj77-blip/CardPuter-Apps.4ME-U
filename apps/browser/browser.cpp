@@ -961,6 +961,8 @@ private:
         page_type_ = f.content_type;
         // Relative links resolve against the address after redirects (or the page's <base>).
         link_base_ = doc_.base.empty() ? page_url_ : resolve_url(page_url_, doc_.base);
+        // Search results open at the first result, not at the search form above them.
+        if (doc_.main_block == 0) doc_.main_block = search_results_start(doc_, page_url_);
         if (v && f.url != kHomeUrl && !f.from_cache) {
             std::string frag = split_fragment(v->url);
             v->url = page_url_ + (frag.empty() ? "" : "#" + frag);

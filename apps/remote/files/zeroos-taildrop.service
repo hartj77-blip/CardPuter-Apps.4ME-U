@@ -1,14 +1,15 @@
 # Receive files sent to the Cardputer with Taildrop into ~/Downloads, while
-# Tailscale is on.
+# Tailscale is on. The UI user is uid 1000: "pi", or the name Raspberry Pi
+# Imager gave it; systemd sets HOME for that user.
 [Unit]
 Description=Receive Taildrop files into ~/Downloads
 BindsTo=tailscaled.service
 After=tailscaled.service
 
 [Service]
-User=pi
-ExecStartPre=/bin/mkdir -p /home/pi/Downloads
-ExecStart=/usr/bin/tailscale file get --loop --conflict=rename /home/pi/Downloads
+User=1000
+ExecStartPre=/bin/sh -c 'mkdir -p "$HOME/Downloads"'
+ExecStart=/bin/sh -c 'exec /usr/bin/tailscale file get --loop --conflict=rename "$HOME/Downloads"'
 Restart=on-failure
 RestartSec=10
 

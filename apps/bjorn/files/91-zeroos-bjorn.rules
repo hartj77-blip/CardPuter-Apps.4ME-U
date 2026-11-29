@@ -1,11 +1,21 @@
-// Bjorn (README.md): the Bjorn app (ZeroShell, as pi) turns the service and its
-// "Allow on this network" toggle on and off. Without this, pi can't start or
+// Bjorn (README.md): the Bjorn app (ZeroShell, as the UI user) turns the service and its
+// "Allow on this network" toggle on and off. Without this, that user can't start or
 // stop a system service and the app's Turn on / off does nothing. Installed
 // with the Bjorn app; removed with it.
+// The UI user is uid 1000: "pi", or the name it was given in Raspberry Pi
+// Imager's settings (which renames pi). Looked up once, when first needed.
+var zeroosBjornUser = "";
 polkit.addRule(function(action, subject) {
-    if (subject.user != "pi" || action.id != "org.freedesktop.systemd1.manage-units") return;
+    if (action.id != "org.freedesktop.systemd1.manage-units") return;
     var unit = action.lookup("unit");
-    if (unit == "bjorn.service" || unit == "zeroos-bjorn-lan.service") {
-        return polkit.Result.YES;
+    if (!(unit == "bjorn.service" || unit == "zeroos-bjorn-lan.service")) return;
+    var user = zeroosBjornUser;
+    if (!user) {
+        try {
+            user = zeroosBjornUser = polkit.spawn(["/usr/bin/id", "-nu", "1000"]).trim();
+        } catch (e) {
+            user = "pi";
+        }
     }
+    if (subject.user == user) return polkit.Result.YES;
 });

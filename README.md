@@ -219,7 +219,7 @@ ordinary Debian packages, so ZeroOS installs them too. This needs a ZeroOS newer
   `cardputer.cc`), checks
   the download against the SHA-256 it names, and installs it with apt, the same way as any app.
   Update all and Remove work the same too.
-- **Opening one** hands it the whole screen, the way Camera works: ZeroShell stops drawing and the
+- **Opening one** hands it the whole screen, the way the Terminal works: ZeroShell stops drawing and the
   app draws on the LCD and reads the keyboard itself. **Hold Esc for 3 seconds** to leave an app
   that has no way out of its own. Apps marked to run in a terminal open in the Terminal.
 - **Tested on a real device:** 181 of them were installed, opened, used briefly, left and removed
@@ -279,7 +279,7 @@ the app. It all goes again when you remove the app.
 | [Media](apps/media/README.md) | `media` | A music player in the style of the classic desktop MP3 players, over a file explorer, with pixel-art skins (a 1970s hi-fi, liquid chrome) and classic Winamp skins (`.wsz`): music on the SD card, USB drives and mounted server shares (SMB, NFS), and http(s) addresses | mpv |
 | [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | Music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
 | [Recorder](apps/recorder/README.md) | `recorder` | Voice notes from the microphone: record, play back, rename, delete | sox |
-| [Camera](apps/camera/README.md) | `camera` | M5Stack's camera app (viewfinder, photos, gallery), and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite, M5Stack's CameraApp |
+| [DigiCam](apps/camera/README.md) | `camera` | A 2000s point-and-shoot digital camera: photos up to 8 MP with scene modes, white balance, colour effects, self-timer and date stamp, Motion JPEG movies with sound, playback with an index and magnify, and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite |
 | [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
 | [Car](apps/car/README.md) | `car` | Music in the car: over one USB cable that also charges (the Cardputer as a USB stick of your music, as a stick of whatever it plays now, or as an iPod), Bluetooth audio with the car's buttons, or your phone's music through the Cardputer to the aux | mtools, dosfstools, fdisk, lame |
 
@@ -325,7 +325,7 @@ Terminal, SSH, or another computer.
 
 | Folder or file | What's in it | Written by |
 | --- | --- | --- |
-| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what Camera's QR reader saved | Notes, Camera |
+| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what DigiCam's QR reader saved | Notes, DigiCam |
 | `~/Documents/waypoints.txt` | Spots you saved, one per line | Maps |
 | `~/Documents/Tracks/` | Recorded tracks, as GPX | Maps |
 | `~/Maps/` | Maps you add (a `.zmap`, `.search`, `.addr` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
@@ -333,7 +333,8 @@ Terminal, SSH, or another computer.
 | `~/Recordings/` | Voice notes (16 kHz WAV), packet captures (`.pcap`) and raw radio recordings from the spectrum | Recorder, Net Tools (Capture), RF Tools (Spectrum) |
 | `~/Music/` | Music to play, and what Car's USB stick mode copies | you; Media and Car read it |
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
-| `~/Pictures/DCIM/Camera/` | Photos | Camera |
+| `~/Pictures/DCIM/100DIGIC/` | Photos and movies (`IMG_0001.JPG`, `MVI_0002.AVI`; `101DIGIC` after 9999). Playback also shows `DCIM/Camera/`, where M5's camera app saved | DigiCam |
+| `~/.config/zeroos/digicam.conf` | DigiCam's settings | DigiCam |
 | `~/Downloads/` | Files sent to the Cardputer with Taildrop | Remote |
 | `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Libretro |
 | `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Libretro |
@@ -537,7 +538,7 @@ Everything it can set:
 | `DISABLE_DEPS` | Units a dependency brings that should *not* start at boot | `"tailscaled.service"` |
 | `STOP_ON_REMOVE` | Units to stop when the app is removed | `"meshtasticd.service"` |
 | `REPLACES` | Ids of apps this one takes over (a renamed app) | `"zclaw"` |
-| `EXTRA_FILE`, `EXTRA_URL`, `EXTRA_SHA256` | A second package `zeroos-apps` downloads and checks before installing the app (Camera: M5Stack's CameraApp) | |
+| `EXTRA_FILE`, `EXTRA_URL`, `EXTRA_SHA256` | A second package `zeroos-apps` downloads and checks before installing the app | |
 | `HOMEPAGE` | Link in the package's control file | |
 | `payload()` | A bash function that copies extra files into the package. `$D` is the package root, `$F` the app's `files/` folder, `$WORK` what `prepare.sh` made, `$ZEROOS_BUILD` the build folder | see `apps/router/router.pkg` |
 
@@ -663,8 +664,7 @@ the package is made (`apps/car/prepare.sh`). The kernel's headers for the build 
 Pi's archive, checked against SHA-256s pinned there; the Go program's own dependencies are fixed by
 its `go.sum`.
 
-**Downloads from elsewhere.** Camera downloads M5Stack's CameraApp package from its GitHub
-release, checked against a SHA-256 pinned in `camera.pkg`. Libretro downloads extra emulator cores
+**Downloads from elsewhere.** Libretro downloads extra emulator cores
 from libretro's nightly builds (`buildbot.libretro.com`) when you ask it to, over HTTPS, with no
 checksum to check against: they are native code that runs inside ZeroShell. The cores that come
 with Libretro are Debian's.
@@ -834,7 +834,7 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
 
    | Order | Apps |
    | --- | --- |
-   | 10 to 90 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, Camera 80, Car 90 |
+   | 10 to 90 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90 |
    | 110 to 190 | Tether 110, Router 115, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
    | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
    | 300 and up | Dev Tools 300 to 330, Libretro 400, RF Tools 500 |
@@ -1010,7 +1010,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | Project | Used by | Licence |
 | --- | --- | --- |
 | [LVGL](https://github.com/lvgl/lvgl) 9.2.2 | Every app, through ZeroShell | MIT |
-| [quirc](https://github.com/dlbeer/quirc) 1.2 | Camera's QR reader | ISC |
+| [quirc](https://github.com/dlbeer/quirc) 1.2 | DigiCam's QR reader | ISC |
+| The JPEG standard, [ITU-T T.81](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (its Annex K quantisation and Huffman tables), the AAN fast DCT (Arai, Agui and Nakajima, 1988) as in the [Independent JPEG Group](https://ijg.org)'s `jfdctflt.c`, [Exif 2.3](https://www.cipa.jp/std/documents/e/DC-008-2012_E.pdf), and Microsoft's [AVI RIFF reference](https://learn.microsoft.com/en-us/windows/win32/directshow/avi-riff-file-reference) | DigiCam's own JPEG encoder and decoder and its movie files, written from these (no code copied) | Standards and references |
 | [stb_image.h](https://github.com/nothings/stb) v2.34 | Libretro's PNG border pictures (vendored), Media's `.wsz` skins (its inflate), Browser's pictures in pages and Jellyfin's cover art (fetched at build time, same commit) | Public domain or MIT, see [apps/games/third_party](apps/games/third_party/README.md) |
 | [ft8_lib](https://github.com/kgoba/ft8_lib) by Kārlis Goba, with [KISS FFT](https://github.com/mborgerding/kissfft) by Mark Borgerding | RF Tools' FT8 | MIT and BSD-3, see [apps/rf/files/THIRD_PARTY.md](apps/rf/files/THIRD_PARTY.md) |
 | [libretro](https://github.com/libretro/libretro-common) API ([docs](https://docs.libretro.com)) | How Libretro talks to emulator cores (`apps/games/libretro_api.h`); credits in [its README](apps/games/README.md#credits) | MIT |
@@ -1030,7 +1031,6 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | --- | --- | --- |
 | [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (commit `d126fb1`) | IR Remote's code database | CC0-1.0, see [apps/ir/README.md](apps/ir/README.md#licence) |
 | [Webamp](https://github.com/captbaritone/webamp)'s documentation of the Winamp skin layout (`skinSprites.ts` and its CSS) | Where Media finds each sprite in a classic Winamp skin. No Winamp skins are shipped; you bring your own, for example from the [Winamp Skin Museum](https://skins.webamp.org) | MIT |
-| [M5Stack CameraApp](https://github.com/CardputerZero/CameraApp) 1.0.4 | Camera (installed as M5's own package) | MIT |
 | [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New Jersey extract and outline from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
 | [Meshtastic's protobuf definitions](https://github.com/meshtastic/protobufs) | Mesh's protocol code is written from them, and its tests' messages are made from them (`apps/mesh/tests/vectors.h`) | GPL-3.0 |
@@ -1053,7 +1053,7 @@ under its own licence.
 | [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [Hamlib](https://github.com/Hamlib/Hamlib), [SoX](https://sourceforge.net/projects/sox/) | RF Tools; SoX also Recorder and Clock (the timer's beeps) |
 | [nmap](https://nmap.org), [arp-scan](https://github.com/royhills/arp-scan), [mtr](https://github.com/traviscross/mtr), dig, [tcpdump](https://www.tcpdump.org), dnsmasq, nftables | Net Tools, Router |
 | [tmux](https://github.com/tmux/tmux), [micro](https://github.com/zyedidia/micro), git, gcc, Lua, SQLite | Terminal, Dev Tools |
-| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Desktop, Tether, Car, IR Remote, Camera |
+| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Desktop, Tether, Car, IR Remote, DigiCam |
 
 ### Services the apps can talk to
 

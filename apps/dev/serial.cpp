@@ -236,6 +236,13 @@ private:
     }
 
     void poll() {
+        // One redraw per tick, however many lines came in.
+        out_.batch(true);
+        poll_lines();
+        out_.batch(false);
+    }
+
+    void poll_lines() {
         if (kit::simulated()) {
             std::vector<std::string> lines;
             if (sim_.drain(lines)) for (auto& l : lines) line_in(l);

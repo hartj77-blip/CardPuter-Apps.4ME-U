@@ -128,6 +128,18 @@ void OutputView::append(const std::string& line) {
         size_t nl = text_.find('\n');
         if (nl != std::string::npos) { text_.erase(0, nl + 1); --lines_; }
     }
+    if (batching_) {
+        dirty_ = true;
+        return;
+    }
+    render();
+    lv_obj_scroll_to_y(panel_, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+void OutputView::batch(bool on) {
+    batching_ = on;
+    if (on || !dirty_ || !panel_) return;
+    dirty_ = false;
     render();
     lv_obj_scroll_to_y(panel_, LV_COORD_MAX, LV_ANIM_OFF);
 }

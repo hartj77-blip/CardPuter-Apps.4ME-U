@@ -11,10 +11,13 @@ web-only mode, and runs it as a background service on ZeroOS.
 scanning and probing of networks you don't have permission for is likely against
 the law where you are.
 
-> **Early, and not yet run on hardware.** The ZeroOS integration here (the
-> service, the firewall, the control panel) is written and builds, but Ragnar's
-> Python dependency closure and its behaviour on a real Cardputer Zero have not
-> been confirmed. See [To confirm on hardware](#to-confirm-on-hardware).
+> **Runs on a Cardputer Zero (ZeroOS 0.9.7).** The service starts, the
+> orchestrator cycles (it self-throttles when RAM is tight — Ragnar is heavy),
+> and the web dashboard works on the device and over Tailscale. The app can
+> also mirror Ragnar's e-paper screen onto the LCD with **Show on screen** (the
+> same `kit::EinkView` as Bjorn; its screen is the same Bjorn-family layout, so
+> the regions map unchanged). Several optional action modules need Python
+> packages that aren't present and log non-fatal import errors at startup.
 
 ## Bjorn and Ragnar
 

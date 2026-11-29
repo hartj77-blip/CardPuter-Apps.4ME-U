@@ -14,14 +14,18 @@
 //   Tracks    List (ui/list_view.h): an album or playlist, its cover beside
 //             its tracks. Typing narrows, 1 to 9 pick, Enter plays
 //   Details   Control: a film or episode. Left / Right choose a button,
-//             Enter presses it; R from the start, W watched, V favourite
+//             Enter presses it; R from the start, W watched, V favourite,
+//             A the audio language, C subtitles (a list to pick from)
 //   Search    Text: results arrive as you type, a row for each kind of thing
 //   Playing   Control: the track that is playing: its cover large, on a page
 //             tinted with it; Space pause, Left / Right previous / next,
 //             Up / Down volume, Q the queue, V favourite. It opens when you
 //             play music; Y on Home opens it again
-//   Video     Control: Enter or Space pause, Left / Right -/+10 s, Up / Down
-//             +/-1 min, R from the start, M on the TV (or back), S or Esc stop
+//   Video     Control, on the whole screen: nothing but the picture; any key
+//             brings up the info bar (title, progress, time, volume). Enter or Space
+//             pause, Left / Right -/+10 s, Up / Down +/-1 min, R from the
+//             start, A next audio track, C next subtitles, M on the TV (or
+//             back), S or Esc stop
 // Fn + Q / W / E, the keyboard's media keys, work everywhere.
 //
 // Nothing waits on the network on the screen's thread: lists, searches and
@@ -36,6 +40,12 @@
 // HDMI output, no Dock needed) and the Cardputer is its remote. Plugging the
 // TV in or out moves it, from the same place. "Play on TV" in the menu turns
 // that off; M still moves one by hand. In Dock mode M hands it to the Dock.
+//
+// Signing in: Quick Connect first, as Jellyfin's TV apps do. The app finds
+// the servers on this network (or takes an address), shows a code and a QR
+// code of the server's Quick Connect page, and signs in once someone
+// approves it on a phone: no password typed on the Cardputer. P signs in
+// with a user name and password instead.
 //
 // The sign-in (jellyfin.* in prefs) is the one the Media app used to keep,
 // so a device that was signed in there stays signed in.
@@ -72,10 +82,12 @@ constexpr int kH = kBodyH;            // the soft-key bar takes the bottom
 constexpr int kHeadH = 20;
 constexpr int kNowH = 18;             // the now-playing bar
 
-// The video picture: the app area above the soft-key bar. 16:9 fills it
-// at 242 x 136.
+// A video has the whole screen, status bar and soft-key bar included (as a
+// game does), and nothing else on it: mpv fits the picture in, 16:9 at
+// 302 x 170 with thin black edges, a wider film the full width. Any key
+// brings up the info bar over it for a few seconds.
 constexpr int kVidW = kScreenW;
-constexpr int kVidH = kBodyH;
+constexpr int kVidH = kScreenH;
 // What we ask the server for: a picture about the size of the screen (it
 // scales down, never up) at a bitrate Wi-Fi on a Pi Zero 2 keeps up with.
 constexpr int kStreamW = 427, kStreamH = 240, kStreamKbps = 700;
@@ -87,6 +99,8 @@ constexpr uint32_t kPollMs = 40;       // how often finished work is looked for
 constexpr uint32_t kIdlePollMs = 120;  // ... with none on its way
 constexpr uint32_t kWatchingWaitMs = 2500;   // after a video stops, before asking what is next
 constexpr uint32_t kSearchWaitMs = 350;   // after the last key, before asking the server
+constexpr uint32_t kQuickConnectEveryMs = 2000;   // how often to ask whether a code was approved
+constexpr int kDiscoverMs = 1500;                 // how long servers on this network have to answer
 constexpr int kMaxItems = 5000;        // rows of one list kept in memory
 constexpr int kMaxLatestRows = 6;      // "Recently Added" rows on Home
 constexpr int kRecentSearches = 6;
@@ -262,13 +276,7 @@ public:
     bool on_key(uint32_t key) override {
         if (vid_) return video_key(key);
         if (input_) return false;   // typing in the sign-in box
-        if (!jf_.signed_in()) {
-            if (key == LV_KEY_ENTER || key == '\r') {
-                sign_in();
-                return true;
-            }
-            return false;
-        }
+        if (!jf_.signed_in()) return signin_key(key);
         // The keyboard's media keys, on every screen.
         switch (key) {
             case kKeyPlayPause: pause(); return true;
@@ -283,6 +291,7 @@ public:
             case Level::Detail: return detail_key(*l, key);
             case Level::Search: return search_key(*l, key);
             case Level::Playing: return playing_key(key);
+            case Level::Pick: return pick_key(key);
         }
         return false;
     }
@@ -294,6 +303,10 @@ public:
         }
         if (input_) {
             close_input();
+            return true;
+        }
+        if (!jf_.signed_in() && signin_ != SignIn::Welcome) {
+            leave_signin();
             return true;
         }
         if (Level* l = top()) {
@@ -309,9 +322,13 @@ public:
     }
 
 private:
+    // Where a video goes: the TV when one is plugged in and Play on TV is
+    // on (Auto), or as asked. A TV that can't be used falls back to here.
+    enum class Where { Auto, Screen, Tv };
+
     // One screen above Home; the stack of them is where you are.
     struct Level {
-        enum Type { Grid, Tracks, Detail, Search, Playing } type = Grid;
+        enum Type { Grid, Tracks, Detail, Search, Playing, Pick } type = Grid;
         uint32_t serial = 0;        // names the level to work that comes back later
         std::string title;
         Query query;
@@ -324,6 +341,7 @@ private:
         int focus = -1;             // the card or row to select when it is drawn
         std::string typed;          // Tracks: what was typed to narrow the list
         bool queue = false;         // Tracks: the play queue, not an album
+        bool pick_sub = false;      // Pick: subtitles, else the audio track
         // Detail: the list it was opened from, so an episode can go on to the next.
         std::vector<Item> siblings;
         int at = 0;
@@ -353,17 +371,22 @@ private:
         art_.stop();
         if (!jf_.signed_in()) return;
         worker_.set_inline(demo());
-        cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
-        if (!demo()) {
-            make_dir(home_dir() + "/.cache");
-            make_dir(home_dir() + "/.cache/zeroos");
-            make_dir(cache_dir_);
-            make_dir(cache_dir_ + "/art");
-            make_dir(cache_dir_ + "/tmp");
-            chmod(cache_dir_.c_str(), 0700);
-            empty_dir(cache_dir_ + "/tmp");   // what a visit that was cut short left
-        }
+        if (!demo()) make_cache_dirs();
+        else cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
         art_.start(&worker_, jf_.server, auth(), cache_dir_ + "/art", cache_dir_ + "/tmp", demo());
+    }
+
+    // ~/.cache/zeroos/jellyfin, only for you: the covers (art/) and the files
+    // curl reads and writes while a request runs (tmp/).
+    void make_cache_dirs() {
+        cache_dir_ = home_dir() + "/.cache/zeroos/jellyfin";
+        make_dir(home_dir() + "/.cache");
+        make_dir(home_dir() + "/.cache/zeroos");
+        make_dir(cache_dir_);
+        make_dir(cache_dir_ + "/art");
+        make_dir(cache_dir_ + "/tmp");
+        chmod(cache_dir_.c_str(), 0700);
+        empty_dir(cache_dir_ + "/tmp");   // what a visit that was cut short left
     }
 
     // One question for the server, and its answer.
@@ -482,9 +505,17 @@ private:
         }
         if (it.kind == Kind::Episode && it.season == 1) it.played = true;
         if (it.kind == Kind::Movie && it.name == "Big Buck Bunny") it.played = true;
-        if (it.playable_video())
+        if (it.playable_video()) {
             it.overview = "This is the simulator, with no server behind it. On your own Jellyfin, "
                           "the description of " + it.name + " shows here.";
+            // Tracks to choose from, as a film with a second language has.
+            it.tracks = {{1, false, "eng", "English - AAC - Stereo - Default", true, false},
+                         {2, false, "jpn", "Japanese - AAC - 5.1", false, false},
+                         {3, true, "eng", "English - SUBRIP", false, false},
+                         {4, true, "spa", "Spanish - SUBRIP", false, false},
+                         {5, true, "eng", "English - Forced - PGSSUB", false, true}};
+            it.tracks_known = true;
+        }
         return it;
     }
 
@@ -718,12 +749,27 @@ private:
             a.push_back({"Pause", 0, "Space", nullptr});
             a.push_back({"Seek 1 min", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
             a.push_back({"From the start", 'r', "R", [this] { video_restart(); }});
+            a.push_back({"Audio track", 'a', "A", [this] { video_step_track(false); }});
+            a.push_back({"Subtitles", 'c', "C", [this] { video_step_track(true); }});
             a.push_back({"Volume", 0, "+ -", nullptr});
             shell_set_actions(std::move(a));
             return;
         }
         if (!jf_.signed_in()) {
-            a.push_back({"Sign in", 'i', "Enter", [this] { sign_in(); }});
+            if (signin_ == SignIn::Welcome) {
+                a.push_back({"Sign in", 'i', "Enter", [this] { start_quick(); }});
+                a.push_back({"With a password", 'p', "P", [this] { password_sign_in(); }});
+            } else if (signin_ == SignIn::Servers) {
+                a.push_back({"Choose", 0, "Enter", nullptr});
+                a.push_back({"Back", 0, "Esc", nullptr});
+                a.push_back({"Look again", 'r', nullptr, [this] { start_quick(); }});
+                a.push_back({"Type an address", 'a', nullptr, [this] { type_server(); }});
+                a.push_back({"With a password", 'p', nullptr, [this] { password_sign_in(); }});
+            } else {
+                a.push_back({"Cancel", 0, "Esc", nullptr});
+                a.push_back({"New code", 'r', "R", [this] { new_code(); }});
+                a.push_back({"Password", 'p', "P", [this] { password_sign_in(); }});
+            }
             shell_set_actions(std::move(a));
             return;
         }
@@ -770,14 +816,22 @@ private:
             common();
         } else if (l->type == Level::Detail) {
             const Item& it = l->parent;
-            // The bar has room for two or three; V works too, and is in the menu.
+            // The bar has room for three: the tracks when there is a choice
+            // to make; the rest work as well and are in the menu.
             const bool part = it.resume_s > 0;
+            const bool choice = has_choice(it);
             a.push_back({part ? "Resume" : "Play", 0, "Enter", nullptr});
-            a.push_back({"Restart", 'r', part ? "R" : nullptr, [this] { detail_play(true); }});
-            a.push_back({it.played ? "Not watched" : "Watched", 'w', "W", [this] { detail_toggle(false); }});
+            a.push_back({"Subtitles", 'c', choice ? "C" : nullptr, [this] { open_pick(true); }, choice});
+            a.push_back({"Audio", 'a', choice ? "A" : nullptr, [this] { open_pick(false); }, choice});
+            a.push_back({"Restart", 'r', part && !choice ? "R" : nullptr, [this] { detail_play(true); }});
+            a.push_back({it.played ? "Not watched" : "Watched", 'w', choice ? nullptr : "W", [this] { detail_toggle(false); }});
             a.push_back({it.favorite ? "Not a favourite" : "Favourite", 'v', nullptr, [this] { detail_toggle(true); }});
             a.push_back({"Search", 'f', nullptr, [this] { open_search(); }});
             common();
+        } else if (l->type == Level::Pick) {
+            a.push_back({"Choose", 0, "Enter", nullptr});
+            a.push_back({"Back", 0, "Esc", nullptr});
+            a.push_back({"Move", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr});
         } else if (l->type == Level::Search) {
             a.push_back({"Open", 0, "Enter", nullptr});
             a.push_back({"Back", 0, "Esc", nullptr});
@@ -865,12 +919,13 @@ private:
         lv_obj_set_style_bg_opa(page_, LV_OPA_COVER, 0);
         lv_obj_remove_flag(page_, LV_OBJ_FLAG_SCROLLABLE);
 
-        if (!jf_.signed_in()) build_welcome();
+        if (!jf_.signed_in()) build_signin();
         else if (!l) build_home();
         else if (l->type == Level::Grid) build_grid(*l);
         else if (l->type == Level::Tracks) build_tracks(*l);
         else if (l->type == Level::Detail) build_detail(*l);
         else if (l->type == Level::Search) build_search(*l);
+        else if (l->type == Level::Pick) build_pick(*l);
         else build_playing();
         if (input_) lv_obj_move_foreground(input_);
         lv_obj_move_foreground(now_);
@@ -887,6 +942,9 @@ private:
         bool busy = worker_.pending() > 0 && jf_.signed_in() && !vid_;
         vis(busy_, busy);
         if (busy) lv_obj_set_x(busy_, int(lv_tick_get() / 6 % uint32_t(kScreenW + 48)) - 48);
+        if (!jf_.signed_in() && signin_ == SignIn::Code && qc_waiting_ && !qc_in_flight_ &&
+            lv_tick_elaps(qc_asked_at_) >= kQuickConnectEveryMs)
+            check_code();
         if (watching_stale_ && !vid_ && lv_tick_elaps(watching_stale_at_) >= kWatchingWaitMs) {
             watching_stale_ = false;
             load_watching();
@@ -920,16 +978,294 @@ private:
 
     // ---- Signed out ---------------------------------------------------------
 
+    void build_signin() {
+        if (signin_ == SignIn::Servers) build_servers();
+        else if (signin_ == SignIn::Code) build_code();
+        else build_welcome();
+    }
+
     void build_welcome() {
-        lv_obj_t* mark = panel(page_, kScreenW / 2 - 14, 10, 28, 28, kJfPurple, 7);
+        lv_obj_t* mark = panel(page_, kScreenW / 2 - 13, 3, 26, 26, kJfPurple, 7);
         logo_gradient(mark);
-        panel(mark, 10, 11, 8, 8, kJfBg, 3);
+        panel(mark, 9, 10, 8, 8, kJfBg, 3);
         lv_obj_t* w = label(page_, "jellyfin", &zs_font_20, kJfText);
-        lv_obj_align(w, LV_ALIGN_TOP_MID, 0, 40);
+        lv_obj_align(w, LV_ALIGN_TOP_MID, 0, 30);
         lv_obj_t* t = label(page_, "Your music, movies and shows, from your own server", &zs_font_12, kJfDim);
-        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 66);
-        lv_obj_t* btn = panel(page_, kScreenW / 2 - 50, 84, 100, 20, kJfBlue, 4);
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 54);
+        lv_obj_t* btn = panel(page_, kScreenW / 2 - 50, 72, 100, 20, kJfBlue, 4);
         lv_obj_center(label(btn, "Sign in", &zs_font_14, kJfText));
+        lv_obj_t* p = label(page_, "with a code you approve on your phone", &zs_font_12, kJfDim);
+        lv_obj_align(p, LV_ALIGN_TOP_MID, 0, 96);
+    }
+
+    // ---- Signing in with Quick Connect ---------------------------------------
+
+    enum class SignIn { Welcome, Servers, Code };
+
+    bool signin_key(uint32_t key) {
+        switch (signin_) {
+            case SignIn::Welcome:
+                if (key == LV_KEY_ENTER || key == '\r') {
+                    start_quick();
+                    return true;
+                }
+                if (key == 'p' || key == 'P') {
+                    password_sign_in();
+                    return true;
+                }
+                return false;
+            case SignIn::Servers: return list_built_ && list_.key(key);
+            case SignIn::Code:
+                if (key == 'r' || key == 'R') {
+                    new_code();
+                    return true;
+                }
+                if (key == 'p' || key == 'P') {
+                    password_sign_in();
+                    return true;
+                }
+                return key == LV_KEY_ENTER || key == '\r';   // nothing to press
+        }
+        return false;
+    }
+
+    // Work for the sign-in screens; its answer is dropped if the person has
+    // moved on (another server, Esc, signed in) by the time it comes.
+    void signin_post(std::function<void(std::atomic<int>&)> work, std::function<void()> done) {
+        const uint32_t serial = signin_serial_;
+        worker_.post(Worker::Urgent, std::move(work), [this, serial, done] {
+            if (serial == signin_serial_ && !jf_.signed_in()) done();
+        });
+    }
+
+    std::string anon_auth() const {
+        JfSession s;
+        s.device_id = jf_.device_id;
+        return jf::auth_header(s);   // who is asking, without a token
+    }
+
+    void leave_signin() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        show();
+    }
+
+    // The servers on this network, the one used before, and an address to type.
+    void start_quick() {
+        ++signin_serial_;
+        make_cache_dirs();
+        signin_ = SignIn::Servers;
+        found_.clear();
+        finding_ = true;
+        const char* env = std::getenv("ZEROOS_JELLYFIN_DISCOVERY");   // tests: ask one place
+        const std::string target = env ? env : "";
+        auto out = std::make_shared<std::vector<Server>>();
+        signin_post([out, target](std::atomic<int>&) { *out = discover_servers(kDiscoverMs, target); },
+                    [this, out] {
+                        found_ = *out;
+                        finding_ = false;
+                        show();
+                    });
+        show();
+    }
+
+    static std::string short_address(const std::string& a) {
+        auto p = a.find("://");
+        return p == std::string::npos ? a : a.substr(p + 3);
+    }
+
+    void build_servers() {
+        lv_obj_t* head = label(page_, "", &zs_font_12, kJfDim);
+        lv_obj_set_pos(head, 6, 1);
+        lv_label_set_text(head, finding_ ? "Looking for Jellyfin servers on this network..."
+                                : found_.empty() ? "No server answered on this network"
+                                                 : "Jellyfin servers on this network");
+        list_.build(page_, 4, 17, kScreenW - 8, page_h() - 19);
+        list_built_ = true;
+        bool last_found = false;
+        for (const Server& srv : found_) {
+            last_found = last_found || srv.address == jf_.server;
+            const Server x = srv;
+            list_.add(ZS_ICON_DESKTOP, x.name, short_address(x.address), [this, x] { choose_server(x.address, false); });
+        }
+        if (!jf_.server.empty() && !last_found) {
+            const std::string last = jf_.server;
+            list_.add(LV_SYMBOL_REFRESH, "Last used", short_address(last), [this, last] { choose_server(last, false); });
+        }
+        list_.add(LV_SYMBOL_EDIT, "Type an address", "", [this] { type_server(); });
+        list_.add(LV_SYMBOL_KEYBOARD, "Sign in with a password", "", [this] { password_sign_in(); });
+        list_.finish();
+    }
+
+    void type_server() {
+        prompt("Server address (name or address)", jf_.server, false, [this](const std::string& text) {
+            if (!text.empty()) choose_server(text, true);
+        });
+    }
+
+    void new_code() {
+        if (!qc_typed_.empty()) choose_server(qc_typed_, qc_was_typed_);
+    }
+
+    // Find the server, check Quick Connect is on, and ask it for a code.
+    void choose_server(const std::string& address, bool typed) {
+        ++signin_serial_;
+        make_cache_dirs();
+        signin_ = SignIn::Code;
+        qc_typed_ = address;
+        qc_was_typed_ = typed;
+        qc_server_.clear();
+        qc_code_.clear();
+        qc_secret_.clear();
+        qc_waiting_ = qc_in_flight_ = qc_failed_ = false;
+        qc_status_ = "Asking " + short_address(typed ? address : address) + " for a code...";
+        struct Out {
+            std::string server, name, error;
+            QuickConnect q;
+        };
+        auto out = std::make_shared<Out>();
+        const std::string header = anon_auth(), dir = cache_dir_ + "/tmp";
+        const std::vector<std::string> bases = typed ? server_candidates(address) : std::vector<std::string>{address};
+        signin_post(
+            [out, header, dir, bases, address](std::atomic<int>& pid) {
+                // Every address at once; the first that is a Jellyfin server, in
+                // order of preference (https first), wins.
+                std::vector<std::string> urls;
+                for (const std::string& b : bases) urls.push_back(b + "/System/Info/Public");
+                std::vector<Reply> info = http_get_all(urls, "", dir, &pid, 8);
+                for (size_t i = 0; i < info.size(); ++i)
+                    if (info[i].status == 200 && parse_public_info(info[i].body, out->name)) {
+                        out->server = bases[i];
+                        break;
+                    }
+                if (out->server.empty()) {
+                    out->error = "No Jellyfin server answered at " + short_address(address);
+                    return;
+                }
+                Reply on = http_get_all({out->server + "/QuickConnect/Enabled"}, header, dir, &pid, 8)[0];
+                std::string v;
+                for (char ch : on.body)
+                    if (!std::isspace((unsigned char)ch)) v += ch;
+                if (on.status == 200 && v == "false") {
+                    out->error = "Quick Connect is off on this server";
+                    return;
+                }
+                // POST since Jellyfin 10.9; GET before.
+                Reply r = http_post_json(out->server + "/QuickConnect/Initiate", header, "", dir, &pid);
+                if (r.status == 404 || r.status == 405)
+                    r = http_get_all({out->server + "/QuickConnect/Initiate"}, header, dir, &pid, 8)[0];
+                if (r.status == 401 || r.status == 403) out->error = "Quick Connect is off on this server";
+                else if (r.status != 200 || !parse_quick_connect(r.body, out->q))
+                    out->error = r.status == 0 ? "The server didn't answer" : "The server didn't give a code";
+            },
+            [this, out] {
+                if (!out->error.empty()) {
+                    qc_failed_ = true;
+                    qc_status_ = out->error;
+                } else {
+                    qc_server_ = out->server;
+                    qc_name_ = out->name;
+                    qc_code_ = out->q.code;
+                    qc_secret_ = out->q.secret;
+                    qc_waiting_ = true;
+                    qc_asked_at_ = lv_tick_get();
+                }
+                show();
+            });
+        show();
+    }
+
+    // Has the code been approved? Then trade it for a token of our own.
+    void check_code() {
+        qc_in_flight_ = true;
+        struct Out {
+            bool expired = false;
+            std::string token, user_id, user;
+        };
+        auto out = std::make_shared<Out>();
+        const std::string header = anon_auth(), dir = cache_dir_ + "/tmp", server = qc_server_, secret = qc_secret_;
+        signin_post(
+            [out, header, dir, server, secret](std::atomic<int>& pid) {
+                Reply r = http_get_all({server + "/QuickConnect/Connect?secret=" + url_encode(secret)}, header, dir,
+                                       &pid, 8)[0];
+                QuickConnect q;
+                if (r.status == 200 && parse_quick_connect(r.body, q)) {
+                    if (!q.authenticated) return;
+                    Reply a = http_post_json(server + "/Users/AuthenticateWithQuickConnect", header,
+                                             quick_connect_body(secret), dir, &pid);
+                    if (a.status == 200 && parse_auth(a.body, out->token, out->user_id, out->user)) return;
+                    out->expired = true;
+                } else if (r.status == 400 || r.status == 401 || r.status == 404) {
+                    out->expired = true;   // the server forgot it: too old, or restarted
+                }
+                // No answer: ask again in a moment.
+            },
+            [this, out, server] {
+                qc_in_flight_ = false;
+                qc_asked_at_ = lv_tick_get();
+                if (!out->token.empty()) {
+                    JfSession s;
+                    s.server = server;
+                    s.user = out->user;
+                    s.user_id = out->user_id;
+                    s.token = out->token;
+                    s.device_id = jf_.device_id;
+                    complete_sign_in(s);
+                } else if (out->expired) {
+                    qc_waiting_ = false;
+                    qc_failed_ = true;
+                    qc_status_ = "That code has expired";
+                    show();
+                }
+            });
+    }
+
+    void build_code() {
+        if (!qc_waiting_) {
+            // Asking for a code, or why there is none.
+            lv_obj_t* t = label(page_, qc_status_.c_str(), &zs_font_14, qc_failed_ ? kJfText : kJfDim);
+            lv_obj_set_width(t, kScreenW - 24);
+            lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+            lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 26);
+            if (qc_failed_) {
+                const bool off = qc_status_.find("is off") != std::string::npos;
+                lv_obj_t* h = label(page_, off ? "Turn it on in Jellyfin's Dashboard, under General; "
+                                                 "or press P to sign in with a password"
+                                               : "R tries again; P signs in with a password",
+                                    &zs_font_12, kJfDim);
+                lv_obj_set_width(h, kScreenW - 24);
+                lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+                lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+                lv_obj_align(h, LV_ALIGN_TOP_MID, 0, 62);
+            }
+            return;
+        }
+        // The QR code of the server's Quick Connect page, on white with a margin.
+        constexpr int kBox = 112, kQr = 98;
+        lv_obj_t* box = panel(page_, 6, 2, kBox, kBox, 0xffffff, 4);
+        lv_obj_t* qr = lv_qrcode_create(box);
+        lv_qrcode_set_size(qr, kQr);
+        lv_qrcode_set_dark_color(qr, lv_color_hex(0x000000));
+        lv_qrcode_set_light_color(qr, lv_color_hex(0xffffff));
+        const std::string page = quick_connect_page(qc_server_, qc_code_);
+        lv_qrcode_update(qr, page.c_str(), uint32_t(page.size()));
+        lv_obj_center(qr);
+
+        const int x = kBox + 16, w = kScreenW - x - 6;
+        lv_obj_t* t = label(page_, "Approve this code", &zs_font_14, kJfText);
+        lv_obj_set_pos(t, x, 0);
+        lv_obj_t* code = label(page_, spaced_code(qc_code_).c_str(), &zs_font_28, kJfBlue);
+        lv_obj_set_pos(code, x, 15);
+        lv_obj_t* how = dots_label(page_, &zs_font_12, kJfDim, w, 3);
+        lv_label_set_text(how, "Scan it with your phone, or enter it in Jellyfin: Settings > Quick Connect");
+        lv_obj_set_pos(how, x, 51);
+        std::string where = "Waiting... " + (qc_name_.empty() ? short_address(qc_server_) : qc_name_);
+        if (qc_server_.rfind("https://", 0) != 0) where += " (http)";
+        lv_obj_t* st = dots_label(page_, &zs_font_12, kJfText, w, 1);
+        lv_label_set_text(st, where.c_str());
+        lv_obj_set_pos(st, x, 101);
     }
 
     // ---- Home ---------------------------------------------------------------
@@ -1259,7 +1595,7 @@ private:
             case Kind::Movie:
             case Kind::Episode:
             case Kind::Video:
-                if (play) open_video(items, i);
+                if (play) play_video(items, i);
                 else open_detail(items, i);
                 break;
             case Kind::Track: play_tracks(items, i, false); break;
@@ -1635,8 +1971,14 @@ private:
             it.resume_s = full.resume_s;
             if (!it.poster.any()) it.poster = full.poster;
             if (!it.wide.any()) it.wide = full.wide;
+            if (full.tracks_known && !it.tracks_chosen) {
+                it.tracks = full.tracks;
+                it.tracks_known = true;
+                apply_track_prefs(it);
+            }
             if (top() == l) show();
         });
+        apply_track_prefs(l.parent);
         show();
     }
 
@@ -1668,10 +2010,17 @@ private:
 
         const int by = page_h() - 22;
         const int line = lv_font_get_line_height(&zs_font_12);
-        int lines = std::max(1, (by - 36) / line);
+        // The tracks it will play with, over the buttons, when there is a choice.
+        const bool choice = has_choice(it);
+        int lines = std::max(1, (by - 36 - (choice ? line + 2 : 0)) / line);
         lv_obj_t* about = dots_label(page_, &zs_font_12, 0xc8c8c8, w, lines);
         lv_obj_set_pos(about, x, 35);
         lv_label_set_text(about, it.overview.c_str());
+        if (choice) {
+            lv_obj_t* tr = dots_label(page_, &zs_font_12, kJfDim, kScreenW - 12, 1);
+            lv_obj_set_pos(tr, 6, by - line - 2);
+            lv_label_set_text(tr, (LV_SYMBOL_AUDIO " " + audio_name(it) + "    CC " + sub_name(it)).c_str());
+        }
 
         // The buttons: Enter presses the one in focus.
         detail_buttons_.clear();
@@ -1728,9 +2077,187 @@ private:
             case 'r': case 'R': detail_play(true); return true;
             case 'w': case 'W': detail_toggle(false); return true;
             case 'v': case 'V': detail_toggle(true); return true;
+            case 'a': case 'A': open_pick(false); return true;
+            case 'c': case 'C': open_pick(true); return true;
             case 'f': case 'F': open_search(); return true;
         }
         return false;
+    }
+
+    // ---- Audio and subtitle tracks ------------------------------------------
+
+    // Something to choose: more than one language, or subtitles at all.
+    static bool has_choice(const Item& it) {
+        int audio = 0, subs = 0;
+        for (const jfapp::Track& t : it.tracks) (t.subtitle ? subs : audio)++;
+        return it.tracks_known && (audio > 1 || subs > 0);
+    }
+
+    static const jfapp::Track* find_track(const Item& it, int index) {
+        for (const jfapp::Track& t : it.tracks)
+            if (t.index == index) return &t;
+        return nullptr;
+    }
+
+    static std::string audio_name(const Item& it) {
+        const jfapp::Track* t = find_track(it, it.audio >= 0 ? it.audio : default_audio(it.tracks));
+        return t ? track_label(*t) : "Default";
+    }
+
+    static std::string sub_name(const Item& it) {
+        const jfapp::Track* t = it.sub >= 0 ? find_track(it, it.sub) : nullptr;
+        return t ? track_label(*t) : "Off";
+    }
+
+    // What was chosen before, for a video whose tracks are known now: the
+    // same language when it has one (as Jellyfin remembers a choice).
+    void apply_track_prefs(Item& it) {
+        if (!it.tracks_known || it.tracks_chosen) return;
+        it.tracks_chosen = true;
+        const std::string audio = prefs::get_str("jellyfin.audio_lang", "");
+        const std::string sub = prefs::get_str("jellyfin.sub_lang", "");
+        int a = track_for_language(it.tracks, false, audio);
+        if (a >= 0) it.audio = a;
+        if (sub != "off") {
+            int s = track_for_language(it.tracks, true, sub);
+            if (s >= 0) it.sub = s;
+        }
+    }
+
+    // A choice made: kept for the next video too, by its language.
+    static void remember_track(const Item& it, bool subtitle) {
+        if (subtitle) {
+            const jfapp::Track* t = it.sub >= 0 ? find_track(it, it.sub) : nullptr;
+            prefs::set_str("jellyfin.sub_lang", t ? (t->lang.empty() ? "" : t->lang) : "off");
+        } else if (const jfapp::Track* t = find_track(it, it.audio >= 0 ? it.audio : default_audio(it.tracks))) {
+            if (!t->lang.empty()) prefs::set_str("jellyfin.audio_lang", t->lang);
+        }
+    }
+
+    // The film's page: a list of its audio tracks, or Off and its subtitles.
+    void open_pick(bool subtitle) {
+        Level* d = top();
+        if (!d || d->type != Level::Detail) return;
+        if (!d->parent.tracks_known) {
+            say("Still asking the server for its tracks");
+            return;
+        }
+        int n = 0;
+        for (const jfapp::Track& t : d->parent.tracks) n += t.subtitle == subtitle;
+        if (n == 0 || (!subtitle && n < 2)) {
+            say(subtitle ? "This video has no subtitles" : "This video has one audio track");
+            return;
+        }
+        Level& l = push(Level::Pick, subtitle ? "Subtitles" : "Audio");
+        l.pick_sub = subtitle;
+        show();
+    }
+
+    // The Pick level's choices, in its list's order: the track indexes, and
+    // kSubOff first for subtitles.
+    std::vector<int> pick_choices(const Item& it, bool subtitle) const {
+        std::vector<int> v;
+        if (subtitle) v.push_back(kSubOff);
+        for (const jfapp::Track& t : it.tracks)
+            if (t.subtitle == subtitle) v.push_back(t.index);
+        return v;
+    }
+
+    Level* pick_owner() {
+        return stack_.size() >= 2 && stack_[stack_.size() - 2]->type == Level::Detail ? stack_[stack_.size() - 2].get()
+                                                                                       : nullptr;
+    }
+
+    void build_pick(Level& l) {
+        Level* d = pick_owner();
+        if (!d) return;
+        const Item& it = d->parent;
+        list_.build(page_, 4, 2, kScreenW - 8, page_h() - 4);
+        list_built_ = true;
+        const int current = l.pick_sub ? it.sub : (it.audio >= 0 ? it.audio : default_audio(it.tracks));
+        int at = 0, row = 0;
+        for (int choice : pick_choices(it, l.pick_sub)) {
+            const jfapp::Track* t = find_track(it, choice);
+            std::string text = t ? track_label(*t) : "Off";
+            std::string right = t && t->subtitle && t->forced ? "signs only" : "";
+            if (choice == current) at = row;
+            list_.add(choice == current ? LV_SYMBOL_OK : (l.pick_sub ? "" : LV_SYMBOL_AUDIO), text, right,
+                      [this, choice] { pick(choice); });
+            ++row;
+        }
+        list_.finish();
+        list_.focus(at);
+    }
+
+    void pick(int choice) {
+        Level* l = top();
+        Level* d = pick_owner();
+        if (!l || l->type != Level::Pick || !d) return;
+        Item& it = d->parent;
+        if (l->pick_sub) it.sub = choice;
+        else it.audio = choice;
+        it.tracks_chosen = true;
+        remember_track(it, l->pick_sub);
+        back();
+    }
+
+    bool pick_key(uint32_t key) {
+        if (list_built_ && list_.key(key)) return true;
+        if (key == LV_KEY_BACKSPACE || key == LV_KEY_DEL) {
+            back();
+            return true;
+        }
+        return false;
+    }
+
+    // Play items[i], with its tracks: a video whose tracks aren't known yet
+    // (started from Continue Watching, or the next episode) asks for them
+    // first, so the languages chosen before apply to it too.
+    void play_video(std::vector<Item> items, int i, Where where = Where::Auto) {
+        if (i < 0 || i >= int(items.size())) return;
+        Item& it = items[size_t(i)];
+        if (it.tracks_known || demo() || !jf_.signed_in()) {
+            apply_track_prefs(it);
+            open_video(items, i, where);
+            return;
+        }
+        Ask one;
+        one.path = item_path(it.id, jf_.user_id);
+        one.single = true;
+        shell_toast("Loading...");
+        ask({one}, [this, items, i, where](Answers& ans) mutable {
+            Item& it = items[size_t(i)];
+            if (ans[0].ok && !ans[0].page.items.empty() && ans[0].page.items[0].tracks_known) {
+                it.tracks = ans[0].page.items[0].tracks;
+                it.tracks_known = true;
+            }
+            apply_track_prefs(it);
+            if (!vid_) open_video(items, i, where);
+        });
+    }
+
+    // While a video plays: the next audio track, or the next subtitles. The
+    // stream starts again from here with them (the server mixes them in).
+    void video_step_track(bool subtitle) {
+        if (!vid_) return;
+        Item& it = vid_item_;
+        if (!it.tracks_known) {
+            say("The server didn't list this video's tracks");
+            return;
+        }
+        int now = subtitle ? it.sub : it.audio;
+        int next = next_track(it.tracks, subtitle, now);
+        if (next == now || (!subtitle && next == (now >= 0 ? now : default_audio(it.tracks)))) {
+            say(subtitle ? "This video has no subtitles" : "This video has one audio track");
+            return;
+        }
+        if (subtitle) it.sub = next;
+        else it.audio = next;
+        it.tracks_chosen = true;
+        remember_track(it, subtitle);
+        move_video(vid_tv_ ? Where::Tv : Where::Screen,
+                   subtitle ? (it.sub >= 0 ? "Subtitles: " + sub_name(it) : std::string("Subtitles off"))
+                            : "Audio: " + audio_name(it));
     }
 
     void detail_play(bool from_start) {
@@ -1744,7 +2271,7 @@ private:
         }
         items[size_t(at)] = l->parent;
         if (from_start) items[size_t(at)].resume_s = 0;
-        open_video(items, at);
+        play_video(items, at);
     }
 
     void detail_toggle(bool favorite) {
@@ -2227,6 +2754,9 @@ private:
     // ---- Signing in and out -------------------------------------------------
 
     void forget_session() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
         for (const char* k : {"jellyfin.user_id", "jellyfin.token"}) prefs::set_str(k, "");
         const bool was_demo = demo();
         jf_.user_id.clear();
@@ -2261,6 +2791,37 @@ private:
 
     // Jellyfin's own three questions, then sign in. Only the token is kept,
     // not the password.
+    // A user name and password, as before Quick Connect.
+    void password_sign_in() {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        show();
+        sign_in();
+    }
+
+    // Signed in, by either way: keep the token and go home.
+    void complete_sign_in(const JfSession& s) {
+        ++signin_serial_;
+        signin_ = SignIn::Welcome;
+        qc_waiting_ = false;
+        jf_ = s;
+        prefs::set_str("jellyfin.server", s.server);
+        prefs::set_str("jellyfin.user", s.user);
+        prefs::set_str("jellyfin.user_id", s.user_id);
+        prefs::set_str("jellyfin.token", s.token);
+        ++session_;
+        stack_.clear();
+        home_loaded_ = home_loading_ = false;
+        // No https: say so, so it isn't used on a network nobody trusts.
+        shell_toast("Signed in as " + s.user +
+                    (s.server.rfind("https://", 0) == 0 ? std::string() : std::string(" - not encrypted (http)")));
+        start_session();
+        set_actions();
+        load_home();
+        show();
+    }
+
     void sign_in() {
         prompt("Server address (name or address)", jf_.server, false, [this](const std::string& server) {
             if (server.empty()) return;
@@ -2284,21 +2845,7 @@ private:
                         shell_toast("That address isn't a Jellyfin server");
                         return;
                     }
-                    jf_ = s;
-                    prefs::set_str("jellyfin.server", s.server);
-                    prefs::set_str("jellyfin.user", s.user);
-                    prefs::set_str("jellyfin.user_id", s.user_id);
-                    prefs::set_str("jellyfin.token", s.token);
-                    ++session_;
-                    stack_.clear();
-                    home_loaded_ = home_loading_ = false;
-                    // No https: say so, so it isn't used on a network nobody trusts.
-                    shell_toast("Signed in as " + s.user +
-                                (s.server.rfind("https://", 0) == 0 ? std::string() : std::string(" - not encrypted (http)")));
-                    start_session();
-                    set_actions();
-                    load_home();
-                    show();
+                    complete_sign_in(s);
                 });
             });
         });
@@ -2361,9 +2908,6 @@ private:
         return fmt("%08x%08x%08x%08x", unsigned(rd()), unsigned(rd()), unsigned(rd()), unsigned(rd()));
     }
 
-    // Where a video goes: the TV when one is plugged in and Play on TV is
-    // on (Auto), or as asked. A TV that can't be used falls back to here.
-    enum class Where { Auto, Screen, Tv };
 
     bool tv_wanted() const { return prefs::get_int("jellyfin.tv", 1) != 0; }
     // A TV to put a video on now: plugged in, and Dock not holding the port.
@@ -2378,14 +2922,15 @@ private:
         std::string session = new_session_id();
         int start = it.resume_s > 0 ? it.resume_s : 0;
         bool tv = where == Where::Tv || (where == Where::Auto && tv_wanted() && !tv_failed_ && tv_free());
-        std::string error;
+        std::string error, fell_back;
         if (tv && !open_on_tv(it, session, start, error)) {
             tv = false;
             tv_failed_ = true;   // not again by itself until it's plugged in again
-            shell_toast(error + ": playing here");
+            fell_back = error + ": playing here";
         }
         if (!tv) {
             std::string url = jf::video_url(jf_, it.id, session, kStreamW, kStreamH, kStreamKbps);
+            if (!url.empty()) url += track_query(it.audio, it.sub);
             if (url.empty()) {
                 shell_toast("Can't play " + it.name);
                 return;
@@ -2410,14 +2955,16 @@ private:
         build_video_view();
         set_actions();
         show_osd();
-        if (tv) shell_toast(start > 0 ? "On the TV, from " + mmss(start * 1000) : "Playing on the TV");
-        else if (start > 0) shell_toast("Resuming at " + mmss(start * 1000));
+        if (!fell_back.empty()) say(fell_back);
+        else if (tv) say(start > 0 ? "On the TV, from " + mmss(start * 1000) : "Playing on the TV");
+        else if (start > 0) say("Resuming at " + mmss(start * 1000));
     }
 
     // mpv on the HDMI port, at 720p, with the sign-in header in a file only
     // we can read (the one Dock's player reads too).
     bool open_on_tv(const Item& it, const std::string& session, int start, std::string& error) {
         std::string url = jf::video_url(jf_, it.id, session, kDockW, kDockH, kDockKbps);
+        if (!url.empty()) url += track_query(it.audio, it.sub);
         const char* home = std::getenv("HOME");
         if (url.empty() || !home || !*home || !jf::write_dock_options(jf_, start)) {
             error = "Can't play " + it.name + " on the TV";
@@ -2443,14 +2990,14 @@ private:
         const int at = vid_at_;
         close_video(true);
         open_video(items, at, where);
-        if (!note.empty()) shell_toast(note);
+        if (!note.empty()) say(note);
     }
 
     // M: to the TV, back from it, or to Dock's player when Dock is running.
     void video_other_screen() {
         if (vid_tv_) move_video(Where::Screen, "Playing on this screen");
         else if (hal().display().dock_running) video_to_monitor();
-        else if (!tv_free()) shell_toast("Plug a TV into the HDMI port first");
+        else if (!tv_free()) say("Plug a TV into the HDMI port first");
         else move_video(Where::Tv, "");
     }
 
@@ -2493,7 +3040,12 @@ private:
     }
 
     void build_video_view() {
-        vid_ = panel(root_, 0, 0, kVidW, kVidH, 0x000000, 0);
+        // Over everything: the shell's status bar and soft-key bar too. On
+        // the top layer, but below what the shell puts there itself (the
+        // screen-off cover, the Tab menu, the key sheet, the lock screen).
+        vid_ = panel(lv_layer_top(), 0, 0, kScreenW, kScreenH, 0x000000, 0);
+        lv_obj_move_to_index(vid_, 0);
+        vid_pic_ = panel(vid_, 0, 0, kVidW, kVidH, 0x000000, 0);
 
         vid_dsc_ = lv_image_dsc_t{};
         vid_dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -2504,39 +3056,54 @@ private:
         vid_dsc_.data = reinterpret_cast<const uint8_t*>(vid_pixels_.data());
         vid_dsc_.data_size = uint32_t(vid_pixels_.size() * 2);
         if (!vid_tv_) {
-            vid_img_ = lv_image_create(vid_);
+            vid_img_ = lv_image_create(vid_pic_);
             lv_image_set_src(vid_img_, &vid_dsc_);
             lv_obj_set_pos(vid_img_, 0, 0);
         } else {
             // The picture is on the TV; this screen is its remote.
-            lv_obj_t* note = label(vid_, LV_SYMBOL_VIDEO "  Playing on the TV", &zs_font_14, kJfText);
-            lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 18);
-            lv_obj_t* hint = label(vid_, "M: back to this screen", &zs_font_12, kJfDim);
-            lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 38);
+            lv_obj_t* note = label(vid_pic_, LV_SYMBOL_VIDEO "  Playing on the TV", &zs_font_14, kJfText);
+            lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 34);
+            lv_obj_t* hint = label(vid_pic_, "M: back to this screen", &zs_font_12, kJfDim);
+            lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 54);
         }
 
         // Loading: Jellyfin's spinner colour.
-        vid_wait_ = label(vid_, "Loading...", &zs_font_14, kJfBlue);
+        vid_wait_ = label(vid_pic_, "Loading...", &zs_font_14, kJfBlue);
         lv_obj_center(vid_wait_);
 
         // The info bar along the bottom, fading up from black as in
-        // Jellyfin's player: title, a blue progress line, the time.
-        vid_osd_ = panel(vid_, 0, kVidH - 42, kVidW, 42, 0x000000, 0);
+        // Jellyfin's player: title, a blue progress line, the time and,
+        // while paused, the keys (the soft-key bar is under the picture).
+        vid_osd_ = panel(vid_pic_, 0, kVidH - 58, kVidW, 58, 0x000000, 0);
         lv_obj_set_style_bg_opa(vid_osd_, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_grad_color(vid_osd_, c(0x000000), 0);
-        lv_obj_set_style_bg_main_opa(vid_osd_, LV_OPA_20, 0);
+        lv_obj_set_style_bg_main_opa(vid_osd_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_grad_opa(vid_osd_, LV_OPA_90, 0);
         lv_obj_set_style_bg_grad_dir(vid_osd_, LV_GRAD_DIR_VER, 0);
         vid_title_ = dots_label(vid_osd_, &zs_font_12, kJfText, kVidW - 12, 1);
-        lv_obj_set_pos(vid_title_, 6, 4);
+        lv_obj_set_pos(vid_title_, 6, 6);
         vid_bar_ = thin_bar(vid_osd_, kVidW - 12, 3, kJfBlue);
         lv_obj_set_style_bg_color(vid_bar_, c(0x555555), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(vid_bar_, LV_OPA_COVER, LV_PART_MAIN);
         lv_bar_set_range(vid_bar_, 0, 1000);
-        lv_obj_set_pos(vid_bar_, 6, 21);
+        lv_obj_set_pos(vid_bar_, 6, 23);
         vid_time_ = label(vid_osd_, "", &zs_font_12, kJfDim);
-        lv_obj_set_pos(vid_time_, 6, 26);
+        lv_obj_set_pos(vid_time_, 6, 28);
+        vid_keys_ = dots_label(vid_osd_, &zs_font_12, kJfDim, kVidW - 12, 1);
+        lv_obj_set_pos(vid_keys_, 6, 42);
         lv_label_set_text(vid_title_, full_name(vid_item_).c_str());
+
+        // A notice of our own (the shell's toasts are under the picture).
+        vid_note_ = label(vid_pic_, "", &zs_font_12, kJfText);
+        lv_obj_set_style_bg_color(vid_note_, c(kJfRaised), 0);
+        lv_obj_set_style_bg_opa(vid_note_, LV_OPA_90, 0);
+        lv_obj_set_style_radius(vid_note_, 4, 0);
+        lv_obj_set_style_pad_hor(vid_note_, 8, 0);
+        lv_obj_set_style_pad_ver(vid_note_, 3, 0);
+        lv_obj_set_style_max_width(vid_note_, kVidW - 16, 0);
+        lv_obj_align(vid_note_, LV_ALIGN_TOP_MID, 0, 6);
+        vis(vid_note_, false);
+
 
         if (group) lv_group_focus_obj(nullptr);
         if (vid_tv_) return;   // the TV draws its own pictures
@@ -2544,6 +3111,19 @@ private:
         vid_timer_ = lv_timer_create([](lv_timer_t* t) {
             static_cast<JellyfinApp*>(lv_timer_get_user_data(t))->video_pump();
         }, 20, this);
+    }
+
+    // A message while a video is up: on the picture (the shell's toasts are
+    // under it). Without a video, the shell's.
+    void say(const std::string& msg) {
+        if (!vid_ || !vid_note_) {
+            shell_toast(msg);
+            return;
+        }
+        lv_label_set_text(vid_note_, msg.c_str());
+        lv_obj_align(vid_note_, LV_ALIGN_TOP_MID, 0, 6);
+        vis(vid_note_, true);
+        vid_note_at_ = lv_tick_get();
     }
 
     void video_pump() {
@@ -2590,6 +3170,8 @@ private:
             hal().jellyfin_report(jf_, JfReport::Progress, vid_item_.id, vid_session_, vid_pos_s_, st.paused);
         }
 
+        if (vid_note_ && now - vid_note_at_ > 2500) vis(vid_note_, false);
+
         const char* wait = st.loading ? "Loading..." : st.paused ? LV_SYMBOL_PAUSE : "";
         lv_label_set_text(vid_wait_, wait);
         lv_obj_set_style_text_font(vid_wait_, st.paused && !st.loading ? &zs_font_28 : &zs_font_14, 0);
@@ -2602,9 +3184,16 @@ private:
         if (osd) {
             int permille = st.dur_ms > 0 ? int(1000LL * st.pos_ms / st.dur_ms) : 0;
             lv_bar_set_value(vid_bar_, permille, LV_ANIM_OFF);
-            lv_label_set_text(vid_time_, (mmss(st.pos_ms) + " / " + mmss(st.dur_ms) +
+            lv_label_set_text(vid_time_, (std::string(st.paused ? LV_SYMBOL_PAUSE "  " : LV_SYMBOL_PLAY "  ") +
+                                          mmss(st.pos_ms) + " / " + mmss(st.dur_ms) +
                                           fmt("   " LV_SYMBOL_VOLUME_MID " %d%%", hal().volume()))
                                              .c_str());
+            // Paused (or on the TV): what the keys do, as the soft-key bar would.
+            bool keys = st.paused || vid_tv_;
+            lv_obj_set_y(vid_osd_, keys ? kVidH - 58 : kVidH - 44);
+            lv_label_set_text(vid_keys_, keys ? LV_SYMBOL_LEFT LV_SYMBOL_RIGHT " 10s  " LV_SYMBOL_UP LV_SYMBOL_DOWN
+                                                " 1m  A audio  C subs  R start  M TV"
+                                              : "");
         }
         watch_tv();
     }
@@ -2630,14 +3219,14 @@ private:
             items[size_t(next)].number > was.number) {
             std::vector<Item> rest = items;
             rest[size_t(next)].resume_s = 0;
-            shell_toast("Up next: " + rest[size_t(next)].name);
             // The page under the video is the next episode's now.
             if (Level* l = top(); l && l->type == Level::Detail && l->parent.id == was.id) {
                 l->parent = rest[size_t(next)];
                 l->at = next;
                 l->title = l->parent.detail.empty() ? l->parent.name : l->parent.detail;
             }
-            open_video(rest, next);
+            play_video(rest, next);   // the languages chosen before apply to it too
+            say("Up next: " + rest[size_t(next)].name);
         } else {
             shell_toast("Finished " + was.name);
         }
@@ -2666,6 +3255,8 @@ private:
             case kKeyPrevTrack: seek(-10); return true;
             case kKeyNextTrack: seek(+30); return true;
             case 'r': case 'R': video_restart(); return true;
+            case 'a': case 'A': video_step_track(false); return true;
+            case 'c': case 'C': video_step_track(true); return true;
             case '+': case '=':
                 h.set_volume(std::min(100, h.volume() + 5));
                 return true;
@@ -2690,12 +3281,13 @@ private:
     // Dock mode: hand the video to the monitor's player, from where we are.
     void video_to_monitor() {
         if (!hal().display().dock_running) {
-            shell_toast("Start Dock mode for the monitor first");
+            say("Start Dock mode for the monitor first");
             return;
         }
         Item it = vid_item_;
         int at = vstate().pos_ms / 1000;
         std::string url = jf::video_url(jf_, it.id, new_session_id(), kDockW, kDockH, kDockKbps);
+        if (!url.empty()) url += track_query(it.audio, it.sub);
         close_video(true);
         if (!jf::write_dock_options(jf_, at) || !hal().dock_open("video", url)) {
             shell_toast("Can't open the video on the monitor");
@@ -2719,9 +3311,10 @@ private:
         vid_tv_ = false;
         kit::tv_release();
         hal().jellyfin_report(jf_, JfReport::Stop, vid_item_.id, vid_session_, vid_pos_s_, false);
+        // On the top layer, which outlives the app's screen: always taken away.
+        lv_obj_delete(vid_);
+        vid_ = vid_note_ = nullptr;
         if (ui) {
-            lv_obj_delete(vid_);
-            vid_ = nullptr;
             // Every list may have a stale resume point; show the place we stopped.
             const bool finished = st.finished || (vid_item_.duration_s > 0 && vid_pos_s_ >= vid_item_.duration_s);
             const int at = finished ? 0 : vid_pos_s_;
@@ -2799,6 +3392,16 @@ private:
     std::vector<std::unique_ptr<Level>> stack_;
     uint32_t serial_ = 0;
     lv_obj_t* input_ = nullptr;        // the sign-in box
+    // Signing in with Quick Connect
+    SignIn signin_ = SignIn::Welcome;
+    uint32_t signin_serial_ = 0;       // changes when the screen moves on: late answers are dropped
+    std::vector<Server> found_;        // servers that answered on this network
+    bool finding_ = false;
+    std::string qc_typed_;             // what was chosen or typed (for a new code)
+    bool qc_was_typed_ = false;
+    std::string qc_server_, qc_name_, qc_code_, qc_secret_, qc_status_;
+    bool qc_waiting_ = false, qc_in_flight_ = false, qc_failed_ = false;
+    uint32_t qc_asked_at_ = 0;
     Done done_;
     std::string typed_server_, typed_user_;
 
@@ -2809,6 +3412,8 @@ private:
 
     // Video
     lv_obj_t* vid_ = nullptr;   // the player view, over everything; null when no video
+    lv_obj_t *vid_pic_ = nullptr, *vid_keys_ = nullptr, *vid_note_ = nullptr;
+    uint32_t vid_note_at_ = 0;
     lv_obj_t *vid_img_ = nullptr, *vid_wait_ = nullptr, *vid_osd_ = nullptr, *vid_title_ = nullptr,
              *vid_bar_ = nullptr, *vid_time_ = nullptr;
     lv_timer_t* vid_timer_ = nullptr;

@@ -10,7 +10,12 @@
 #include <utility>
 
 #ifndef __EMSCRIPTEN__
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -294,6 +299,37 @@ bool read_item(const Json& it, Item& x) {
     x.favorite = ud["IsFavorite"].b;
     x.unplayed = std::max(0, int_of(ud["UnplayedItemCount"]));
 
+    // A video's tracks: those of its first version (MediaSources), which the
+    // indexes sent back refer to; else the item's own list.
+    if (x.playable_video()) {
+        const Json& sources = it["MediaSources"];
+        const Json* streams = &it["MediaStreams"];
+        int default_audio_index = -1;
+        if (sources.type == Json::Array && !sources.items.empty()) {
+            if (sources.items[0]["MediaStreams"].type == Json::Array) streams = &sources.items[0]["MediaStreams"];
+            default_audio_index = int_of(sources.items[0]["DefaultAudioStreamIndex"]);
+        }
+        if (streams->type == Json::Array) {
+            x.tracks_known = true;
+            for (const Json& st : streams->items) {
+                const std::string& type = st["Type"].text();
+                if (type != "Audio" && type != "Subtitle") continue;
+                Track t;
+                t.index = int_of(st["Index"]);
+                if (t.index < 0 || t.index > 999) continue;
+                t.subtitle = type == "Subtitle";
+                for (char ch : st["Language"].text())
+                    if (std::isalpha((unsigned char)ch) && t.lang.size() < 8) t.lang += char(std::tolower((unsigned char)ch));
+                t.title = st["DisplayTitle"].text();
+                if (t.title.empty()) t.title = st["Title"].text();
+                if (t.title.size() > 80) t.title.resize(80);
+                t.is_default = st["IsDefault"].b || (!t.subtitle && t.index == default_audio_index);
+                t.forced = st["IsForced"].b;
+                x.tracks.push_back(std::move(t));
+            }
+        }
+    }
+
     // The pictures. Jellyfin names each by the item that holds it, which
     // for a track is its album and for an episode may be its show.
     const Json& tags = it["ImageTags"];
@@ -527,6 +563,76 @@ std::vector<SearchGroup> search_paths(const std::string& text, const std::string
     };
 }
 
+std::string track_query(int audio, int sub) {
+    std::string q;
+    if (audio >= 0) q += "&AudioStreamIndex=" + std::to_string(audio);
+    if (sub >= 0) q += "&SubtitleStreamIndex=" + std::to_string(sub) + "&SubtitleMethod=Encode";
+    return q;
+}
+
+std::string language_name(const std::string& code) {
+    static const char* const kNames[][2] = {
+        {"eng", "English"},   {"en", "English"},     {"jpn", "Japanese"},   {"ja", "Japanese"},
+        {"spa", "Spanish"},   {"es", "Spanish"},     {"fre", "French"},     {"fra", "French"},
+        {"fr", "French"},     {"ger", "German"},     {"deu", "German"},     {"de", "German"},
+        {"ita", "Italian"},   {"it", "Italian"},     {"por", "Portuguese"}, {"pt", "Portuguese"},
+        {"rus", "Russian"},   {"ru", "Russian"},     {"chi", "Chinese"},    {"zho", "Chinese"},
+        {"zh", "Chinese"},    {"kor", "Korean"},     {"ko", "Korean"},      {"dut", "Dutch"},
+        {"nld", "Dutch"},     {"nl", "Dutch"},       {"swe", "Swedish"},    {"sv", "Swedish"},
+        {"nor", "Norwegian"}, {"nob", "Norwegian"},  {"dan", "Danish"},     {"fin", "Finnish"},
+        {"pol", "Polish"},    {"pl", "Polish"},      {"tur", "Turkish"},    {"ara", "Arabic"},
+        {"hin", "Hindi"},     {"heb", "Hebrew"},     {"gre", "Greek"},      {"ell", "Greek"},
+        {"cze", "Czech"},     {"ces", "Czech"},      {"hun", "Hungarian"},  {"tha", "Thai"},
+        {"vie", "Vietnamese"}, {"ind", "Indonesian"}, {"ukr", "Ukrainian"}, {"und", "Unknown language"},
+    };
+    for (const auto& n : kNames)
+        if (code == n[0]) return n[1];
+    return code;
+}
+
+std::string track_label(const Track& t) {
+    std::string s = t.title;
+    if (s.empty()) s = t.lang.empty() ? "Track " + std::to_string(t.index) : language_name(t.lang);
+    if (t.forced && s.find("orced") == std::string::npos) s += " (forced)";
+    return s;
+}
+
+int track_for_language(const std::vector<Track>& tracks, bool subtitle, const std::string& lang) {
+    if (lang.empty()) return -1;
+    int best = -1, best_score = -1;
+    for (const Track& t : tracks) {
+        if (t.subtitle != subtitle || t.lang != lang) continue;
+        int score = (t.is_default ? 2 : 0) + (subtitle && !t.forced ? 4 : 0);
+        if (score > best_score) {
+            best = t.index;
+            best_score = score;
+        }
+    }
+    return best;
+}
+
+int default_audio(const std::vector<Track>& tracks) {
+    int first = -1;
+    for (const Track& t : tracks) {
+        if (t.subtitle) continue;
+        if (t.is_default) return t.index;
+        if (first < 0) first = t.index;
+    }
+    return first;
+}
+
+int next_track(const std::vector<Track>& tracks, bool subtitle, int current) {
+    std::vector<int> choices;
+    if (subtitle) choices.push_back(kSubOff);
+    for (const Track& t : tracks)
+        if (t.subtitle == subtitle) choices.push_back(t.index);
+    if (choices.empty()) return current;
+    if (!subtitle && current < 0) current = default_audio(tracks);
+    for (size_t i = 0; i < choices.size(); ++i)
+        if (choices[i] == current) return choices[(i + 1) % choices.size()];
+    return choices[subtitle && choices.size() > 1 ? 1 : 0];
+}
+
 std::string image_path(const Pic& pic, int w, int h) {
     if (!safe_id(pic.id) || w <= 0 || h <= 0 || w > 2000 || h > 2000) return "";
     if (pic.type != "Primary" && pic.type != "Thumb" && pic.type != "Backdrop") return "";
@@ -572,6 +678,119 @@ bool parse_item(const std::string& json, Item& out) {
     return true;
 }
 
+// ---- Quick Connect ----------------------------------------------------------
+
+namespace {
+
+// A plain http(s) address: no spaces, no control characters, not too long.
+bool plain_address(const std::string& a) {
+    if (a.size() > 200) return false;
+    if (a.compare(0, 7, "http://") != 0 && a.compare(0, 8, "https://") != 0) return false;
+    for (unsigned char ch : a)
+        if (ch <= 0x20 || ch >= 0x7f || ch == '"' || ch == '\\' || ch == '\'') return false;
+    return true;
+}
+
+std::string no_space(const std::string& s) {
+    std::string o;
+    for (char ch : s)
+        if (!std::isspace((unsigned char)ch)) o += ch;
+    while (!o.empty() && o.back() == '/') o.pop_back();
+    return o;
+}
+
+}  // namespace
+
+bool parse_discovery(const std::string& json, Server& out) {
+    Json j;
+    if (!Parser(json).parse(j) || j.type != Json::Object) return false;
+    Server s;
+    s.address = no_space(j["Address"].text());
+    s.name = j["Name"].text();
+    s.id = j["Id"].text();
+    if (!plain_address(s.address)) return false;
+    if (s.name.size() > 60) s.name.resize(60);
+    if (s.id.size() > 64) s.id.resize(64);
+    if (s.name.empty()) s.name = "Jellyfin";
+    out = std::move(s);
+    return true;
+}
+
+std::vector<std::string> server_candidates(const std::string& typed) {
+    std::string s = no_space(typed);
+    if (s.empty()) return {};
+    if (s.find("://") != std::string::npos) {
+        if (!plain_address(s)) return {};
+        return {s};
+    }
+    auto slash = s.find('/');
+    std::string host = s.substr(0, slash), path = slash == std::string::npos ? "" : s.substr(slash);
+    bool has_port = host.rfind(':') != std::string::npos && host.back() != ']';
+    std::vector<std::string> v;
+    if (has_port) {
+        v.push_back("https://" + host + path);
+        v.push_back("http://" + host + path);
+    } else {
+        v.push_back("https://" + host + path);
+        v.push_back("https://" + host + ":8920" + path);
+        v.push_back("http://" + host + ":8096" + path);
+    }
+    std::vector<std::string> ok;
+    for (auto& a : v)
+        if (plain_address(a)) ok.push_back(a);
+    return ok;
+}
+
+bool parse_public_info(const std::string& json, std::string& name) {
+    Json j;
+    if (!Parser(json).parse(j) || j.type != Json::Object || j["Id"].text().empty()) return false;
+    name = j["ServerName"].text();
+    if (name.size() > 60) name.resize(60);
+    return true;
+}
+
+bool parse_quick_connect(const std::string& json, QuickConnect& out) {
+    Json j;
+    if (!Parser(json).parse(j) || j.type != Json::Object) return false;
+    QuickConnect q;
+    q.secret = j["Secret"].text();
+    q.code = j["Code"].text();
+    q.authenticated = j["Authenticated"].b;
+    if (!safe_token(q.secret)) return false;
+    // The code is shown and typed: digits (and letters, should a server send them).
+    if (q.code.empty() || q.code.size() > 12) return false;
+    for (unsigned char ch : q.code)
+        if (!std::isalnum(ch)) return false;
+    out = std::move(q);
+    return true;
+}
+
+bool parse_auth(const std::string& json, std::string& token, std::string& user_id, std::string& user) {
+    Json j;
+    if (!Parser(json).parse(j) || j.type != Json::Object) return false;
+    const std::string& t = j["AccessToken"].text();
+    const std::string& id = j["User"]["Id"].text();
+    if (!safe_token(t) || !safe_token(id)) return false;
+    token = t;
+    user_id = id;
+    user = j["User"]["Name"].text();
+    if (user.size() > 60) user.resize(60);
+    return true;
+}
+
+std::string quick_connect_page(const std::string& server, const std::string& code) {
+    return server + "/web/#/quickconnect?code=" + url_encode(code);
+}
+
+std::string spaced_code(const std::string& code) {
+    if (code.size() != 6) return code;
+    return code.substr(0, 3) + " " + code.substr(3);
+}
+
+std::string quick_connect_body(const std::string& secret) {
+    return "{\"Secret\":\"" + (safe_token(secret) ? secret : std::string()) + "\"}";
+}
+
 std::string status_error(int status) {
     if (status == 0) return "Can't reach the server";
     if (status == 401) return "Signed out by the server; sign in again";
@@ -585,7 +804,12 @@ std::string status_error(int status) {
 
 #ifdef __EMSCRIPTEN__
 
-// The browser simulator has no processes and no server.
+// The browser simulator has no processes, no sockets and no server.
+std::vector<Server> discover_servers(int, const std::string&) { return {}; }
+Reply http_post_json(const std::string&, const std::string&, const std::string&, const std::string&,
+                     std::atomic<int>*) {
+    return Reply{};
+}
 std::vector<Reply> http_get_all(const std::vector<std::string>& urls, const std::string&, const std::string&,
                                 std::atomic<int>*, int) {
     return std::vector<Reply>(urls.size());
@@ -622,6 +846,31 @@ std::string header_file(const std::string& dir, const std::string& auth) {
         return "";
     }
     return path;
+}
+
+// A file only you can read holding text. "" if it can't be made.
+std::string private_text(const std::string& dir, const char* what, const std::string& text) {
+    std::string path = scratch_name(dir, what);
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return "";
+    bool ok = write(fd, text.data(), text.size()) == ssize_t(text.size());
+    close(fd);
+    if (!ok) {
+        unlink(path.c_str());
+        return "";
+    }
+    return path;
+}
+
+// A value in curl's config file: quoted, with \ and " escaped.
+std::string curl_quote(const std::string& v) {
+    std::string o = "\"";
+    for (char ch : v) {
+        if (ch == '\\' || ch == '"') o += '\\';
+        if (ch == '\n' || ch == '\r') continue;
+        o += ch;
+    }
+    return o + "\"";
 }
 
 bool read_small_file(const std::string& path, std::string& out) {
@@ -694,19 +943,29 @@ std::vector<Reply> http_get_all(const std::vector<std::string>& urls, const std:
     // Each reply's number and status on a line of its own: with several
     // going at once they finish in any order.
     args.insert(args.end(), {"--parallel", "--parallel-max", "4", "-w", "%{urlnum} %{http_code}\\n"});
+    // The addresses go in a file only you can read, like the token: some
+    // carry a secret (Quick Connect's), and a command line is there for any
+    // program to read.
     std::vector<std::string> files;
+    std::string config;
     for (const std::string& url : urls) {
         files.push_back(scratch_name(dir, "r"));
         // Only ever an http(s) address: nothing curl could take for an option or a file.
         if (url.compare(0, 7, "http://") != 0 && url.compare(0, 8, "https://") != 0) {
-            for (auto& f : files) unlink(f.c_str());
             unlink(headers.c_str());
             return replies;
         }
-        args.insert(args.end(), {"-o", files.back(), "--url", url});
+        config += "url = " + curl_quote(url) + "\noutput = " + curl_quote(files.back()) + "\n";
     }
+    std::string cfg = private_text(dir, "u", config);
+    if (cfg.empty()) {
+        unlink(headers.c_str());
+        return replies;
+    }
+    args.insert(args.end(), {"--config", cfg});
     std::string printed = run_curl(args, pid);
     unlink(headers.c_str());
+    unlink(cfg.c_str());
     size_t at = 0;
     while (at < printed.size()) {
         size_t nl = printed.find('\n', at);
@@ -724,6 +983,87 @@ std::vector<Reply> http_get_all(const std::vector<std::string>& urls, const std:
         unlink(files[i].c_str());
     }
     return replies;
+}
+
+std::vector<Server> discover_servers(int wait_ms, const std::string& target) {
+    std::vector<Server> found;
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return found;
+    int on = 1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, sizeof on);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(7359);
+    to.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+    if (!target.empty()) {
+        auto colon = target.rfind(':');
+        std::string host = target.substr(0, colon);
+        int port = colon == std::string::npos ? 7359 : std::atoi(target.c_str() + colon + 1);
+        if (inet_pton(AF_INET, host.c_str(), &to.sin_addr) != 1 || port <= 0 || port > 65535) {
+            close(fd);
+            return found;
+        }
+        to.sin_port = htons(uint16_t(port));
+    }
+    static const char kAsk[] = "who is JellyfinServer?";
+    auto ask = [&] { sendto(fd, kAsk, sizeof kAsk - 1, 0, reinterpret_cast<sockaddr*>(&to), sizeof to); };
+    auto now_ms = [] {
+        timeval tv{};
+        gettimeofday(&tv, nullptr);
+        return int64_t(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+    };
+    ask();
+    const int64_t start = now_ms(), end = start + wait_ms;
+    bool asked_again = false;
+    while (true) {
+        int64_t left = end - now_ms();
+        if (left <= 0) break;
+        // Once more half-way: a broadcast can be lost on Wi-Fi.
+        if (!asked_again && now_ms() - start >= wait_ms / 2) {
+            asked_again = true;
+            ask();
+        }
+        pollfd p{fd, POLLIN, 0};
+        int r = ::poll(&p, 1, int(std::min<int64_t>(left, asked_again ? left : wait_ms / 2)));
+        if (r <= 0) continue;
+        char buf[2048];
+        ssize_t n = recv(fd, buf, sizeof buf, 0);
+        if (n <= 0) continue;
+        Server s;
+        if (!parse_discovery(std::string(buf, size_t(n)), s)) continue;
+        bool seen = false;
+        for (const Server& f : found)
+            if ((!s.id.empty() && f.id == s.id) || f.address == s.address) seen = true;
+        if (!seen && found.size() < 16) found.push_back(std::move(s));
+    }
+    close(fd);
+    return found;
+}
+
+Reply http_post_json(const std::string& url, const std::string& auth, const std::string& body,
+                     const std::string& dir, std::atomic<int>* pid) {
+    Reply r;
+    if (url.compare(0, 7, "http://") != 0 && url.compare(0, 8, "https://") != 0) return r;
+    std::string headers = header_file(dir, auth);
+    if (headers.empty()) return r;
+    std::string data = scratch_name(dir, "b"), out = scratch_name(dir, "r");
+    int fd = open(data.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    bool ok = fd >= 0 && write(fd, body.data(), body.size()) == ssize_t(body.size());
+    if (fd >= 0) close(fd);
+    if (ok) {
+        std::vector<std::string> args = curl_base(headers, 12);
+        std::string cfg = private_text(dir, "u", "url = " + curl_quote(url) + "\noutput = " + curl_quote(out) + "\n");
+        args.insert(args.end(), {"-H", "Content-Type: application/json", "--data-binary", "@" + data, "-w",
+                                 "%{http_code}", "--config", cfg});
+        std::string printed = cfg.empty() ? std::string() : run_curl(args, pid);
+        if (!cfg.empty()) unlink(cfg.c_str());
+        r.status = std::atoi(printed.c_str());
+        if (r.status >= 200 && r.status < 300 && !read_small_file(out, r.body)) r.status = 0;
+    }
+    unlink(headers.c_str());
+    unlink(data.c_str());
+    unlink(out.c_str());
+    return r;
 }
 
 Reply http_send(const std::string& method, const std::string& url, const std::string& auth,

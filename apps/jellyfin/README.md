@@ -17,8 +17,54 @@ there, you're still signed in here.
 
 ## Sign in
 
-Open **Jellyfin** and press **Enter** on **Sign in**. Three questions, as in
-Jellyfin's own apps:
+There are two ways: with a code you approve on your phone (no password typed
+on the Cardputer), or with your user name and password.
+
+### With a code (Quick Connect)
+
+Open **Jellyfin** and press **Enter** on **Sign in**, as you would on
+Jellyfin's TV apps:
+
+1. **Pick your server.** The Cardputer asks the network for Jellyfin servers
+   (Jellyfin's own discovery, which every server answers on its local
+   network) and lists the ones that answer, by name, with the last one you
+   used. **Type an address** is there for a server that isn't on this network,
+   such as one over Tailscale; an address is looked for as described under
+   *With a password*.
+2. **Approve the code.** The Cardputer shows a six-digit code and a QR code.
+   Scan the QR code with your phone to open your server's Quick Connect page,
+   or open Jellyfin on your phone (or any browser where you are signed in) and
+   go to **Settings > Quick Connect**; enter the code and approve it.
+3. The Cardputer notices within two seconds and signs in as you.
+
+```
+ [=] jellyfin
+ +-----------+  Approve this code
+ | ▓▓ ▓ ▓▓▓▓ |  726 296
+ | ▓ QR ▓▓ ▓ |  Scan it with your phone, or enter
+ | ▓▓▓ ▓ ▓▓▓ |  it in Jellyfin: Settings > Quick
+ +-----------+  Connect
+                Waiting... Living room (http)
+ Esc Cancel   R New code   P Password
+```
+
+- Quick Connect must be on in the server's Dashboard (**General**, *Enable
+  Quick Connect*); it is on in a new server. When it is off, the Cardputer
+  says so, and **P** signs in with a password instead.
+- A code lasts a few minutes. When it has expired, **R** asks for a new one.
+- The code is all the server shows; the secret the Cardputer asks with never
+  leaves it, and like the token it is handed to curl in a file only you can
+  read, never on a command line.
+- Your phone's web browser can open the QR code's page only on a network that
+  reaches the server (at home, or over Tailscale); the code typed into
+  Jellyfin's app works from anywhere you are signed in.
+- The QR code opens the Quick Connect page with the code in its address; if
+  your server's web app doesn't fill it in, type the six digits there.
+
+### With a password
+
+On the sign-in screen, press **P** (or pick **Sign in with a password** in the
+server list). Three questions, as in Jellyfin's own apps:
 
 - **Server address**: its name or address. For a bare name such as `nas` or
   `192.168.1.20`, the Cardputer looks for the server over **https** first
@@ -243,15 +289,16 @@ converts anything else to mp3.
 
 A film, an episode or a video opens its **page** first, as in Jellyfin's own
 apps: the poster or still, the year, how long it is, its rating, whether you
-have watched it, and its description.
+have watched it, its description and, when it has more than one language or
+any subtitles, which it will play with.
 
 ```
  < Sintel
  +------+  Sintel
  |      |  2010 · 15m · PG · 7.4 / 10
  |poster|  A lonely young woman, Sintel, helps and
- |      |  befriends a dragon, whom she calls Scales...
- +------+
+ +------+  befriends a dragon, whom she calls...
+ ♫ Japanese - AAC - Stereo    CC English - SUBRIP
  [> Resume 5:00] [Restart] [Watched] [Favourite]
 ```
 
@@ -261,13 +308,44 @@ have watched it, and its description.
 | Left / Right | Choose a button |
 | Space | Play, or resume |
 | R | From the start |
+| A | Choose the audio language, from a list |
+| C | Choose subtitles (or Off), from a list |
 | W | Mark as watched, or not |
 | V | Add to favourites, or take off |
 | Backspace or Esc | Back |
 
-The video plays across the app area above the soft-key bar (16:9 fills
-242 x 136 pixels), with the sound on the speaker, the headphone jack or
-Bluetooth, whichever music would use.
+### Languages and subtitles
+
+The page lists the video's audio tracks and subtitles as the server names
+them (*English - AAC - Stereo*, *Spanish - SUBRIP*); subtitles marked
+*signs only* are the forced ones, for signs and foreign-language lines.
+
+- **The server burns the subtitles into the picture.** Any kind of subtitle
+  works this way (text or picture subtitles from a disc), on the Cardputer's
+  screen and on a TV alike. It means the server converts the video while you
+  watch, which a server that would otherwise pass the file through has to do
+  then.
+- **Your choice is kept, by language.** Pick Japanese audio and English
+  subtitles once, and the next film or episode that has them starts with
+  them, as Jellyfin's own apps remember a choice. Pick Off and subtitles stay
+  off.
+- A video started straight from Continue Watching or Next Up asks the server
+  for its tracks first, so the same choice applies to it.
+- **While it plays**, A steps to the next audio track and C to the next
+  subtitles (Off, each one, Off again). The video starts again from where it
+  was with the new choice, after a moment of loading, and the new choice is
+  kept the same way.
+
+The video has the **whole screen**, as a game does, and nothing else is on
+it while it plays: no status bar, no soft-key bar, no controls. A 16:9 picture
+fills 302 x 170 pixels (about 1.6 times what it had above the bars), with
+thin black edges at the sides; a wider film uses the full width. The sound is
+on the speaker, the headphone jack or Bluetooth, whichever music would use.
+
+**Press any key** and the info bar comes up over the bottom of the picture for
+three seconds: the title, a progress line, play or pause, the time and the
+volume. The key does its job too (Left still goes back 10 seconds). Paused,
+the info bar stays up and also lists the keys.
 
 | Key, while it plays | Does |
 | --- | --- |
@@ -276,12 +354,14 @@ Bluetooth, whichever music would use.
 | Fn + W / Fn + E | Back 10 / forward 30 seconds |
 | Down / Up | Back / forward a minute |
 | R | From the start |
+| A | The next audio track |
+| C | The next subtitles (Off, each one, Off again) |
 | + / - | Volume |
 | M | Play it on the TV, or back on this screen ([On a TV](#on-a-tv)); in Dock mode, on the monitor's desktop |
 | Esc or S | Stop |
 
-Any key shows the title, time and progress for three seconds; they stay up
-while paused or loading.
+The info bar also stays up while loading. Tab still opens the menu, and 0
+the key sheet; messages such as *Resuming at 12:34* show on the picture.
 
 - **Continue Watching** on the home screen picks up where you stopped, on
   whichever device that was.
@@ -314,6 +394,9 @@ time and the volume; the TV shows mpv's progress bar when you pause or seek.
 - If the TV can't be used (Dock mode has the port, mpv can't start on it), the
   video plays on the built-in screen and a note says why. It doesn't try the
   TV by itself again until it is plugged in again.
+- If the TV stays blank (mpv runs, but no picture has come after 45 seconds,
+  which is long enough for a server to start converting a film), the app
+  gives up on the TV the same way, with what went wrong.
 - The Cardputer's screen may go off while the TV plays. Turning it face down
   doesn't pause a video on the TV.
 - Sound stays on the Cardputer's speaker, headphones or Bluetooth, like the
@@ -328,11 +411,24 @@ there. While a video is open the app says the HDMI port is its own
 (`$XDG_RUNTIME_DIR/zeroos-hdmi-app`), so ZeroShell doesn't open Dock when the
 TV is plugged in. That needs a ZeroOS newer than 0.5.1. On an older one,
 plugging in during a video opens Dock; with the TV plugged in first, any
-ZeroOS works. mpv's errors go to `$XDG_RUNTIME_DIR/zeroos-tv-video.log`.
+ZeroOS works. mpv is told the HDMI connector by name (`HDMI-A-1`): the same
+card has a composite TV-out, which mpv would otherwise take when it looks
+connected.
+
+**If the TV stays blank**, mpv's messages for the last video on the TV (its
+warnings and errors, and which output, mode and decoder it used) are in
+`$XDG_RUNTIME_DIR/zeroos-tv-video.log`. On the Cardputer, in **Terminal**:
+
+```sh
+cat /run/user/$(id -u)/zeroos-tv-video.log
+```
 
 **To confirm on a device:** the picture on a real TV (720p and 1080p-only
 ones), that mpv's GPU output starts on the vc4 card while ZeroShell holds the
-LCD, how smooth 720p is, and plugging in and out during a video.
+LCD, how smooth 720p is, and plugging in and out during a video. One report so
+far (2.4.0): the TV found a signal but stayed blank while the Cardputer said
+"Playing on the TV"; 2.5.1 names the connector, gives up after 45 s and keeps
+a fuller log, to find out why.
 
 ### What the server sends
 
@@ -366,16 +462,19 @@ libraries, Continue Watching, what is new in a library).
 
 ## Limits
 
-- No subtitle or audio track choice (the server's defaults are used).
+- Subtitles are burned in by the server, not drawn by the Cardputer, so
+  changing them restarts the stream from where it was.
 - Music can't be fast-forwarded or rewound within a track (ZeroShell's player
   has no seek for streams yet); video can.
 - No photos, e-books or Live TV; people and genres aren't in the search.
 - Video needs Wi-Fi that keeps up with about 1 Mbit/s.
 - Names in scripts the built-in font lacks (Chinese, Japanese, Cyrillic...)
   show as boxes.
-- Signing in still waits for the server with the screen still (up to about
-  12 seconds if it doesn't answer). Everything after that is fetched in the
-  background.
+- Signing in with a password still waits for the server with the screen
+  still (up to about 12 seconds if it doesn't answer). Quick Connect, and
+  everything after signing in, is fetched in the background.
+- Finding servers on the network uses a broadcast, which doesn't cross
+  Tailscale or a VPN: type the address there.
 - Favourite artists aren't in **Favourites** (albums, tracks, films, shows,
   episodes, playlists and collections are).
 - **Not yet tried against a real Jellyfin server or on the device.** The
@@ -419,8 +518,11 @@ Tests, all run in CI:
   what it drew: the token in every request's header and in no address, the
   covers on the screen and kept for the next visit, a library of 230 in three
   pages, one search request for each kind of thing, playing a track opening
-  the player with its cover and the queue picking another, a favourite reaching the
-  server, signing out, a refused token, and a server from before 10.9.
+  the player with its cover and the queue picking another, a film's languages
+  and subtitles listed and the choice kept, a favourite reaching the
+  server, signing out, a refused token, a server from before 10.9, and signing
+  in with Quick Connect (the server found on the network, a code approved, and
+  no secret ever on curl's command line).
 
 To try the app on a PC without a server, run the stand-in and sign in to it
 from the simulator (any user, password `secret`):

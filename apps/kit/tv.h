@@ -56,12 +56,26 @@ struct TvVideoOptions {
     std::string url;          // a file or an http(s) address
     std::string include;      // an mpv options file (a sign-in header...), or ""
     int start_s = 0;          // where to start
+    // How long the first picture may take (a server converting the video
+    // takes a while) before open() is taken to have failed: the state then
+    // says why, with what mpv logged.
+    int first_picture_s = 45;
 };
 
-// The program and its arguments for a video on `card`, controlled through
-// the socket at `ipc`, in `mode` ("" for the TV's own).
-std::vector<std::string> tv_mpv_args(const std::string& card, const std::string& mode, const std::string& ipc,
-                                     const TvVideoOptions& o);
+// The HDMI connector's name for mpv, from its sysfs name: "card1-HDMI-A-1" ->
+// "HDMI-A-1". "" if it isn't one.
+std::string tv_connector_name(const std::string& sysfs_name);
+
+// The program and its arguments for a video on `card`'s `connector`
+// ("HDMI-A-1": the card has other outputs, such as composite TV-out, and mpv
+// would take the first that looks connected), controlled through the socket
+// at `ipc`, in `mode` ("" for the TV's own).
+std::vector<std::string> tv_mpv_args(const std::string& card, const std::string& connector, const std::string& mode,
+                                     const std::string& ipc, const TvVideoOptions& o);
+
+// Where mpv's messages for the last video on the TV are kept (warnings, and
+// which output and mode it used): $XDG_RUNTIME_DIR/zeroos-tv-video.log.
+std::string tv_log_file();
 
 // Apply one line mpv sent on its socket (an event or a reply) to the state.
 // Returns false for lines it doesn't understand.
@@ -95,6 +109,7 @@ private:
     void connect();
     void send(const std::string& json);
     void finish(const std::string& error);
+    std::string last_error_line() const;
 
     TvVideoState st_;
     int pid_ = -1;
@@ -102,7 +117,9 @@ private:
     std::string ipc_;
     std::string in_;           // a line mpv hasn't finished yet
     std::vector<std::string> queued_;   // commands from before the socket was up
-    unsigned started_at_ = 0;  // ms, for giving up on a socket that never comes
+    unsigned started_at_ = 0;  // ms, for giving up on a socket or a picture that never comes
+    unsigned first_picture_ms_ = 45000;
+    bool pictured_ = false;    // mpv has started playing (playback-restart) at least once
     bool ended_ = false;       // mpv said end-file
 };
 

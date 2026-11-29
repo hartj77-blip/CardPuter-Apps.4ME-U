@@ -9,6 +9,7 @@ and watched marks. It refuses anything without the sign-in token in the
 Authorization header, and writes every request to a log the test reads.
 
   fake_jellyfin.py [--port N] [--port-file F] [--log F] [--old] [--slow MS]
+                   [--discovery-port N] [--approve-after MS] [--no-quick-connect]
 
   --port N       listen on 127.0.0.1:N (default: any free port)
   --port-file F  write the port there once listening
@@ -16,12 +17,19 @@ Authorization header, and writes every request to a log the test reads.
   --old          behave like a server before 10.9: the lists under /UserViews,
                  /UserItems and /Items/Latest are only under /Users/<id>/...
   --slow MS      wait that long before every answer
+  --discovery-port N   answer Jellyfin's network discovery ("who is
+                 JellyfinServer?") on 127.0.0.1:N (UDP)
+  --approve-after MS   approve every Quick Connect code that long after it is
+                 asked for, as a phone would (default: only POST /QuickConnect/Authorize)
+  --no-quick-connect   Quick Connect turned off in the Dashboard
 
 Sign in as any user with the password "secret".
 Needs Pillow (python3-pil) for the pictures.
 """
 import argparse
 import hashlib
+import secrets
+import socket
 import io
 import json
 import re
@@ -121,6 +129,15 @@ class Library:
             if rated:
                 m["OfficialRating"] = rated
         self.find("Sintel")["UserData"]["PlaybackPositionTicks"] = ticks(300)
+        # A film with a second language and subtitles, as /Items/<id> lists them.
+        sintel = self.find("Sintel")
+        sintel["MediaSources"] = [{"Id": sintel["Id"], "DefaultAudioStreamIndex": 1, "MediaStreams": [
+            {"Type": "Video", "Index": 0, "Codec": "h264"},
+            {"Type": "Audio", "Index": 1, "Language": "eng", "DisplayTitle": "English - AAC - Stereo - Default",
+             "IsDefault": True},
+            {"Type": "Audio", "Index": 2, "Language": "jpn", "DisplayTitle": "Japanese - AAC - Stereo"},
+            {"Type": "Subtitle", "Index": 3, "Language": "eng", "DisplayTitle": "English - SUBRIP"},
+            {"Type": "Subtitle", "Index": 4, "Language": "spa", "DisplayTitle": "Spanish - SUBRIP"}]}]
         self.find("Big Buck Bunny")["UserData"]["Played"] = True
         self.find("Tears of Steel")["UserData"]["IsFavorite"] = True
 
@@ -171,6 +188,7 @@ class Library:
         out = {k: v for k, v in item.items() if not k.startswith("_")}
         if not full:
             out.pop("Overview", None)
+            out.pop("MediaSources", None)
         return out
 
     def descendants(self, parent_id, recursive):
@@ -233,6 +251,20 @@ def picture(item, kind, w, h):
     return buf.getvalue()
 
 
+QUICK = {}   # secret -> {"code", "authenticated", "at"}
+QUICK_LOCK = threading.Lock()
+
+
+def quick_state(secret):
+    """A pending request, approved once --approve-after has passed."""
+    with QUICK_LOCK:
+        q = QUICK.get(secret)
+        if q and not q["authenticated"] and Handler.opts.approve_after and \
+                time.time() - q["at"] >= Handler.opts.approve_after / 1000:
+            q["authenticated"] = True
+        return dict(q) if q else None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     lib = None
@@ -282,6 +314,29 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        if u.path == "/QuickConnect/Initiate":
+            if self.opts.no_quick_connect:
+                return self.send(401, {})
+            if "DeviceId=" not in self.headers.get("Authorization", ""):
+                return self.send(400, {})
+            secret = secrets.token_hex(32)
+            code = "%06d" % secrets.randbelow(1000000)
+            with QUICK_LOCK:
+                QUICK[secret] = {"code": code, "authenticated": False, "at": time.time()}
+            return self.send(200, {"Secret": secret, "Code": code, "Authenticated": False,
+                                   "DeviceId": "x", "DeviceName": "Cardputer Zero", "AppName": "ZeroOS"})
+        if u.path == "/Users/AuthenticateWithQuickConnect":
+            try:
+                secret = json.loads(body or b"{}").get("Secret", "")
+            except ValueError:
+                secret = ""
+            q = quick_state(secret)
+            if not q or not q["authenticated"]:
+                return self.send(400, {})
+            with QUICK_LOCK:
+                QUICK.pop(secret, None)   # a secret is good for one token
+            return self.send(200, {"AccessToken": TOKEN, "ServerId": SERVER_ID,
+                                   "User": {"Id": USER_ID, "Name": "quickuser"}})
         if u.path == "/Users/AuthenticateByName":
             try:
                 who = json.loads(body or b"{}")
@@ -293,6 +348,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "User": {"Id": USER_ID, "Name": who["Username"]}})
         if not self.signed_in():
             return self.send(401, {})
+        if u.path == "/QuickConnect/Authorize":   # the phone, signed in, approves a code
+            code = parse_qs(u.query).get("code", [""])[0]
+            with QUICK_LOCK:
+                hits = [q for q in QUICK.values() if q["code"] == code]
+                for q in hits:
+                    q["authenticated"] = True
+            return self.send(200 if hits else 404, b"true" if hits else b"false")
         m = re.fullmatch(r"/(UserFavoriteItems|UserPlayedItems)/([0-9a-f]{32})", u.path)
         if m and m.group(2) in self.lib.items:
             with self.lib.lock:
@@ -315,6 +377,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/System/Info/Public":
             return self.send(200, {"Id": SERVER_ID, "ServerName": "Stand-in", "Version": "12.4.0",
                                    "ProductName": "Jellyfin Server", "StartupWizardCompleted": True})
+        if path == "/QuickConnect/Enabled":
+            return self.send(200, b"false" if self.opts.no_quick_connect else b"true")
+        if path == "/QuickConnect/Connect":
+            q = quick_state(q_secret := parse_qs(u.query).get("secret", [""])[0])
+            if not q:
+                return self.send(404, {})
+            return self.send(200, {"Secret": q_secret, "Code": q["code"], "Authenticated": q["authenticated"]})
         if not self.signed_in():
             return self.send(401, {})
 
@@ -425,6 +494,18 @@ class Handler(BaseHTTPRequestHandler):
         self.page(rows, q)
 
 
+def discovery(udp_port, http_port):
+    """Answers Jellyfin's network discovery, as a server does on UDP 7359."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", udp_port))
+    while True:
+        data, peer = s.recvfrom(256)
+        if b"who is jellyfinserver?" in data.lower():
+            reply = {"Address": f"http://127.0.0.1:{http_port}", "Id": SERVER_ID, "Name": "Stand-in",
+                     "EndpointAddress": None}
+            s.sendto(json.dumps(reply).encode(), peer)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=0)
@@ -432,6 +513,9 @@ def main():
     ap.add_argument("--log")
     ap.add_argument("--old", action="store_true")
     ap.add_argument("--slow", type=int, default=0)
+    ap.add_argument("--discovery-port", type=int, default=0)
+    ap.add_argument("--approve-after", type=int, default=0)
+    ap.add_argument("--no-quick-connect", action="store_true")
     opts = ap.parse_args()
     Handler.lib = Library()
     Handler.opts = opts
@@ -441,6 +525,8 @@ def main():
     if opts.port_file:
         with open(opts.port_file, "w") as f:
             f.write(str(port))
+    if opts.discovery_port:
+        threading.Thread(target=discovery, args=(opts.discovery_port, port), daemon=True).start()
     print(f"stand-in Jellyfin on http://127.0.0.1:{port}  (any user, password: secret)", file=sys.stderr, flush=True)
     try:
         server.serve_forever()

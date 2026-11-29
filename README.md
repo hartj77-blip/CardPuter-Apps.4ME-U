@@ -3,10 +3,11 @@
 The apps for [ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U), the operating system
 for the M5Stack Cardputer Zero.
 
-ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi and
-Bluetooth) and **Update**. That's
+ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
+Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 28 packages, from a clock to a software-defined radio. You install
+repository, one folder per app: 29 apps, from a clock to a software-defined radio (plus Battery,
+kept only for ZeroOS older than 0.9.1, where it isn't yet part of Settings). You install
 them from the **Apps** app on the device, and each one is versioned and released on its own, so
 updating one app never touches another.
 
@@ -33,21 +34,95 @@ apps build on.
 | [emu-cardputer-os.4me-u](https://github.com/hartj77-blip/emu-cardputer-os.4me-u) | The browser emulator: the real home screen and apps compiled to WebAssembly, [running here](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) |
 | [M5Stack's app store](https://github.com/CardputerZero/packages) | Not ours: about 190 community apps made for M5's own launcher, which ZeroOS can install too. [Which ones work on ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/M5-APPS.md) |
 
+## Watch the apps guide
+
+A 4-minute video on everything in this README that you do on the device or publish yourself,
+recorded in the [browser simulator](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) with
+every key press shown:
+
+- **Using Apps**: the list and what its labels mean, showing one source at a time, installing,
+  **Update all**, and removing an app
+- **Apps from M5Stack's store**, and doing all of it from a terminal with `zeroos-apps`
+- **Your own sources**: what a source can be, adding a GitHub repo, putting sources in order and
+  removing one, and what you trust when you add one
+- **Publishing your own apps**: starting from this repository, publishing the files yourself, or
+  packaging a standalone program the M5 way
+- **Troubleshooting**
+
+[![The ZeroOS apps guide: a 4-minute video](docs/video/apps-guide.jpg)](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4)
+
+New to ZeroOS? Start with the OS's
+[install and use video](https://github.com/hartj77-blip/CardPuter-OS.4ME-U#install).
+
+## How to
+
+Short clips of each thing you do in **Apps** on the Cardputer. In each one the key being pressed
+is shown large on the right and lights up on the keyboard. They are recorded in the
+[browser simulator](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/), which runs the same
+code. Open Apps by typing `apps` on the home screen and pressing Enter; it needs an internet
+connection.
+
+### Find your way around Apps
+
+Every source's apps are in one list. A tick means installed, **Update** means a newer version is
+waiting, and **M5** marks [M5Stack's store](#apps-from-m5stacks-app-store). On the **Source** row,
+Fn + C shows one source at a time. **Tab** opens the menu: U updates everything, R looks for new
+apps, P manages your sources.
+
+![The Apps list; Fn + C on the Source row shows one source at a time; Tab opens the menu](docs/gifs/browse.gif)
+
+### Install a new app
+
+Type part of its name to filter the list, press Enter for its details, and Enter again to
+install it. It downloads, installs whatever it needs from Debian and appears on the home screen.
+
+![Typing comp filters to Compass; Enter shows its details; Enter installs it](docs/gifs/install.gif)
+
+### Update every app
+
+Row 2, **Update all**, counts the apps with a newer version. Press **2** (or Ctrl + U) to update
+them all.
+
+![Pressing 2 runs Update all; when it finishes it says Apps updated](docs/gifs/update-all.gif)
+
+### Remove an app
+
+Open its details, then **Tab** and **D** (Remove), and confirm with Enter. The extra software it
+brought goes too, unless another app still needs it.
+
+![Car details, Tab, D for Remove, Enter to confirm: Car is removed](docs/gifs/remove.gif)
+
+### Add your own source
+
+**Tab**, then **P** opens Sources, most trusted first: if two sources offer an app with the same
+id, the higher one wins. **Add a GitHub repo** takes an `owner/name` whose newest release holds a
+`zeroos-apps.index`. It asks for your password, because a source's apps can run anything on the
+device, and adds it at the bottom. On a source, Tab then K moves it up, J down and D removes it.
+[What a source can be](#run-your-own-app-repository), and how to publish your own.
+
+![Tab, P opens Sources; 4 is Add a GitHub repo; typing jo/weather-apps, Enter, the password, Enter adds it at the bottom](docs/gifs/add-a-source.gif)
+
 ## Contents
 
-1. [Status: what is tested and what isn't](#status-what-is-tested-and-what-isnt)
-2. [Install an app](#install-an-app)
+1. [How to](#how-to)
+   - [Find your way around Apps](#find-your-way-around-apps)
+   - [Install a new app](#install-a-new-app)
+   - [Update every app](#update-every-app)
+   - [Remove an app](#remove-an-app)
+   - [Add your own source](#add-your-own-source)
+2. [Status: what is tested and what isn't](#status-what-is-tested-and-what-isnt)
+3. [Install an app](#install-an-app)
    - [Apps from M5Stack's app store](#apps-from-m5stacks-app-store)
-3. [The apps](#the-apps)
+4. [The apps](#the-apps)
    - [Everyday](#everyday)
    - [Music, pictures and games](#music-pictures-and-games)
    - [Networks and other computers](#networks-and-other-computers)
    - [Extra hardware](#extra-hardware)
    - [Code and AI](#code-and-ai)
-4. [Where your files go](#where-your-files-go)
-5. [What keeps running after you leave an app](#what-keeps-running-after-you-leave-an-app)
-6. [Troubleshooting](#troubleshooting)
-7. [How it works](#how-it-works)
+5. [Where your files go](#where-your-files-go)
+6. [What keeps running after you leave an app](#what-keeps-running-after-you-leave-an-app)
+7. [Troubleshooting](#troubleshooting)
+8. [How it works](#how-it-works)
    - [An app is a module](#an-app-is-a-module)
    - [What an app can use](#what-an-app-can-use)
    - [One app, several tools: the kit](#one-app-several-tools-the-kit)
@@ -56,15 +131,15 @@ apps build on.
    - [The index](#the-index)
    - [App levels: staying compatible with ZeroOS](#app-levels-staying-compatible-with-zeroos)
    - [How a release is made](#how-a-release-is-made)
-8. [Security and what you are trusting](#security-and-what-you-are-trusting)
-9. [Testing](#testing)
-10. [Repository layout](#repository-layout)
-11. [Building it yourself](#building-it-yourself)
-12. [Work on an app](#work-on-an-app)
-13. [Write a new app](#write-a-new-app)
-14. [Run your own app repository](#run-your-own-app-repository)
-15. [The pinned OS](#the-pinned-os)
-16. [Licence and third-party code](#licence-and-third-party-code)
+9. [Security and what you are trusting](#security-and-what-you-are-trusting)
+10. [Testing](#testing)
+11. [Repository layout](#repository-layout)
+12. [Building it yourself](#building-it-yourself)
+13. [Work on an app](#work-on-an-app)
+14. [Write a new app](#write-a-new-app)
+15. [Run your own app repository](#run-your-own-app-repository)
+16. [The pinned OS](#the-pinned-os)
+17. [Licence and third-party code](#licence-and-third-party-code)
 
 ## Status: what is tested and what isn't
 
@@ -78,7 +153,8 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, RF Tools' DSP, Router's script) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
 | Hardware add-ons: GPS module, Cap LoRa-1262, LED strip, RTL-SDR dongle, USB stick mode in a car, USB networking to a laptop | Not checked on a device yet. Each app's README has a "to confirm" list |
@@ -90,9 +166,12 @@ version (**Apps**, the app's page) and your ZeroOS version (`cat /etc/zeroos-rel
 
 ## Install an app
 
-On the Cardputer, open **Apps**, pick one and press **Enter**. The app downloads, installs with
-whatever it needs from Debian, and appears on the home screen. Press **U** in Apps to update every
-app that has a newer version (**Tab > U**, or **Ctrl + U**). Removing an app from Apps also removes the extra software it
+[The apps guide video](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4) shows everything in this section.
+
+On the Cardputer, open **Apps**, pick one, press **Enter** for its details and **Enter** again to
+install it. The app downloads, installs with
+whatever it needs from Debian, and appears on the home screen. To update every app that has a newer
+version, pick **Update all** at the top of Apps, or press **Tab > U** (or **Ctrl + U**). Removing an app from Apps also removes the extra software it
 brought, unless another app still needs it.
 
 Apps come from this repository's
@@ -105,7 +184,7 @@ README.
 from here, so you can remove and reinstall them like any other.
 
 If your device doesn't list this repository yet (ZeroOS 0.3.4 and older), add it once:
-**Apps > S > Add a GitHub repo**, and type `hartj77-blip/CardPuter-Apps.4ME-U`. Or from a terminal:
+**Apps > Tab > P > Add a GitHub repo**, and type `hartj77-blip/CardPuter-Apps.4ME-U`. Or from a terminal:
 
 ```sh
 sudo zeroos-apps add-source hartj77-blip/CardPuter-Apps.4ME-U
@@ -120,7 +199,7 @@ sudo zeroos-apps remove media
 sudo zeroos-apps upgrade                  # every app with a newer version
 zeroos-apps sources                       # where apps come from, most trusted first
 sudo zeroos-apps source-up <owner/repo>   # move a source up the list (source-down: down)
-sudo zeroos-apps install-file zeroos-app-media_2.0.0-abi4_arm64.deb   # a package you copied over
+sudo zeroos-apps install-file zeroos-app-media_3.5.0-abi4_arm64.deb   # a package you copied over
 ```
 
 The id of each app is in the tables below (the folder name).
@@ -136,7 +215,8 @@ ordinary Debian packages, so ZeroOS installs them too. This needs a ZeroOS newer
   `m5-<package>`. To see only M5's apps, press **Left** or **Right** on the source row at the top
   of Apps (or **Tab > S**) until it says **M5Stack** (ZeroOS 0.5.1 or newer). An app's page says it's from M5Stack's store, and shows the notes M5's store
   gives ("Runs in the background", "Needs extra hardware").
-- **Installing** reads M5's list (`registry.json`, published from CardputerZero/packages), checks
+- **Installing** reads M5's list (`registry.json`, built from CardputerZero/packages and served from
+  `cardputer.cc`), checks
   the download against the SHA-256 it names, and installs it with apt, the same way as any app.
   Update all and Remove work the same too.
 - **Opening one** hands it the whole screen, the way Camera works: ZeroShell stops drawing and the
@@ -189,7 +269,6 @@ the app. It all goes again when you remove the app.
 | [Notes](apps/notes/README.md) | `notes` | Plain-text notes in `~/Notes` that save as you type: a list of notes, find in a note, share with Taildrop | nothing |
 | [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen: pages with their pictures (PNG, JPEG, GIF), forms and sign-ins, DuckDuckGo search, bookmarks and history, the ZeroOS docs, Markdown and local files. Keeps pages to read offline. No JavaScript | nothing (pages are fetched with curl, which is in ZeroOS) |
 | [Clock](apps/clock/README.md) | `clock` | Time and date from the battery-backed clock, and a stopwatch with laps | nothing |
-| [Battery](apps/battery/README.md) | `battery` | Charge, time left, power draw, battery health, and the power profile | nothing |
 | [System](apps/sysmon/README.md) | `sysmon` | CPU, memory and what uses it, storage, temperature, versions | nothing |
 | [Compass](apps/compass/README.md) | `compass` | Compass and spirit level (standard model; the Lite has no motion sensor) | nothing |
 
@@ -198,7 +277,7 @@ the app. It all goes again when you remove the app.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Media](apps/media/README.md) | `media` | A music player in the style of the classic desktop MP3 players, over a file explorer, with pixel-art skins (a 1970s hi-fi, liquid chrome) and classic Winamp skins (`.wsz`): music on the SD card, USB drives and mounted server shares (SMB, NFS), and http(s) addresses | mpv |
-| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | Music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play on a TV on the HDMI port, with the Cardputer as the remote | mpv, libmpv |
+| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | Music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
 | [Recorder](apps/recorder/README.md) | `recorder` | Voice notes from the microphone: record, play back, rename, delete | sox |
 | [Camera](apps/camera/README.md) | `camera` | M5Stack's camera app (viewfinder, photos, gallery), and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite, M5Stack's CameraApp |
 | [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
@@ -210,11 +289,13 @@ the app. It all goes again when you remove the app.
 | --- | --- | --- | --- |
 | [Remote](apps/remote/README.md) | `remote` | Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
 | [Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
-| [Dock](apps/dock/README.md) | `dock` | Plug into an HDMI monitor and get a desktop: browser, video player, terminal, file manager | nothing (the desktop is part of ZeroOS) |
+| [Dock](apps/dock/README.md) | `dock` | Plug into an HDMI monitor and get the Raspberry Pi desktop: Chromium, a terminal and a file manager. Needs ZeroOS 0.8.4 or newer | the Raspberry Pi desktop and Chromium (about 300 MB) |
 | [Sync](apps/sync/README.md) | `sync` | Keep Notes, Documents and Recordings the same on your PC and phone, with Syncthing | syncthing, python3 |
 | [Tether](apps/tether/README.md) | `tether` | Get online through your phone: Wi-Fi hotspot, USB or Bluetooth | usbmuxd, python3 |
 | [Router](apps/router/README.md) | `router` | Plug in a laptop (Ethernet or USB-C) and send all its traffic through a Tailscale exit node, with a kill switch. Needs Remote | python3, nftables, dnsmasq |
 | [Net Tools](apps/net/README.md) | `net` | Seven tools: Discover devices, scan Ports, Trace routes, DNS, packet Capture, Netinfo, and Share the Ethernet port with a laptop | arp-scan, nmap, mtr, dig, tcpdump, iproute2, dnsmasq, nftables |
+| [Bjorn](apps/bjorn/README.md) | `bjorn` | The original Bjorn: autonomous network recon with its own web dashboard on port 8000, run headless (no e-paper HAT). The on-device screen is a control panel. Only on networks you own or may test | python3, pillow, nmap, arp-scan |
+| [Ragnar](apps/ragnar/README.md) | `ragnar` | A large Bjorn fork with more features and its own UI, run headless with a web dashboard on port 8000. Shares port 8000 with Bjorn, so only one runs at a time. Only on networks you own or may test | python3, flask, scapy, nmap, arp-scan, tcpdump |
 
 ### Extra hardware
 
@@ -222,7 +303,7 @@ the app. It all goes again when you remove the app.
 | --- | --- | --- | --- | --- |
 | [IR Remote](apps/ir/README.md) | `ir` | A universal remote with about 4,500 remotes for AV and home: TVs, projectors, displays, screens, receivers, players, cable boxes, video conferencing, switchers, lighting and more, a remote per kind, Universal or per brand (pick TVs, then Sony: it finds the code once, then every button just works) and remotes you teach it | nothing (the IR LED and receiver are built in) | v4l-utils, ir-keytable, the code database |
 | [Maps](apps/maps/README.md) | `maps` | An offline map of New York, New Jersey and Connecticut (one map: routes cross the state lines) with spoken turn-by-turn directions: find an address, a street, a town, gas, food or parking (or Home), see the route first, then it follows your position with the next turn, your speed, the road's speed limit and when you'll get there. Also your position, satellites, saved spots and GPX track recording (what was the GPS app). Made from OpenStreetMap data; Navit plans the routes | the Cap LoRa-1262 (it has GPS), a Grove GPS unit, or a USB GPS | gpsd, Navit, Xvfb, espeak-ng, the map, search, house numbers and routing data (about 600 MB) |
-| [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic text messages over LoRa, with no phone signal or internet | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
+| [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic over LoRa, with no phone signal or internet: channel and private chats with delivery marks, replies and reactions, every message kept and searchable, nodes with traceroute (and, with Wi-Fi, nodes from across your region through Meshtastic's server), a map of who is where, channels shared and joined by QR code. Phones can use the radio at the same time | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
 | [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port, with effects | an LED strip on the Grove port | its own LED service |
 | [RF Tools](apps/rf/README.md) | `rf` | Nine tools for a USB software-defined radio: Spectrum, Scanner, Sensors (433 MHz weather stations), Aircraft (ADS-B), APRS, FT8, Logbook, SDR Server and Station | an RTL-SDR dongle (RTL-SDR Blog V4 first) | rtl-sdr, rtl-433, multimon-ng, Hamlib, sox |
 
@@ -244,20 +325,20 @@ Terminal, SSH, or another computer.
 
 | Folder or file | What's in it | Written by |
 | --- | --- | --- |
-| `~/Notes/` | Your notes (`notes.txt` and any more you make) | Notes |
+| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what Camera's QR reader saved | Notes, Camera |
 | `~/Documents/waypoints.txt` | Spots you saved, one per line | Maps |
 | `~/Documents/Tracks/` | Recorded tracks, as GPX | Maps |
-| `~/Maps/` | Maps you add (a `.zmap`, `.search` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
+| `~/Maps/` | Maps you add (a `.zmap`, `.search`, `.addr` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
 | `~/Documents/logbook.adi` | Your radio contacts, as ADIF | RF Tools (Logbook, FT8) |
-| `~/Recordings/` | Voice notes (16 kHz WAV), and packet captures (`.pcap`) | Recorder, Net Tools (Capture) |
+| `~/Recordings/` | Voice notes (16 kHz WAV), packet captures (`.pcap`) and raw radio recordings from the spectrum | Recorder, Net Tools (Capture), RF Tools (Spectrum) |
 | `~/Music/` | Music to play, and what Car's USB stick mode copies | you; Media and Car read it |
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
 | `~/Pictures/DCIM/Camera/` | Photos | Camera |
 | `~/Downloads/` | Files sent to the Cardputer with Taildrop | Remote |
-| `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Games |
-| `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Games |
-| `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Games reads it |
-| `~/Games/settings` | Games' border, picture, carry-on and TV settings | Games |
+| `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Libretro |
+| `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Libretro |
+| `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Libretro reads it |
+| `~/Games/settings` | Libretro's border, picture, carry-on and TV settings | Libretro |
 | `~/Code/` | Your projects | Dev Tools |
 | `~/IR/` | Remotes you taught or saved | IR Remote |
 | `~/.cache/zeroos/browser/` | Pages and pictures you opened, to read offline. Safe to delete | Browser |
@@ -266,8 +347,13 @@ Terminal, SSH, or another computer.
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
 | `~/.config/zeroos/desktop-hosts` | Computers you saved in Desktop | Desktop |
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
+| `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
+| `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
+| `~/.config/zeroos/mesh.conf` | Mesh's settings (mode 600) | Mesh |
+| `~/.config/zeroos/car-usb` | Which USB mode Car has on | Car |
+| `~/Documents/Mesh/` | Chats you saved as text | Mesh |
 | `~/.config/zeroos/jellyfin-mpv.conf` | The sign-in header and start point for a video on a TV or Dock's monitor (mode 600) | Jellyfin |
-| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches and Play on TV, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
+| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches, Play on TV and audio and subtitle languages, Maps' last view, destination, units and colours, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
 
 Removing an app never deletes these. Sync shares **Notes**, **Documents** and **Recordings** with
 your other devices, so if Sync is on, packet captures and your logbook travel too.
@@ -282,12 +368,14 @@ ones to know about for battery life.
 | Terminal, Dev Tools | Your tmux session, and anything running in it | `exit` in each window, or `tmux kill-server` |
 | Media, Jellyfin, Recorder | The track or note that's playing | Stop in the app, or the media keys |
 | Maps | A track you're recording (and the expansion port's power, for the GPS) | **R** in Maps |
-| Mesh | The radio (`meshtasticd`) and the expansion port's power | **Turn off mesh** in Mesh |
+| Mesh | The radio (`meshtasticd`, and `zeroos-meshd`, which keeps messages that arrive meanwhile and shares your position if you asked it to) and the expansion port's power | **Turn off mesh** in Mesh |
 | Grove | The LED strip stays lit | Open Grove, press **Space** |
-| Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Tailscale |
-| Sync | Syncthing, by default only while charging | Settings > Sync |
+| Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Remote & sync > Tailscale |
+| Sync | Syncthing, by default only while charging | Settings > Remote & sync > Sync |
 | Router | Routing for the laptop, until you turn it off | Turn it off in Router |
 | Car | USB stick mode, USB live sound or iPod mode, until you turn it off | Enter on the row again in Car |
+| Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
+| Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off | **Turn off** in the app |
 
 ## Troubleshooting
 
@@ -359,7 +447,7 @@ A package can hold more than one app: Dev Tools' `app.cmake` lists Code, REPL, G
 with `MODULE dev`, so all four go into `dev.so` and get four icons.
 
 In the simulator and headless builds there are no modules: every app is compiled straight into
-one `zeroshell` binary, together with the OS's own four apps.
+one `zeroshell` binary, together with the OS's own three apps.
 
 ### What an app can use
 
@@ -402,6 +490,8 @@ that uses it compiles it in.
 | `kit/suite.h` | Net Tools, RF Tools | One app holding several tools: a numbered menu (1 to 9, or type to filter), each tool an ordinary `App` run inside the suite. Esc goes back to the menu. `shell_open_app("net", "ports:192.168.1.10")` opens a suite straight at a tool |
 | `kit/run.h`, `run.cpp` | Dev Tools, Files, Libretro, Net Tools, Notes | Run a program in the background and read its output line by line, without blocking the screen; small file helpers |
 | `kit/ui.h`, `ui.cpp` | Dev Tools, Files, Libretro, Net Tools, Notes | A text-input screen, a title row, running a command in the Terminal app |
+| `kit/look.h` | Almost every app | The "Monochrome" look (greys, the item in focus lit white, square corners), so the apps look alike whichever OS headers they're built against |
+| `kit/tv.h`, `tv.cpp` | Jellyfin | Video on an HDMI TV without starting Dock |
 
 A change to a kit file counts as a change to every app that uses it: CI asks for each of those
 apps' versions to go up.
@@ -453,7 +543,9 @@ Everything it can set:
 
 An app's optional `prepare.sh` runs before packing to fetch or build what `payload()` needs:
 IR Remote builds its code database from Flipper-IRDB, Remote fetches Tailscale's signing key,
-Mesh fetches Meshtastic's key and checks it against a pinned fingerprint.
+Mesh fetches Meshtastic's key and checks it against a pinned fingerprint, Maps builds its map,
+search index and house numbers from OpenStreetMap (three states' extracts, merged with osmium), Car builds iPod mode's kernel driver and
+program, and Bjorn and Ragnar fetch their source at a pinned commit.
 
 A settings file that belongs to another package (Maps replaces gpsd's `/etc/default/gpsd`) goes in
 the package under `/usr/share/zeroos/app-overrides/<id>/`. Installing copies it into place and
@@ -467,18 +559,21 @@ reads. One block per package:
 ```
 app=media
 name=Media
-summary=Music player with a classic look, music and video from every Jellyfin library
-version=2.0.0-abi4
+summary=Classic MP3 player with a file explorer, pixel-art skins and Winamp skins: music from the SD card, USB drives and servers
+version=3.5.0-abi4
 abi=4
-file=zeroos-app-media_2.0.0-abi4_arm64.deb
+file=zeroos-app-media_3.5.0-abi4_arm64.deb
 sha256=<64 hex characters>
 size=<bytes>
 needs=mpv
 ```
 
 On the device, `zeroos-apps` parses it with awk; it is never run or sourced. Blocks that aren't
-exactly the expected shape are dropped, so are blocks for another app level, and every download
-is checked against its `sha256` before apt sees it.
+exactly the expected shape are dropped, so are blocks for another app level or architecture and
+blocks for an app that is now part of ZeroOS, and every download is checked against its `sha256`
+before apt sees it. A block may also carry `replaces=` and, for apps with a large extra download,
+`extra-file=`, `extra-url=` and `extra-sha256=`. A source whose index is signed is skipped
+entirely if the signature doesn't check out.
 
 ### App levels: staying compatible with ZeroOS
 
@@ -504,7 +599,7 @@ In practice:
 | --- | --- |
 | An app changes here | Merging publishes it. Devices see an update for that app only |
 | The OS raises the level on `main` | Within 3 hours the apps are built for the new level too. Nothing changes for devices yet |
-| That ZeroOS is released | Devices that update find the new builds waiting. **U** in Apps installs them |
+| That ZeroOS is released | Devices that update find the new builds waiting. **Update all** in Apps installs them |
 | An app no longer builds against OS `main` | CI here goes red on the "main" build. Fix the app before the OS is released |
 
 If the timed run hasn't caught up, start it by hand: **Actions > Release > Run workflow**. GitHub
@@ -544,8 +639,11 @@ what that involves, including the parts that aren't as strong as they could be.
 **Where packages come from.** Packages are built by GitHub Actions from this repository's `main`
 branch and published as a GitHub release. The index's SHA-256 checksums prove a download is
 complete and is the file the index names, but the index comes from the same release, so it says
-nothing about who made it. You are trusting whoever can merge into this repository, and GitHub.
-Signing the index with a key kept off GitHub is not done yet.
+nothing about who made it on its own. So the index is also signed with the project's Ed25519 release
+key when it's published (`tools/sign-release.sh`), and ZeroOS refuses an unsigned or wrongly
+signed index from this repository. The private key is a secret of the GitHub `release`
+environment, so you are still trusting GitHub and whoever can approve a release. A key kept fully
+off GitHub is not done yet.
 
 **Other repositories apps add.** Two apps add a Debian repository of their own, because what they
 need isn't in Debian, with that repository's signing key in their package:
@@ -596,17 +694,18 @@ Please report security problems privately, through this repository's Security ta
 
 ## Testing
 
-Every pull request runs `.github/workflows/ci.yml`, twice over: against the OS commit this
-repository pins (`base/`), and against the OS's `main` branch, so an OS change that breaks an app
-shows here before the OS is released.
+Every pull request runs `.github/workflows/ci.yml`. The build, tests and screenshots run twice:
+against the OS commit this repository pins (`base/`), and against the OS's `main` branch, so an OS
+change that breaks an app shows here before the OS is released. Installing every app for real runs
+against the pin only.
 
 | CI step | What it does | What it catches |
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
-| App script tests | `apps/<id>/tests/*-test.sh`: Router's routing script against stand-ins; the Jellyfin app against a stand-in server | A broken helper script |
-| Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Games plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| App script tests | `apps/<id>/tests/*-test.sh`: Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
+| Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
 
@@ -632,7 +731,7 @@ apps/<id>/              one folder per app
   prepare.sh            fetches what the package needs at build time (optional)
   tests/                unit tests, and *-test.sh script tests (optional)
   README.md             how to use it, and how it works
-apps/kit/               code shared by Dev Tools, Libretro, Net Tools and RF Tools
+apps/kit/               code shared by several apps (see the kit, above)
 apps/rf/core/           RF Tools' radio side: the zrfd daemon, its client, DSP, simulators
 base/                   the OS, pinned (a git submodule): the headers apps are built against
 tools/
@@ -640,6 +739,7 @@ tools/
   assemble.sh           put a release together from several levels
   levels.sh             which ZeroOS versions to build for
   check-versions.sh     fail if an app changed but its version didn't
+  sign-release.sh        sign the index with the release key
   screenshots.sh        open every app headless and save a picture of each
 CMakeLists.txt          builds ZeroShell from base/ with every app here
 .github/workflows/
@@ -661,7 +761,7 @@ cmake -S . -B build/sim && cmake --build build/sim -j
 ./build/sim/zeroshell
 ```
 
-That opens the home screen in a window, with the OS's four apps and every app here, running on
+That opens the home screen in a window, with the OS's three apps and every app here, running on
 simulated hardware. The PC keyboard stands in for the Cardputer's. Optional extras:
 
 ```sh
@@ -686,7 +786,7 @@ tools/screenshots.sh build/headless build/screenshots     # a PNG of every app
 
 | Build option | Values | |
 | --- | --- | --- |
-| `ZS_BACKEND` | `sim` (default), `headless`, `device` | SDL window, no window, or the Cardputer's framebuffer and keyboard |
+| `ZS_BACKEND` | `sim` (default), `headless`, `device`, `web` | SDL window, no window, the Cardputer's framebuffer and keyboard, or WebAssembly for the browser simulator (through the OS's `web/build.sh`) |
 | `ZS_APPS_AS_MODULES` | `ON` / `OFF` | Build each app as a module. On by default for `device` |
 | `ZEROOS_BASE` | a path | Build against another checkout of the OS instead of `base/` |
 
@@ -703,6 +803,11 @@ cmake --build build/device -j
 tools/build.sh build/device build/apps           # every package, and the index, in build/apps
 tools/build.sh build/device build/apps clock     # or only some apps
 ```
+
+Maps' package needs the most: its `prepare.sh` downloads New York, New Jersey and Connecticut
+from Geofabrik (about 650 MB), and building its map takes a few minutes and about 7 GB of memory
+(a Raspberry Pi 5 with 8 GB, or a PC). Leave it out (`tools/build.sh build/device build/apps clock
+...`) on a smaller machine.
 
 Cross-compiling from x86 (`-DCMAKE_TOOLCHAIN_FILE=$PWD/base/cmake/aarch64-linux-gnu.cmake`)
 still builds every module, but not Desktop's viewer or RF Tools' daemon, so those two packages
@@ -735,9 +840,8 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
    | Order | Apps |
    | --- | --- |
    | 10 to 90 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, Camera 80, Car 90 |
-   | 100 | the OS's own apps |
    | 110 to 190 | Tether 110, Router 115, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
-   | 200 to 220 | the OS's own apps, Net Tools 220 |
+   | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
    | 300 and up | Dev Tools 300 to 330, Libretro 400, RF Tools 500 |
 
 3. In `<id>.pkg`, set `NAME`, `SUMMARY` and `APP_VERSION="1.0.0"`, and `DEPENDS` for any Debian
@@ -807,6 +911,7 @@ A source is one of:
 
 Someone adds yours with **Apps > Tab > P > Add a GitHub repo** and your `owner/repo` or address,
 or `sudo zeroos-apps add-source <owner/repo>`. It goes at the end of their list.
+[The apps guide video](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/videos/zeroos-apps-guide.mp4) shows adding, ordering and removing a source on the device.
 
 ### The easy way: start from this repository
 
@@ -836,7 +941,7 @@ All a device needs is the index and the packages. The OS has the tool that makes
 `image/apps/make-app-deb.sh`, which needs only bash and `dpkg-deb`:
 
 ```sh
-# Your module, built against the OS's headers for the device's app level (here, 3)
+# Your module, built against the OS's headers for the device's app level (here, 4)
 ZEROOS_APP_ABI=4 ZEROOS_FILES=myapp/files \
   base/image/apps/make-app-deb.sh myapp/jo-weather.pkg out 1.0.0-abi4 build/jo-weather.so \
   >> out/zeroos-apps.index
@@ -917,6 +1022,13 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
 | [ipod-gadget](https://github.com/oandrew/ipod-gadget) and [ipod](https://github.com/oandrew/ipod) by Andrew Onyshchuk | Car's iPod mode: the kernel driver that makes the USB port look like an iPod, and the program that speaks the iPod's protocol. Built when the package is made (`apps/car/prepare.sh`) and shipped in it | MIT, see [apps/car/files/THIRD_PARTY.md](apps/car/files/THIRD_PARTY.md) for these and the Go code linked in |
 
+### Programs packaged whole
+
+| Project | Used by | Licence |
+| --- | --- | --- |
+| [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
+| [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
+
 ### Data and designs
 
 | Work | Used by | Licence |
@@ -926,6 +1038,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [M5Stack CameraApp](https://github.com/CardputerZero/CameraApp) 1.0.4 | Camera (installed as M5's own package) | MIT |
 | [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New York, New Jersey and Connecticut extracts and outlines from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
+| [Meshtastic's protobuf definitions](https://github.com/meshtastic/protobufs) | Mesh's protocol code is written from them, and its tests' messages are made from them (`apps/mesh/tests/vectors.h`) | GPL-3.0 |
 
 ### Programs the apps install
 
@@ -935,7 +1048,7 @@ under its own licence.
 | Program | Used by |
 | --- | --- |
 | [Meshtastic](https://meshtastic.org) `meshtasticd` (GPL-3.0), from [Meshtastic's openSUSE repository](https://download.opensuse.org/repositories/network:/Meshtastic:/beta/) | Mesh |
-| [Tailscale](https://github.com/tailscale/tailscale) (BSD-3), from [Tailscale's repository](https://pkgs.tailscale.com/stable/); [mosh](https://mosh.org) | Remote, Router |
+| [Tailscale](https://github.com/tailscale/tailscale) (BSD-3), from [Tailscale's repository](https://pkgs.tailscale.com/stable/); [mosh](https://mosh.org) | Remote (Router uses Remote's) |
 | [Syncthing](https://github.com/syncthing/syncthing) (MPL-2.0) | Sync |
 | [gpsd](https://gpsd.io) | Maps |
 | [LAME](https://lame.sourceforge.io) (LGPL-2.0+) | Car's USB live sound |

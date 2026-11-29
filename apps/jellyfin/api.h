@@ -29,6 +29,19 @@ struct Pic {
     bool any() const { return !id.empty(); }
 };
 
+// One audio or subtitle track of a video, as the server lists it.
+struct Track {
+    int index = -1;          // the server's stream index (AudioStreamIndex, SubtitleStreamIndex)
+    bool subtitle = false;   // else audio
+    std::string lang;        // "eng", "jpn"... ("" when the file doesn't say)
+    std::string title;       // the server's name for it: "English - AAC - Stereo - Default"
+    bool is_default = false;
+    bool forced = false;
+};
+
+// A video's subtitles: off, or a track's index.
+constexpr int kSubOff = -1;
+
 struct Item {
     Kind kind = Kind::Track;
     std::string id;
@@ -52,6 +65,13 @@ struct Item {
     std::string overview;    // only when asked for (item_path)
     Pic poster;              // the item's own shape: a poster, a cover, a still
     Pic wide;                // a 16:9 picture for Continue Watching and episode rows
+    // Videos: their audio and subtitle tracks (only when asked for one item:
+    // item_path), and which to play.
+    std::vector<Track> tracks;
+    bool tracks_known = false;
+    int audio = -1;          // a track's index; -1: the server's choice
+    int sub = kSubOff;       // a track's index, or kSubOff
+    bool tracks_chosen = false;   // by a person, or from what they chose before
 
     bool playable_video() const { return kind == Kind::Movie || kind == Kind::Episode || kind == Kind::Video; }
     bool playable() const { return playable_video() || kind == Kind::Track; }
@@ -123,6 +143,24 @@ std::vector<SearchGroup> search_paths(const std::string& text, const std::string
 // made one. "" if nothing is left to search for.
 std::string clean_search(const std::string& typed);
 
+// What to add to a video's address for its tracks: AudioStreamIndex, and
+// SubtitleStreamIndex with SubtitleMethod=Encode, so the server burns the
+// subtitles into the picture (any kind of subtitle, on any screen).
+std::string track_query(int audio, int sub);
+// A track's name for a person: the server's title, else its language.
+std::string track_label(const Track& t);
+// "eng" -> "English" (the common ones); the code itself otherwise.
+std::string language_name(const std::string& code);
+// The track of that kind in that language: the default one first, and for
+// subtitles not the "forced" ones (signs only) if there is another. -1: none.
+int track_for_language(const std::vector<Track>& tracks, bool subtitle, const std::string& lang);
+// The audio track the server plays when none is asked for: the default one,
+// else the first. -1 when there is none.
+int default_audio(const std::vector<Track>& tracks);
+// The next choice after `current` (Left/Right or a key that steps through
+// them): audio wraps round its tracks; subtitles go Off, each track, Off.
+int next_track(const std::vector<Track>& tracks, bool subtitle, int current);
+
 // A picture, scaled by the server to cover w x h (it keeps the shape, so
 // the app crops what hangs over) and sent as JPEG.
 std::string image_path(const Pic& pic, int w, int h);
@@ -136,6 +174,50 @@ std::string played_path(const std::string& id, const std::string& user_id);
 bool parse_page(const std::string& json, Page& out);
 // Reads one item (the reply to item_path).
 bool parse_item(const std::string& json, Item& out);
+
+// ---- Signing in without a password: Quick Connect -------------------------
+//
+// The Cardputer asks the server for a code, shows it (and a QR code of the
+// server's Quick Connect page), and someone signed in elsewhere approves it.
+// The server then hands the Cardputer a token of its own. Jellyfin 10.9 and
+// newer; the server's Dashboard must have Quick Connect on.
+
+// A server that answered on this network (Jellyfin's discovery, UDP 7359).
+struct Server {
+    std::string name;
+    std::string address;   // "http://192.168.1.20:8096"
+    std::string id;
+};
+// Reads one discovery answer. False if it isn't one, or its address isn't a
+// plain http(s) address.
+bool parse_discovery(const std::string& json, Server& out);
+// Asks every Jellyfin server on this network to say where it is, and
+// collects the answers for wait_ms. target: "host:port" to ask only there
+// (tests), else the whole network (255.255.255.255:7359). Blocks.
+std::vector<Server> discover_servers(int wait_ms, const std::string& target = "");
+
+// The addresses to try for what a person typed, best first: as typed when it
+// has http:// or https://; for a bare name, https (as given, then Jellyfin's
+// https port 8920) before plain http on Jellyfin's port 8096.
+std::vector<std::string> server_candidates(const std::string& typed);
+// /System/Info/Public: true if it is a Jellyfin server; its name.
+bool parse_public_info(const std::string& json, std::string& name);
+
+struct QuickConnect {
+    std::string secret;    // what the Cardputer asks with; never shown
+    std::string code;      // what a person approves: "123456"
+    bool authenticated = false;
+};
+bool parse_quick_connect(const std::string& json, QuickConnect& out);
+// The reply to a sign-in: the token, the user's id and name. False unless
+// the token and id are plain characters (they go into headers).
+bool parse_auth(const std::string& json, std::string& token, std::string& user_id, std::string& user);
+// The page of the server's web app where a code is approved (for the QR code).
+std::string quick_connect_page(const std::string& server, const std::string& code);
+// "123456" -> "123 456", easier to read across a room.
+std::string spaced_code(const std::string& code);
+// The JSON body that trades an approved secret for a token.
+std::string quick_connect_body(const std::string& secret);
 
 // ---- The network (curl) ---------------------------------------------------
 
@@ -159,5 +241,8 @@ std::vector<Reply> http_get_all(const std::vector<std::string>& urls, const std:
 // One request with a method ("POST", "DELETE") and no body.
 Reply http_send(const std::string& method, const std::string& url, const std::string& auth,
                 const std::string& dir, std::atomic<int>* pid = nullptr);
+// A POST with a JSON body (read from a file only you can read), and the reply.
+Reply http_post_json(const std::string& url, const std::string& auth, const std::string& body,
+                     const std::string& dir, std::atomic<int>* pid = nullptr);
 
 }  // namespace zs::jfapp

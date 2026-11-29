@@ -66,7 +66,12 @@ for a in args:
 mode = os.environ.get("FAKE_MPV", "play")
 if mode == "crash":
     sys.stderr.write("[vo/gpu/drm] Failed to acquire DRM master\n")
+    sys.stderr.write("[vo/gpu] Video output gpu not available.\n")
+    sys.stderr.write("[cplayer] Exiting...\n")
     sys.exit(1)
+if mode == "hang":
+    sys.stderr.write("[vo/gpu/drm] Connector: HDMI-A-1\n")
+    sys.stderr.write("[vo/gpu/drm] Failed to commit ModeSetting atomic request (-13)\n")
 srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 srv.bind(ipc)
 srv.listen(1)
@@ -89,6 +94,8 @@ while True:
             if mode == "error":
                 say(event="end-file", reason="error", file_error="loading failed")
                 break
+            if mode == "hang":
+                continue   # running, but never a picture
             say(event="playback-restart")
             if mode == "eof":
                 say(event="property-change", id=observed["time-pos"], name="time-pos", data=600.0)
@@ -125,20 +132,25 @@ int main() {
     o.url = "https://jf.example/Videos/1/master.m3u8";
     o.include = "/home/x/.config/zeroos/jellyfin-mpv.conf";
     o.start_s = 75;
-    auto a = tv_mpv_args("/dev/dri/card1", "1280x720", "/run/s.sock", o);
+    auto a = tv_mpv_args("/dev/dri/card1", "HDMI-A-1", "1280x720", "/run/s.sock", o);
     check(a.front() == "mpv" && a.back() == o.url && a[a.size() - 2] == "--", "mpv ... -- url (an address isn't an option)");
     check(has(a, "--drm-device=/dev/dri/card1") && has(a, "--gpu-context=drm"), "on the HDMI card");
     check(has(a, "--drm-mode=1280x720"), "at the mode picked");
+    check(has(a, "--drm-connector=HDMI-A-1"), "on the HDMI connector, not composite TV-out");
+    check(tv_connector_name("card1-HDMI-A-1") == "HDMI-A-1" && tv_connector_name("card1-Composite-1").empty() &&
+              tv_connector_name("HDMI-A-1").empty(), "the connector's name from sysfs");
     check(has(a, "--input-ipc-server=/run/s.sock"), "worked through the socket");
     check(has(a, "--include=" + o.include), "with the sign-in options file");
     check(has(a, "--start=75"), "from where it was");
     check(has(a, "--hwdec=v4l2m2m-copy"), "decoded in hardware");
     TvVideoOptions bare;
     bare.url = "/v.mkv";
-    auto b = tv_mpv_args("/dev/dri/card1", "", "/s", bare);
+    auto b = tv_mpv_args("/dev/dri/card1", "", "", "/s", bare);
     bool none = true;
     for (auto& x : b)
-        if (x.rfind("--drm-mode", 0) == 0 || x.rfind("--include", 0) == 0 || x.rfind("--start", 0) == 0) none = false;
+        if (x.rfind("--drm-mode", 0) == 0 || x.rfind("--include", 0) == 0 || x.rfind("--start", 0) == 0 ||
+            x.rfind("--drm-connector", 0) == 0)
+            none = false;
     check(none, "no mode, options file or start when there are none");
 
     // ---- mpv's messages
@@ -222,6 +234,7 @@ int main() {
     check(wait_for(v, [&] { return !v.state().loading && v.state().dur_ms == 600000; }), "playing, 10 minutes long");
     auto got = slurp(args_file);
     check(got.find("--drm-mode=1280x720") != std::string::npos, "mpv was asked for 720p");
+    check(got.find("--drm-connector=HDMI-A-1") != std::string::npos, "on the connector that is plugged in");
     check(got.find("--start=30") != std::string::npos, "and to start at 30 s");
     v.pause(true);
     check(wait_for(v, [&] { return v.state().paused; }), "paused");
@@ -249,8 +262,18 @@ int main() {
     setenv("FAKE_MPV", "crash", 1);
     check(v.open(o, err), "open one that crashes");
     check(wait_for(v, [&] { return !v.state().open; }), "it stops");
-    check(v.state().error == "The TV player stopped: [vo/gpu/drm] Failed to acquire DRM master",
-          "with the last thing it logged (" + v.state().error + ")");
+    check(v.state().error == "The TV player stopped: [vo/gpu] Video output gpu not available.",
+          "with the last failure it logged (" + v.state().error + ")");
+
+    // Running, but no picture ever: given up on, with what mpv said.
+    setenv("FAKE_MPV", "hang", 1);
+    o.first_picture_s = 1;
+    check(v.open(o, err), "open one that never shows a picture");
+    check(wait_for(v, [&] { return !v.state().open; }), "it is given up on");
+    check(v.state().error == "Nothing showed on the TV: [vo/gpu/drm] Failed to commit ModeSetting atomic request (-13)",
+          "saying what mpv logged (" + v.state().error + ")");
+    check(!v.is_open(), "and mpv is stopped");
+    o.first_picture_s = 45;
 
     // No mpv at all.
     setenv("PATH", "/nonexistent", 1);

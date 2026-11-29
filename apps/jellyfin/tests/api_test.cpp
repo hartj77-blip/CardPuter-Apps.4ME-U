@@ -1,7 +1,14 @@
-// The Jellyfin app's requests and the replies it reads (api.h): no network,
-// no screen. cmake ... && ctest, or run jellyfin_api_test.
+// The Jellyfin app's requests and the replies it reads (api.h): no network
+// but the loopback, no screen. cmake ... && ctest, or run jellyfin_api_test.
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <thread>
 
 #include "apps/jellyfin/api.h"
 
@@ -253,8 +260,163 @@ static void test_safety() {
     CHECK(status_error(500) == "Server error 500");
 }
 
+// A film with three audio tracks and three subtitles, as /Items/<id> sends it.
+static const char kFilm[] = R"({"Name":"Sintel","Id":"11111111111111111111111111111111","Type":"Movie",
+ "MediaStreams":[{"Type":"Audio","Index":9,"Language":"xxx"}],
+ "MediaSources":[{"Id":"11111111111111111111111111111111","DefaultAudioStreamIndex":2,"MediaStreams":[
+  {"Type":"Video","Index":0,"Codec":"h264"},
+  {"Type":"Audio","Index":1,"Language":"eng","DisplayTitle":"English - AAC - Stereo"},
+  {"Type":"Audio","Index":2,"Language":"jpn","DisplayTitle":"Japanese - FLAC - 5.1 - Default","IsDefault":true},
+  {"Type":"Audio","Index":3,"Language":"","DisplayTitle":""},
+  {"Type":"Subtitle","Index":4,"Language":"ENG","DisplayTitle":"English - Forced - SUBRIP","IsForced":true},
+  {"Type":"Subtitle","Index":5,"Language":"eng","DisplayTitle":"English - SUBRIP"},
+  {"Type":"Subtitle","Index":6,"Language":"spa","DisplayTitle":"","IsForced":true},
+  {"Type":"Subtitle","Index":-3,"Language":"bad"},
+  {"Type":"EmbeddedImage","Index":7}
+ ]}]})";
+
+static void test_tracks() {
+    Item film;
+    CHECK(parse_item(kFilm, film));
+    CHECK(film.tracks_known);
+    // The first version's tracks, not the item's own list.
+    CHECK(film.tracks.size() == 6);
+    if (film.tracks.size() != 6) return;
+    CHECK(!film.tracks[0].subtitle && film.tracks[0].index == 1 && film.tracks[0].lang == "eng");
+    CHECK(film.tracks[1].is_default);   // DefaultAudioStreamIndex and IsDefault
+    CHECK(film.tracks[3].subtitle && film.tracks[3].forced && film.tracks[3].lang == "eng");   // lower-cased
+    CHECK(default_audio(film.tracks) == 2);
+
+    CHECK(track_label(film.tracks[0]) == "English - AAC - Stereo");
+    CHECK(track_label(film.tracks[2]) == "Track 3");        // no title, no language
+    CHECK(track_label(film.tracks[5]) == "Spanish (forced)");   // a language, no title
+    CHECK(language_name("jpn") == "Japanese" && language_name("xyz") == "xyz");
+
+    CHECK(track_for_language(film.tracks, false, "eng") == 1);
+    CHECK(track_for_language(film.tracks, false, "jpn") == 2);
+    CHECK(track_for_language(film.tracks, false, "fre") == -1);
+    // Subtitles: the full ones before the forced (signs only) in the same language.
+    CHECK(track_for_language(film.tracks, true, "eng") == 5);
+    CHECK(track_for_language(film.tracks, true, "spa") == 6);   // only forced: still found
+    CHECK(track_for_language(film.tracks, true, "") == -1);
+
+    // Stepping through: audio wraps round, from the server's choice (-1).
+    CHECK(next_track(film.tracks, false, -1) == 3);
+    CHECK(next_track(film.tracks, false, 2) == 3);
+    CHECK(next_track(film.tracks, false, 3) == 1);
+    // Subtitles: off, each one, off.
+    CHECK(next_track(film.tracks, true, kSubOff) == 4);
+    CHECK(next_track(film.tracks, true, 4) == 5);
+    CHECK(next_track(film.tracks, true, 6) == kSubOff);
+    CHECK(next_track(film.tracks, true, 99) == 4);   // a choice that went: the first
+    CHECK(next_track({}, true, kSubOff) == kSubOff);  // none: stays off
+    CHECK(next_track({}, false, -1) == -1);
+
+    // The stream's address.
+    CHECK(track_query(-1, kSubOff).empty());
+    CHECK(track_query(2, kSubOff) == "&AudioStreamIndex=2");
+    CHECK(track_query(-1, 5) == "&SubtitleStreamIndex=5&SubtitleMethod=Encode");
+    CHECK(track_query(1, 4) == "&AudioStreamIndex=1&SubtitleStreamIndex=4&SubtitleMethod=Encode");
+
+    // A film whose reply lists no streams: not known (they are asked for).
+    Item bare;
+    CHECK(parse_item(R"({"Name":"X","Id":"11111111111111111111111111111111","Type":"Movie"})", bare));
+    CHECK(!bare.tracks_known && bare.tracks.empty());
+    // Only videos have tracks.
+    Item album;
+    CHECK(parse_item(R"({"Name":"A","Id":"11111111111111111111111111111111","Type":"MusicAlbum",
+                         "MediaStreams":[{"Type":"Audio","Index":1}]})", album));
+    CHECK(!album.tracks_known);
+}
+
+static void test_quick_connect() {
+    Server srv;
+    CHECK(parse_discovery(R"({"Address":"http://192.168.1.20:8096","Id":"abc","Name":"Living room","EndpointAddress":null})", srv));
+    CHECK(srv.address == "http://192.168.1.20:8096" && srv.name == "Living room" && srv.id == "abc");
+    CHECK(parse_discovery(R"({"Address":"https://media.example.com/","Id":"x"})", srv));
+    CHECK(srv.address == "https://media.example.com" && srv.name == "Jellyfin");   // no trailing /, a name
+    // Not an address to send a token to.
+    CHECK(!parse_discovery(R"({"Address":"file:///etc/passwd","Id":"x","Name":"n"})", srv));
+    CHECK(!parse_discovery(R"({"Address":"http://a b","Id":"x"})", srv) || srv.address == "http://ab");
+    CHECK(!parse_discovery(R"({"Address":"http://evil\"x","Id":"x"})", srv));
+    CHECK(!parse_discovery("not json", srv));
+    CHECK(!parse_discovery(R"({"Name":"no address"})", srv));
+
+    auto c = server_candidates(" nas ");
+    CHECK(c.size() == 3 && c[0] == "https://nas" && c[1] == "https://nas:8920" && c[2] == "http://nas:8096");
+    c = server_candidates("nas:9000");
+    CHECK(c.size() == 2 && c[0] == "https://nas:9000" && c[1] == "http://nas:9000");
+    c = server_candidates("http://10.0.0.2:8096/");
+    CHECK(c.size() == 1 && c[0] == "http://10.0.0.2:8096");   // a scheme typed: as it is
+    CHECK(server_candidates("ftp://x").empty() && server_candidates("  ").empty());
+
+    std::string name;
+    CHECK(parse_public_info(R"({"Id":"f00","ServerName":"Den","Version":"12.4.0"})", name) && name == "Den");
+    CHECK(!parse_public_info(R"({"ServerName":"no id"})", name));
+    CHECK(!parse_public_info("<html>", name));
+
+    QuickConnect q;
+    CHECK(parse_quick_connect(R"({"Secret":"a1b2c3d4e5","Code":"482915","Authenticated":false})", q));
+    CHECK(q.secret == "a1b2c3d4e5" && q.code == "482915" && !q.authenticated);
+    CHECK(parse_quick_connect(R"({"Secret":"a1b2c3d4e5","Code":"482915","Authenticated":true})", q) && q.authenticated);
+    CHECK(!parse_quick_connect(R"({"Secret":"a b","Code":"1"})", q));        // a secret that could break a body
+    CHECK(!parse_quick_connect(R"({"Secret":"abc","Code":"12 34"})", q));    // a code that isn't one
+    CHECK(!parse_quick_connect(R"({"Secret":"abc","Code":""})", q));
+    CHECK(quick_connect_body("a1b2") == R"({"Secret":"a1b2"})");
+    CHECK(quick_connect_body("a\"b") == R"({"Secret":""})");
+    CHECK(spaced_code("482915") == "482 915" && spaced_code("12") == "12");
+    CHECK(quick_connect_page("http://nas:8096", "482915") == "http://nas:8096/web/#/quickconnect?code=482915");
+
+    std::string token, id, user;
+    CHECK(parse_auth(R"({"AccessToken":"0123abcd","User":{"Id":"aaaa1111","Name":"John"}})", token, id, user));
+    CHECK(token == "0123abcd" && id == "aaaa1111" && user == "John");
+    CHECK(!parse_auth(R"({"AccessToken":"bad token","User":{"Id":"aaaa1111"}})", token, id, user));
+    CHECK(!parse_auth(R"({"User":{"Id":"aaaa1111"}})", token, id, user));
+}
+
+// Discovery over the loopback: a stand-in server answers on a port of its own.
+static void test_discovery() {
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = 0;
+    if (s < 0 || bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+        std::printf("skip discovery: no loopback socket\n");
+        return;
+    }
+    socklen_t len = sizeof a;
+    getsockname(s, reinterpret_cast<sockaddr*>(&a), &len);
+    int port = ntohs(a.sin_port);
+    std::thread answer([s] {
+        // Answers each question twice (a duplicate must count once), plus one bad answer.
+        for (int k = 0; k < 2; ++k) {
+            char buf[256];
+            sockaddr_in from{};
+            socklen_t fl = sizeof from;
+            ssize_t n = recvfrom(s, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl);
+            if (n <= 0) return;
+            std::string ask(buf, size_t(n));
+            if (ask != "who is JellyfinServer?") continue;
+            const char* ok = R"({"Address":"http://127.0.0.1:8096","Id":"one","Name":"Test"})";
+            const char* bad = R"({"Address":"gopher://x","Id":"two"})";
+            for (const char* r : {ok, ok, bad})
+                sendto(s, r, std::strlen(r), 0, reinterpret_cast<sockaddr*>(&from), fl);
+        }
+    });
+    auto found = discover_servers(600, "127.0.0.1:" + std::to_string(port));
+    answer.join();
+    close(s);
+    CHECK(found.size() == 1);
+    if (!found.empty()) CHECK(found[0].name == "Test" && found[0].address == "http://127.0.0.1:8096");
+    CHECK(discover_servers(50, "not an address").empty());
+}
+
 int main() {
     test_parse();
+    test_quick_connect();
+    test_discovery();
+    test_tracks();
     test_paths();
     test_search();
     test_pictures();

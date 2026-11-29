@@ -347,10 +347,18 @@ of USB live sound.
    (or USB) on the stereo. The row says **In use** when the car has taken
    the cable up.
 4. Play music on the Cardputer, or on a phone paired with
-   [Add a phone](#music-from-your-phone). As with USB live sound,
-   everything the Cardputer plays goes to the car while the mode is on.
+   [Add a phone](#music-from-your-phone), or press play on the stereo:
+   with nothing playing, that starts `~/Music` from the top. As with USB
+   live sound, everything the Cardputer plays goes to the car while the
+   mode is on.
 
 Enter on the row again turns it off.
+
+**What the stereo sees** is an iPod called Cardputer holding one song:
+whatever the Cardputer is playing now, under its real title, artist and
+album. Browse the stereo's music lists and that is the one song in each;
+pick it and it plays. When the song changes, the stereo's screen changes
+with it, and its clock runs.
 
 **Not every stereo accepts it.** The Cardputer isn't an iPod and can't
 prove it is one. Stereos that only check that an iPod answers play it;
@@ -364,8 +372,10 @@ What to expect:
 
 - **The car's buttons work:** play, pause, next and previous reach whatever
   is playing, like a Bluetooth car's buttons.
-- **The car's screen** shows no song names; the stereo may show a blank
-  song or "iPod". The song is on the Cardputer.
+- **The car's screen** shows the song, its artist and album, and the time:
+  from the phone, all of them as the phone sends them; from the Cardputer's
+  own player, the file's name (Jellyfin shows "Cardputer"). Some stereos
+  only ask once per song, which is all they need.
 - **Volume:** the Cardputer's volume keys set how loud the sound is sent.
   Leave it at 100% and use the car's knob.
 - **It needs the kernel ZeroOS shipped with** (6.18.39): the driver in the
@@ -373,7 +383,7 @@ What to expect:
   matters if you changed it; the row then says **Failed**, "iPod mode isn't
   built for this kernel".
 
-For a stereo that sees the cable but doesn't start, there are three things
+For a stereo that doesn't see the iPod at all, there are three things
 to try, as lines in `/etc/zeroos/car-ipod.conf` (turn the mode off and on
 after a change):
 
@@ -472,7 +482,7 @@ music, and a stream while music plays.
 | `zeroos-usb-stick.service` | Runs `/usr/lib/zeroos/usb-stick` as root, for whichever USB mode the Car app named in `~/.config/zeroos/car-usb` (`files`, `live` or `ipod`; the app writes it, then starts the service). For USB stick mode it builds the image with `sfdisk`, `mkfs.vfat` and mtools; for USB live sound it starts `zeroos-car-live.service`. For those two it then sets up a read-only USB mass-storage gadget (configfs) on the `dwc2` controller. Progress goes to `/run/zeroos/usb-stick.state`, the mode that is on to `/run/zeroos/usb-stick.mode`. Tested, with stand-ins for the kernel's side, by `tests/car-usb-test.sh`. |
 | `zeroos-car-live.service` (USB live sound) | Runs `/usr/lib/zeroos/car-live` (`live/main.cpp`) as root. It serves one file, `/run/zeroos/car-live/stick.img`, through FUSE, and that file is what the gadget offers the car. Nothing of the stick is stored: the partition table, the FAT32 volume and the three 512 MiB songs are worked out as the car reads them (`live/live_stick.h`), and a read of any part of any song is answered with the MP3 stream from three seconds back, on a whole frame, then as fast as the sound is made. The file is opened without the kernel's cache, so every read the car makes arrives once, as it happens. |
 | The sound for it | `pw-record` runs as the UI user with `media.class=Audio/Sink`, so PipeWire shows it as an output, "Car (USB)", with a higher priority than the speaker, the jack or Bluetooth: WirePlumber makes it the default while it runs, and everything goes back when it stops. Its samples go through `lame` (constant bit rate, no bit reservoir, flushed frame by frame) into the program. With nothing playing PipeWire sends nothing, and the program fills in silent frames, only ever between whole frames, so the car's song never runs dry or clicks. A second `pw-record`, joined to nothing, sits beside it: ZeroOS 0.9.1 and newer stop PipeWire when no program has a stream open, and an output isn't a stream. |
-| iPod mode | `zeroos-usb-stick.service` loads three kernel modules from `/usr/lib/zeroos/car-ipod/<kernel>/`, built from [ipod-gadget](https://github.com/oandrew/ipod-gadget): they give the USB port an iPod's two interfaces, a sound interface (which appears here as a sound card, `iPodUSB`, taking 44.1 kHz stereo) and one that carries the iPod's protocol (which appears as `/dev/iap0`). It then starts `zeroos-car-ipod.service`, which runs three things: the [ipod](https://github.com/oandrew/ipod) client, which answers the car on `/dev/iap0` and lets the sound start; `zeroos-car-keys` (`live/keys.cpp`), which presses the buttons the client reports (our one change to it, `ipod/buttons.patch`) on the same made-up keyboard as USB live sound; and the sound, `pw-record` as the "Car (USB)" output again, piped into `aplay` on the driver's sound card. A WirePlumber rule keeps PipeWire itself off that card, which takes one player. Turning the mode off stops the client first, then takes the modules out. `apps/car/prepare.sh` builds the modules and the client when the package is made; `tests/car-keys-test.sh` checks the buttons. |
+| iPod mode | `zeroos-usb-stick.service` loads three kernel modules from `/usr/lib/zeroos/car-ipod/<kernel>/`, built from [ipod-gadget](https://github.com/oandrew/ipod-gadget): they give the USB port an iPod's two interfaces, a sound interface (which appears here as a sound card, `iPodUSB`, taking 44.1 kHz stereo) and one that carries the iPod's protocol (which appears as `/dev/iap0`). It then starts `zeroos-car-ipod.service`, which runs three things. The iPod itself (`ipod/client/`, in Go, on the [ipod](https://github.com/oandrew/ipod) protocol library) answers the car on `/dev/iap0`: a library of one song, the play state, the song's title, artist, album and time, and the updates a stereo asks for (the time twice a second, a new song as the next place in a 100-song list, so the stereo asks for its name). What plays it learns once a second: ZeroShell's player from `/proc` (sox's file, and whether it is stopped for a pause; mpv for a stream) and a phone's from BlueZ (`busctl --auto-start=no`, so it never starts bluetoothd). It prints the stereo's buttons for `zeroos-car-keys` (`live/keys.cpp`) to press on the same made-up keyboard as USB live sound, and logs every command to and from the stereo. Upstream's own example program, which this replaces, answered with placeholders: no music, always paused. Third, the sound, `pw-record` as the "Car (USB)" output again, piped into `aplay` on the driver's sound card. A WirePlumber rule keeps PipeWire itself off that card, which takes one player. Turning the mode off stops the client first, then takes the modules out. `apps/car/prepare.sh` builds the modules and the client when the package is made, after the client's tests (`go test`: the library, play status, buttons, notifications, a phone's song from BlueZ, the local player from a made-up `/proc`); `tests/car-keys-test.sh` checks the buttons. |
 | The car's buttons over USB | A stick has no buttons, but how the car reads tells: a song read from its start after another was playing is next or previous (the three songs are in a ring, so which way is known; two quick presses pass through a song), the same song from its start is previous, and no reads for five seconds is pause. A jump only counts once the car has read on for a few seconds, so a car that looks at the other songs' names and comes back presses nothing. The program presses play, pause, next and previous on a keyboard it makes with `uinput`, which ZeroShell reads like a Bluetooth car's buttons. `tests/live_stick_test.cpp` checks the stick and the buttons; `tests/car-live-test.sh` runs the program and reads its stick with fsck, mtools and a stand-in car. |
 | Bluetooth out | `bluetoothctl` pairs, trusts and connects; PipeWire's Bluetooth module (`libspa-0.2-bluetooth`) carries the sound; `pipewire-alsa` routes sox's playback of local files through PipeWire as well. |
 | Car buttons | BlueZ presents a connected device's buttons as a Linux input device (via `uinput`). ZeroShell reads any input device that has media keys but no letters, so a USB multimedia remote works too. |
@@ -497,11 +507,11 @@ Not yet:
   the FUSE file as a stick, that a car plays a 512 MiB MP3 that is still
   being made, how far behind it really runs, and whether a real car's reads
   are taken for the right buttons;
-- **iPod mode, at all.** The driver builds for ZeroOS's kernel and its
-  symbols match that kernel's; the client builds, and recorded button
-  messages replayed through it come out as the right keys. Nothing has been
-  loaded on a Cardputer or plugged into a car: that the modules load, that
-  the sound card takes the sound, and which stereos accept it;
+- **iPod mode in a car.** In a 2012 Buick Regal (Car 1.4) the stereo took
+  the Cardputer for an iPod but played nothing: the client then answered
+  with placeholders (no music, always paused). Car 1.5's iPod answers with
+  a real song and play state; that is checked by its tests only. Not yet:
+  that a stereo plays it, shows the names, and that the sound comes through;
 - that one cable charges the battery while it carries the music (M5 says
   the port charges in either switch position);
 - an Android phone; that the phone keeps its calls (and whether it plays its

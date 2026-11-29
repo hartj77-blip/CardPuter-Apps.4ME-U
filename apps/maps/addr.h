@@ -1,7 +1,8 @@
 // House numbers for Go to: the .addr file zmap-build writes beside the map
 // (tools/zmap_build.cpp, --addresses). The app maps it into memory and
-// looks a number up on a street (search.cpp), so the two million addresses
-// of New Jersey never have to be read in.
+// looks a number up on a street (search.cpp), so the addresses of the map
+// (7 million for New York, New Jersey and Connecticut) never have to be
+// read in.
 //
 // Layout (little-endian):
 //   AddrHeader

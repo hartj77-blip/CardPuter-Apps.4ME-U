@@ -221,7 +221,7 @@ the app. It all goes again when you remove the app.
 | App | Id | What it does | Needs | Brings |
 | --- | --- | --- | --- | --- |
 | [IR Remote](apps/ir/README.md) | `ir` | A universal remote with about 4,500 remotes for AV and home: TVs, projectors, displays, screens, receivers, players, cable boxes, video conferencing, switchers, lighting and more, a remote per kind, Universal or per brand (pick TVs, then Sony: it finds the code once, then every button just works) and remotes you teach it | nothing (the IR LED and receiver are built in) | v4l-utils, ir-keytable, the code database |
-| [Maps](apps/maps/README.md) | `maps` | An offline map of New Jersey with spoken turn-by-turn directions: find an address, a street, a town, gas, food or parking (or Home), see the route first, then it follows your position with the next turn, your speed, the road's speed limit and when you'll get there. Also your position, satellites, saved spots and GPX track recording (what was the GPS app). Made from OpenStreetMap data; Navit plans the routes | the Cap LoRa-1262 (it has GPS), a Grove GPS unit, or a USB GPS | gpsd, Navit, Xvfb, espeak-ng, the map, search, house numbers and routing data (about 130 MB) |
+| [Maps](apps/maps/README.md) | `maps` | An offline map of New York, New Jersey and Connecticut (one map: routes cross the state lines) with spoken turn-by-turn directions: find an address, a street, a town, gas, food or parking (or Home), see the route first, then it follows your position with the next turn, your speed, the road's speed limit and when you'll get there. Also your position, satellites, saved spots and GPX track recording (what was the GPS app). Made from OpenStreetMap data; Navit plans the routes | the Cap LoRa-1262 (it has GPS), a Grove GPS unit, or a USB GPS | gpsd, Navit, Xvfb, espeak-ng, the map, search, house numbers and routing data (about 600 MB) |
 | [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic text messages over LoRa, with no phone signal or internet | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
 | [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port, with effects | an LED strip on the Grove port | its own LED service |
 | [RF Tools](apps/rf/README.md) | `rf` | Nine tools for a USB software-defined radio: Spectrum, Scanner, Sensors (433 MHz weather stations), Aircraft (ADS-B), APRS, FT8, Logbook, SDR Server and Station | an RTL-SDR dongle (RTL-SDR Blog V4 first) | rtl-sdr, rtl-433, multimon-ng, Hamlib, sox |
@@ -696,7 +696,7 @@ Releases are built on arm64 Debian trixie. To build them yourself, on an arm64 D
 machine or container (a Raspberry Pi 4 or 5 on Raspberry Pi OS trixie works):
 
 ```sh
-sudo apt install cmake g++ dpkg-dev curl gpg python3 pkgconf zlib1g-dev maptool libvncserver-dev freerdp3-dev librtlsdr-dev
+sudo apt install cmake g++ dpkg-dev curl gpg python3 pkgconf zlib1g-dev maptool osmium-tool libvncserver-dev freerdp3-dev librtlsdr-dev
 sudo apt install git make patch golang-go        # Car: iPod mode's kernel driver and client
 cmake -S . -B build/device -DZS_BACKEND=device
 cmake --build build/device -j
@@ -924,7 +924,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (commit `d126fb1`) | IR Remote's code database | CC0-1.0, see [apps/ir/README.md](apps/ir/README.md#licence) |
 | [Webamp](https://github.com/captbaritone/webamp)'s documentation of the Winamp skin layout (`skinSprites.ts` and its CSS) | Where Media finds each sprite in a classic Winamp skin. No Winamp skins are shipped; you bring your own, for example from the [Winamp Skin Museum](https://skins.webamp.org) | MIT |
 | [M5Stack CameraApp](https://github.com/CardputerZero/CameraApp) 1.0.4 | Camera (installed as M5's own package) | MIT |
-| [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New Jersey extract and outline from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New York, New Jersey and Connecticut extracts and outlines from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
 
 ### Programs the apps install

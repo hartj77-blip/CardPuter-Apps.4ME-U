@@ -2,8 +2,9 @@
 // .search file zmap-build writes beside the map (tools/zmap_build.cpp):
 //   #zeroos-maps-search 1
 //   kind<TAB>name<TAB>town<TAB>lat<TAB>lon      (sorted by name)
-// The whole file is read once (about 7 MB for New Jersey) and searched in
-// memory: every word typed must start a word of the name or the town.
+// The file is mapped into memory (about 28 MB for three states: it stays
+// on the SD card, read as it is searched), with a lower-cased copy to
+// search in: every word typed must start a word of the name or the town.
 //
 // House numbers: when the query starts with one ("12 main st princeton"),
 // the streets that match the rest are found as usual, and the number is
@@ -15,6 +16,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "apps/maps/addr.h"
@@ -31,6 +33,11 @@ struct Place {
 
 class SearchIndex {
 public:
+    SearchIndex() = default;
+    ~SearchIndex() { close(); }
+    SearchIndex(const SearchIndex&) = delete;
+    SearchIndex& operator=(const SearchIndex&) = delete;
+    void close();
     // False if the file is missing or isn't an index.
     bool load(const std::string& path);
     bool ok() const { return !lines_.empty(); }
@@ -48,7 +55,10 @@ private:
     std::vector<Place> find_words(const std::vector<std::string>& words, size_t max, bool have_near, double lat, double lon,
                                   bool roads_only, const std::string& kinds = "") const;
     AddressFile addr_;
-    std::string text_, folded_;   // the file, and the same lower-cased with accents kept
+    const char* map_ = nullptr;   // the file, mapped
+    size_t map_size_ = 0;
+    std::string_view text_;       // the file up to its last whole line
+    std::string folded_;          // the same, lower-cased with accents kept
     std::vector<uint32_t> lines_; // where each entry starts
 };
 

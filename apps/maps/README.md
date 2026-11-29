@@ -1,6 +1,8 @@
 # Maps
 
-A map of New Jersey for the car that works with no internet, with spoken turn-by-turn directions.
+A map of New York, New Jersey and Connecticut for the car that works with no internet, with spoken
+turn-by-turn directions. It is one map of the three states, so routes cross the state lines: Princeton
+to Times Square, Hoboken to New Haven, Stamford to Albany.
 Type an address, a street or a town (or "gas", "food", "parking"), and Maps shows you the route,
 then guides you: the next turn, and the turn after it, said as you get there. It also shows how fast you're going, the road you're on and its speed limit.
 
@@ -22,10 +24,10 @@ Installing or updating Maps replaces the GPS app.
 ## Directions
 
 1. Press **G** (Go to) and type. Every word you type must start a word of the place: `nassau`,
-   `main st princeton`, `washington st hob`. Towns come first, then streets, the nearest first.
-   Start with a house number for an address: `20 nassau st`, `100 washington st hob`. The
-   addresses come first (with a house icon), then the street itself, in case that number
-   isn't on the map.
+   `new haven`, `washington st hob`. Towns come first, then streets, the nearest first.
+   Start with a house number for an address: `350 5th ave manh`, `100 washington st hob`,
+   `20 nassau st`. The addresses come first (with a house icon), nearest first, then the street
+   itself, in case that number isn't on the map. The search waits until you pause typing.
    `gas`, `food` (or `coffee`, `restaurant`) and `parking` list the nearest of those; add a
    word to narrow it down (`gas princeton`, `wawa`). Results come in groups: addresses, gas,
    food and parking, places, streets.
@@ -134,10 +136,13 @@ before the GPS has a fix.
 
 | Path | What |
 | --- | --- |
-| `/usr/share/zeroos/maps/new-jersey.zmap` | The map the app comes with, with its buildings (about 90 MB) |
-| `/usr/share/zeroos/maps/new-jersey.search` | Go to's list of towns, streets, gas stations, food and parking (about 8 MB) |
-| `/usr/share/zeroos/maps/new-jersey.addr` | Go to's house numbers (about 7 MB) |
-| `/usr/share/zeroos/maps/new-jersey.navit` | The roads, for Navit to plan routes on (about 26 MB) |
+| `/usr/share/zeroos/maps/ny-nj-ct.zmap` | The map the app comes with, with its buildings (about 370 MB) |
+| `/usr/share/zeroos/maps/ny-nj-ct.search` | Go to's list of towns, streets, gas stations, food and parking (about 28 MB) |
+| `/usr/share/zeroos/maps/ny-nj-ct.addr` | Go to's house numbers (about 120 MB) |
+| `/usr/share/zeroos/maps/ny-nj-ct.navit` | The roads, for Navit to plan routes on (about 85 MB) |
+
+That is about 600 MB on the SD card (the download is smaller, compressed). The map files stay on
+the card: the app reads only the parts it needs, so they cost little memory.
 | `~/Maps/` | Maps you add yourself (the same files, with the same name before the dot): they come first. A map without a `.addr` file still finds towns and streets |
 | `~/Documents/waypoints.txt`, `~/Documents/Tracks/` | Spots you saved, and the tracks you recorded (GPX) |
 | `/etc/default/gpsd` | gpsd's settings, set by Maps for the expansion port's UART and USB dongles. The one that was there is kept and put back when Maps is removed |
@@ -157,17 +162,21 @@ with their edges, then the route, then the names that fit. A screen takes a few 
 PC; on the Cardputer the app redraws only when the picture would move by a pixel, and never spends
 more than about a third of its time drawing.
 
-The files are made when the package is built: [prepare.sh](prepare.sh) downloads Geofabrik's New
-Jersey extract and its outline and runs [tools/zmap_build.cpp](tools/zmap_build.cpp). That reads the
+The files are made when the package is built: [prepare.sh](prepare.sh) downloads Geofabrik's
+extracts of New York, New Jersey and Connecticut and their outlines, merges the extracts into one
+(with `osmium`, so roads across the state lines are whole), and runs
+[tools/zmap_build.cpp](tools/zmap_build.cpp) with the three outlines. That reads the
 OpenStreetMap data, builds the sea from the coastline (OpenStreetMap has no sea areas, only the
 line where land meets it), simplifies everything for each level of detail and cuts it into tiles.
 It also writes the search list (each place, each named road once in each town it runs
 through, and the gas stations, places to eat and public car parks), the house numbers, and the roads a car may use, with their turn restrictions, which Navit's `maptool` turns
-into Navit's routing map. It all takes under a minute and about half a gigabyte of memory, which is
-why it isn't done on the Cardputer.
+into Navit's routing map. For the three states it takes a few minutes and about 7 GB of memory,
+which is why it isn't done on the Cardputer. Where the coast crosses a state line, the sea is
+worked out in each state's outline on its own, and the pieces put together.
 
 To make maps of somewhere else, build `zmap-build` (it comes with the simulator build, in
-`build/<dir>/bin/`) and run it on any extract:
+`build/<dir>/bin/`) and run it on any extract (for several states, merge their extracts with
+`osmium merge` and give `--poly` once for each):
 
 ```sh
 zmap-build --name "Delaware" --poly delaware.poly --imperial --search delaware.search --addresses delaware.addr --roads delaware.osm delaware-latest.osm.pbf delaware.zmap
@@ -182,16 +191,20 @@ extracts, and a `.poly` outline for each, at [download.geofabrik.de](https://dow
 
 ### House numbers
 
-OpenStreetMap has about 374,000 house numbers in New Jersey, on points and on buildings (`addr:housenumber`
-with `addr:street`; a building's address is put at its middle). How many depends on the town: thousands
-in Trenton, Toms River, Cherry Hill or Princeton, a few hundred to a couple of thousand in Newark,
-Jersey City, Hoboken or Paterson. Where a number isn't there, Go to still offers the street.
+OpenStreetMap has over 7 million house numbers in the three states, on points and on buildings
+(`addr:housenumber` with `addr:street`; a building's address is put at its middle). Most are in New
+York State, whose cities are very complete (Buffalo, Rochester, Syracuse, Albany, Yonkers, and New
+York City's buildings). Connecticut's cities are well covered (Hartford, New Haven, Bridgeport,
+Stamford, Waterbury). New Jersey has about 374,000: thousands in Trenton, Toms River, Cherry Hill or
+Princeton, but only a few hundred to a few thousand in Newark, Jersey City, Hoboken or Paterson.
+Where a number isn't there, Go to still offers the street.
 
 `zmap-build --addresses` writes them to the `.addr` file ([addr.h](addr.h)): the streets sorted by
 name, each with its numbers and where they are, and the town if the address gives one. The app maps
-it into memory and finds a street by bisection, so the numbers are never all read in. Typing `20
-nassau st`, Go to finds the streets called Nassau Street (as for `nassau st`), looks up 20 on each,
-and keeps the one nearest where that street is. Short forms in names are written out for this
+it into memory and finds a street by bisection, so the numbers are never all read in. Typing `350
+5th ave manh`, Go to finds the street names that `5th ave manh` matches, looks up 350 on every street
+of those names (in any town), and keeps the ones where the words typed match the street and its town
+(the address's own town, or the place name nearest it: `New York` or `Manhattan`), nearest first. Short forms in names are written out for this
 (`Market St.` is `Market Street`, but not a first `St.`, which is usually Saint;
 [fold.h](fold.h)). A number not found as typed finds ones that start with it: 12 finds 12A.
 
@@ -257,7 +270,9 @@ The simulated GPS walks through the town, so the simulator and CI's screenshots 
 - That the Cap LoRa-1262's GPS answers on `/dev/serial0` at 115200, and a Grove GPS unit at its own speed.
 - That updating from the GPS app to Maps keeps gpsd working (apt removes GPS, then Maps sets gpsd up again).
 - How long a screen takes to draw on the Cardputer, zoomed out over a city (the most work).
-- How long Navit takes to start and to plan a long route (Princeton to Hoboken) on the Cardputer.
+- How long Navit takes to start and to plan a long route (Princeton to Times Square, Stamford to
+  Albany) on the Cardputer, with the three states' roads.
+- How long a search takes on the Cardputer (15 to 50 ms on a PC).
 - That following a fix while driving is smooth, and the screen stays on.
 - That the voice is heard, and in time for each turn, at highway speed.
 - That the automatic zoom feels right in town and on the highway.

@@ -97,6 +97,10 @@ jobs:
         run: apt-get purge -y -qq --auto-remove pkgconf libvncserver-dev freerdp3-dev librtlsdr-dev >/dev/null
       - name: Install, then remove, every app
         run: base/image/tests/apps-install-test.sh build/apps build/device/zeroshell
+      # Pi-hole's own FTL started for real, the real blocklist, DNS answers
+      # checked, and the helper run as the home-screen user (apps/pihole/README.md).
+      - name: Pi-hole for real
+        run: apps/pihole/tests/pihole-live.sh build/apps
       # Try one on a device with: sudo zeroos-apps install-file zeroos-app-<id>_*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

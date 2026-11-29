@@ -1,0 +1,14 @@
+# Pi-hole (README.md): at boot, and once when the app is installed. Makes the
+# pihole user and Pi-hole's first settings, then starts Pi-hole if it was on.
+[Unit]
+Description=ZeroOS Pi-hole: set up, and start Pi-hole if it was on
+After=local-fs.target
+Before=pihole-FTL.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/zeroos/pihole setup
+
+[Install]
+WantedBy=multi-user.target

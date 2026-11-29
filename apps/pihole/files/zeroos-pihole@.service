@@ -1,0 +1,13 @@
+# Pi-hole (README.md): what the Pi-hole app asks for, as root.
+#   ethernet  answer DNS on the Ethernet port (eth0)
+#   wifi      answer DNS on Wi-Fi (wlan*)
+#   off       stop answering
+#   password  a new web admin password
+[Unit]
+Description=ZeroOS Pi-hole: %i
+After=zeroos-pihole-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/zeroos/pihole action %i
+TimeoutStartSec=2min

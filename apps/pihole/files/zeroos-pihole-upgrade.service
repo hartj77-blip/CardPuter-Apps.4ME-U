@@ -1,0 +1,7 @@
+# Pi-hole (README.md): after an update, the new versions and FTL restarted.
+[Unit]
+Description=ZeroOS Pi-hole: restart FTL after an update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/zeroos/pihole upgrade

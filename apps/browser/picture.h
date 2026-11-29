@@ -25,4 +25,10 @@ bool decode_picture(const std::string& bytes, int want_w, int want_h, int max_w,
 // The bytes of a data: URI ("data:image/png;base64,...."); false if it isn't one.
 bool data_uri(const std::string& uri, std::string& bytes);
 
+// Base64 text as the bytes it stands for.
+std::string base64_decode(const std::string& text);
+
+// A frame of the full view (a PNG or JPEG from Chromium) at its own size, as RGB565.
+bool decode_frame(const std::string& bytes, Picture& out);
+
 }  // namespace zs::web

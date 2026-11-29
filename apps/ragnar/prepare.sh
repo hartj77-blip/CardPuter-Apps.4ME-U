@@ -29,4 +29,9 @@ for d in cyd_firmware espnow_bridge_firmware roomscan_firmware rusense_flasher \
     rm -rf "$DEST.tmp/$d"
 done
 
+# Upstream commits a sample web/screen.png: a frame from the author's own device
+# (their Wi-Fi name, their counts). Drop it so only screen.png frames drawn on
+# this device, by zeroos_ragnar.py, are ever shown.
+rm -f "$DEST.tmp/web/screen.png"
+
 mv "$DEST.tmp" "$DEST"

@@ -27,9 +27,13 @@ CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 ExecStartPre=/usr/bin/rsync -a --delete \
     --exclude=/config/ --exclude=/data/ --exclude=/backup/ \
     /usr/lib/zeroos/bjorn/ /var/lib/bjorn/
+# Seed Bjorn's own bundled data (its default dictionaries and the output
+# folders) on first run; --ignore-existing keeps whatever Bjorn has written
+# since. Without this the orchestrator crashed opening data/input/.../users.txt.
+ExecStartPre=/usr/bin/rsync -a --ignore-existing /usr/lib/zeroos/bjorn/data/ /var/lib/bjorn/data/
 ExecStart=/usr/bin/python3 -OO /var/lib/bjorn/Bjorn.py
 # Keep the dashboard off the LAN by default: only this device (loopback) and
-# your Tailscale network reach :8000 until "Allow on this network" starts
+# your Tailscale network reach :8000 until "Allow network" starts
 # zeroos-bjorn-lan.service. The + runs the helper with full privileges.
 ExecStartPost=+/usr/lib/zeroos/bjorn-firewall lock
 ExecStopPost=+/usr/lib/zeroos/bjorn-firewall clear

@@ -112,12 +112,14 @@ public:
             case Page::Commit: open_repo(repo_); return true;
             case Page::Clone: show_repos(); return true;
             case Page::Cloning: job_.reset(); show_repos(); return true;
+            case Page::Name:
+            case Page::Email: open_repo(repo_); return true;
         }
         return false;
     }
 
 private:
-    enum class Page { Repos, Repo, Commit, Clone, Cloning };
+    enum class Page { Repos, Repo, Commit, Clone, Cloning, Name, Email };
 
     void clear() {
         if (group) lv_group_remove_all_objs(group);
@@ -254,6 +256,27 @@ private:
                           "Every change is committed (git add -A).", "Commit");
     }
 
+    // ---- Who you are: git won't commit without a name and email. Asked once,
+    // on the first commit, and saved for every repository (git config --global).
+    bool has_identity() {
+        if (kit::simulated()) return true;
+        auto set = [this](const char* key) {
+            std::string v = kit::capture({"git", "config", key}, repo_);
+            return v.find_first_not_of(" \n") != std::string::npos;
+        };
+        return set("user.name") && set("user.email");
+    }
+    void ask_identity(Page p) {
+        page_ = p;
+        clear();
+        title_ = what_ = nullptr;
+        bool name = p == Page::Name;
+        kit::input_screen(root_, group, name ? "Your name, for commits" : "Your email, for commits",
+                          name ? "e.g. Ada Lovelace" : "e.g. ada@example.com", "",
+                          [this](const std::string& v) { typed_ = v; pending_submit_ = true; },
+                          "Asked once: saved for every repository (git config --global).", "Next");
+    }
+
     // ---- Clone
     void ask_clone() {
         page_ = Page::Clone;
@@ -267,8 +290,28 @@ private:
         while (!v.empty() && v.front() == ' ') v.erase(v.begin());
         while (!v.empty() && v.back() == ' ') v.pop_back();
         if (v.empty()) return;
+        if (page_ == Page::Name) {
+            id_name_ = v;
+            ask_identity(Page::Email);
+            return;
+        }
+        if (page_ == Page::Email) {
+            if (v.find('@') == std::string::npos) {
+                shell_toast("That doesn't look like an email address");
+                return;
+            }
+            kit::capture({"git", "config", "--global", "user.name", id_name_});
+            kit::capture({"git", "config", "--global", "user.email", v});
+            page_ = Page::Commit;
+            v = commit_msg_;
+        }
         if (page_ == Page::Commit) {
             std::string msg = v;
+            if (!has_identity()) {
+                commit_msg_ = msg;
+                ask_identity(Page::Name);
+                return;
+            }
             open_repo(repo_);
             run("Commit", {"sh", "-c", "git add -A && git commit -q -m \"$1\" && git --no-pager log --stat -n 1 --format='[%h] %s'", "sh", msg},
                 sim::commit(msg));
@@ -307,6 +350,7 @@ private:
     Page page_ = Page::Repos;
     std::vector<std::string> repos_;
     std::string repo_, typed_, clone_name_;
+    std::string commit_msg_, id_name_;   // kept while asking who you are
     kit::OutputView out_;
     kit::Job job_;
     ListView list_;

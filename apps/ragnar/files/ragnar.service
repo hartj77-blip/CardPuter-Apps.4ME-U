@@ -29,9 +29,12 @@ ExecStartPre=/usr/bin/rsync -a --delete \
     --exclude=/data/ --exclude=/config/shared_config.json \
     --exclude=*.db --exclude=*.sqlite --exclude=*.sqlite3 --exclude=*.log \
     /usr/lib/zeroos/ragnar/ /var/lib/ragnar/
-ExecStart=/usr/bin/python3 -OO /var/lib/ragnar/headlessRagnar.py
+# zeroos_ragnar.py runs headlessRagnar.py and also Ragnar's Display renderer
+# (image only, no panel driver), so web/screen.png shows this device's live
+# state instead of nothing new at all.
+ExecStart=/usr/bin/python3 -OO /var/lib/ragnar/zeroos_ragnar.py
 # Keep the dashboard off the LAN by default: only this device (loopback) and
-# your Tailscale network can reach :8000 until "Allow on this network" starts
+# your Tailscale network can reach :8000 until "Allow network" starts
 # zeroos-ragnar-lan.service. The + runs the helper with full privileges, not as
 # the sandboxed service user. These never fail the unit.
 ExecStartPost=+/usr/lib/zeroos/ragnar-firewall lock

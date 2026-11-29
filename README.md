@@ -6,7 +6,7 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 29 apps, from a clock to a software-defined radio (plus Battery,
+repository, one folder per app: 30 apps, from a clock to a software-defined radio (plus Battery,
 kept only for ZeroOS older than 0.9.1, where it isn't yet part of Settings). You install
 them from the **Apps** app on the device, and each one is versioned and released on its own, so
 updating one app never touches another.
@@ -153,8 +153,9 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
+| Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
 | Hardware add-ons: GPS module, Cap LoRa-1262, LED strip, RTL-SDR dongle, USB stick mode in a car, USB networking to a laptop | Not checked on a device yet. Each app's README has a "to confirm" list |
@@ -267,7 +268,7 @@ the app. It all goes again when you remove the app.
 | [Terminal](apps/terminal/README.md) | `terminal` | A Linux terminal on the built-in screen (53 x 14), in tmux, so sessions keep running when you leave | nothing (tmux is in ZeroOS) |
 | [Files](apps/files/README.md) | `files` | Browse the device's files; rename, copy, move and delete them. Opens text in Notes, plays music, plays video on a monitor, sends a file with Taildrop | nothing |
 | [Notes](apps/notes/README.md) | `notes` | Plain-text notes in `~/Notes` that save as you type: a list of notes, find in a note, share with Taildrop | nothing |
-| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen: pages with their pictures (PNG, JPEG, GIF), forms and sign-ins, DuckDuckGo search, bookmarks and history, the ZeroOS docs, Markdown and local files. Keeps pages to read offline. No JavaScript | nothing (pages are fetched with curl, which is in ZeroOS) |
+| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen. The page view shows pages as text with their pictures (PNG, JPEG, GIF), forms, file uploads and sign-ins, RSS and Atom feeds, Markdown and local files; tabs, downloads to `~/Downloads`, DuckDuckGo search, bookmarks and history, the ZeroOS docs. Keeps pages to read offline. The full view (V) shows sites that need JavaScript and CSS as Chromium draws them, with a pointer and typing into the page | nothing for the page view (pages are fetched with curl, which is in ZeroOS). The full view needs Chromium (about 220 MB): Browser offers to install it, or the Dock app brings it |
 | [Clock](apps/clock/README.md) | `clock` | Time and date on a watch dial, from the battery-backed clock; a stopwatch with laps and a timer that rings, both keep going when you leave the app | sox (the timer's beeps) |
 | [System](apps/sysmon/README.md) | `sysmon` | CPU, memory and what uses it, storage, temperature, versions | nothing |
 | [Compass](apps/compass/README.md) | `compass` | Compass and spirit level (standard model; the Lite has no motion sensor) | nothing |
@@ -293,6 +294,7 @@ the app. It all goes again when you remove the app.
 | [Sync](apps/sync/README.md) | `sync` | Keep Notes, Documents and Recordings the same on your PC and phone, with Syncthing | syncthing, python3 |
 | [Tether](apps/tether/README.md) | `tether` | Get online through your phone: Wi-Fi hotspot, USB or Bluetooth | usbmuxd, python3 |
 | [Router](apps/router/README.md) | `router` | Plug in a laptop (Ethernet or USB-C) and send all its traffic through a Tailscale exit node, with a kill switch. Needs Remote | python3, nftables, dnsmasq |
+| [Pi-hole](apps/pihole/README.md) | `pihole` | Ad blocking for your whole network: plug the Cardputer into your router (Ethernet or Wi-Fi), set the router's DNS to it, and ads and trackers stop loading on every device. The real Pi-hole, with its web admin; the app shows today's numbers, pauses blocking, and shows the web admin's address and password | Pi-hole's FTL, scripts and web admin (in the package), curl, jq, dig, logrotate |
 | [Net Tools](apps/net/README.md) | `net` | Seven tools: Discover devices, scan Ports, Trace routes, DNS, packet Capture, Netinfo, and Share the Ethernet port with a laptop | arp-scan, nmap, mtr, dig, tcpdump, iproute2, dnsmasq, nftables |
 | [Bjorn](apps/bjorn/README.md) | `bjorn` | The original Bjorn: autonomous network recon with its own web dashboard on port 8000, run headless (no e-paper HAT). The on-device screen is a control panel. Only on networks you own or may test | python3, pillow, nmap, arp-scan |
 | [Ragnar](apps/ragnar/README.md) | `ragnar` | A large Bjorn fork with more features and its own UI, run headless with a web dashboard on port 8000. Shares port 8000 with Bjorn, so only one runs at a time. Only on networks you own or may test | python3, flask, scapy, nmap, arp-scan, tcpdump |
@@ -335,7 +337,7 @@ Terminal, SSH, or another computer.
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
 | `~/Pictures/DCIM/100DIGIC/` | Photos and movies (`IMG_0001.JPG`, `MVI_0002.AVI`; `101DIGIC` after 9999). Playback also shows `DCIM/Camera/`, where M5's camera app saved | DigiCam |
 | `~/.config/zeroos/digicam.conf` | DigiCam's settings | DigiCam |
-| `~/Downloads/` | Files sent to the Cardputer with Taildrop | Remote |
+| `~/Downloads/` | Files sent to the Cardputer with Taildrop, and files saved from the web | Remote, Browser |
 | `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Libretro |
 | `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Libretro |
 | `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Libretro reads it |
@@ -344,7 +346,7 @@ Terminal, SSH, or another computer.
 | `~/IR/` | Remotes you taught or saved | IR Remote |
 | `~/.cache/zeroos/browser/` | Pages and pictures you opened, to read offline. Safe to delete | Browser |
 | `~/.cache/zeroos/jellyfin/` | Cover art from your Jellyfin server, at the size of the screen's cards (mode 700). Emptied when you sign out. Safe to delete | Jellyfin |
-| `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600) | Browser |
+| `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600), and in `chromium/` the full view's own cookies and cache | Browser |
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
 | `~/.config/zeroos/desktop-hosts` | Computers you saved in Desktop | Desktop |
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
@@ -374,6 +376,7 @@ ones to know about for battery life.
 | Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Remote & sync > Tailscale |
 | Sync | Syncthing, by default only while charging | Settings > Remote & sync > Sync |
 | Router | Routing for the laptop, until you turn it off | Turn it off in Router |
+| Pi-hole | Pi-hole (`pihole-FTL`), answering your network's DNS, until you turn it off; again after a restart if it was on. Once a week it downloads the blocklists | Turn it off in Pi-hole (**Tab**, **O**). Point your router's DNS elsewhere first |
 | Car | USB stick mode, USB live sound or iPod mode, until you turn it off | Enter on the row again in Car |
 | Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
 | Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off | **Turn off** in the app |
@@ -675,6 +678,7 @@ with Libretro are Debian's.
 | --- | --- | --- |
 | Net Tools | File capabilities on `arp-scan` (`cap_net_raw`) and `tcpdump` (`cap_net_raw,cap_net_admin`), which become `root:netdev 0750`, so members of `netdev` can scan and capture. Nothing runs as root. Removing the app puts both back to `root:root 0755` | Discover and Capture need raw sockets. Version 2.0 used a sudo rule instead, which amounted to passwordless root (`sudo tcpdump -z` runs any program); 2.1 removes it, so upgrade |
 | Router | A polkit rule letting your user start and stop `zeroos-router@ethernet` and `zeroos-router@usb` | Router turns routing on and off without asking for a password |
+| Pi-hole | A `pihole` system user, which Pi-hole's FTL runs as, with the capabilities Pi-hole's own unit gives it (ports below 1024, raw sockets, network admin, nice, chown and setting the clock). A polkit rule letting your user start `zeroos-pihole@ethernet`, `@wifi`, `@off`, `@password` and `zeroos-pihole-gravity` (start only). A copy of FTL's command-line password in `/run/zeroos/pihole-cli-pw`, readable by your user only: it reads the numbers and pauses blocking, and can't change Pi-hole's settings. The web admin listens on port 80 on the network Pi-hole answers on, behind a password | It is Pi-hole as Pi-hole installs itself. The app turns it on and off without asking for a password |
 | RF Tools | A udev rule giving your user the RTL-SDR dongle, and a modprobe rule keeping the kernel's DVB-T driver off it | So the radio daemon runs as you, not as root |
 | Car | Loads the `uinput` and `libcomposite` kernel modules at boot, and adds WirePlumber settings (Bluetooth audio without a login; no hands-free role for phones; PipeWire kept off iPod mode's sound card) | The car's buttons become key presses; the Cardputer can act as a USB stick; Bluetooth audio works from a service, and a phone's calls stay on the phone |
 | Car | While a USB mode is on, programs that run as root: one that serves the made-up stick (USB live sound), or the iPod-protocol client (iPod mode). iPod mode also loads a kernel driver that isn't part of the kernel: [ipod-gadget](https://github.com/oandrew/ipod-gadget), built from source at one named commit when the package is made. It is loaded only while iPod mode is on and taken out when you turn it off | They hold the USB device port, which only root can. A kernel driver can do anything, and this one talks to whatever is on the other end of the cable: use iPod mode with a car you trust, as you would any USB device |
@@ -703,11 +707,12 @@ against the pin only.
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
-| App script tests | `apps/<id>/tests/*-test.sh`: Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, forms, pictures, layout and addresses, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| App script tests | `apps/<id>/tests/*-test.sh`: Browser's requests against a stand-in web site (pages, cookies, forms, uploads, a sign-in, downloads); Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Pi-hole's helper against stand-ins for FTL, systemctl and Pi-hole's API; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
+| Pi-hole for real | `apps/pihole/tests/pihole-live.sh build/apps`, in the same container: installs Pi-hole, starts Pi-hole's own FTL as the `pihole` user, downloads the real blocklist, then checks DNS answers, where it listens, pausing, the helper run as the home-screen user and the web admin's password | Pi-hole that doesn't start, doesn't block, or listens where it shouldn't |
 
 The packages from that last job are attached to every pull request as the `zeroos-apps`
 artifact, so you can try a change on a device before it merges:
@@ -1018,6 +1023,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [quirc](https://github.com/dlbeer/quirc) 1.2 | DigiCam's QR reader | ISC |
 | The JPEG standard, [ITU-T T.81](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (its Annex K quantisation and Huffman tables), the AAN fast DCT (Arai, Agui and Nakajima, 1988) as in the [Independent JPEG Group](https://ijg.org)'s `jfdctflt.c`, [Exif 2.3](https://www.cipa.jp/std/documents/e/DC-008-2012_E.pdf), and Microsoft's [AVI RIFF reference](https://learn.microsoft.com/en-us/windows/win32/directshow/avi-riff-file-reference) | DigiCam's own JPEG encoder and decoder and its movie files, written from these (no code copied) | Standards and references |
 | [stb_image.h](https://github.com/nothings/stb) v2.34 | Libretro's PNG border pictures (vendored), Media's `.wsz` skins (its inflate), Browser's pictures in pages and Jellyfin's cover art (fetched at build time, same commit) | Public domain or MIT, see [apps/games/third_party](apps/games/third_party/README.md) |
+| [curl](https://curl.se/) (part of ZeroOS, run as a program) | Browser's requests and downloads | curl licence (MIT-like) |
+| [Chromium](https://www.chromium.org/) (not shipped: installed from Debian if you want Browser's full view, and run as a program over its [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/)) | Browser's full view | BSD-3 and others |
 | [ft8_lib](https://github.com/kgoba/ft8_lib) by Kārlis Goba, with [KISS FFT](https://github.com/mborgerding/kissfft) by Mark Borgerding | RF Tools' FT8 | MIT and BSD-3, see [apps/rf/files/THIRD_PARTY.md](apps/rf/files/THIRD_PARTY.md) |
 | [libretro](https://github.com/libretro/libretro-common) API ([docs](https://docs.libretro.com)) | How Libretro talks to emulator cores (`apps/games/libretro_api.h`); credits in [its README](apps/games/README.md#credits) | MIT |
 | [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
@@ -1028,7 +1035,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | Project | Used by | Licence |
 | --- | --- | --- |
 | [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
-| [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
+| [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
+| [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
 
 ### Data and designs
 
@@ -1037,6 +1045,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (commit `d126fb1`) | IR Remote's code database | CC0-1.0, see [apps/ir/README.md](apps/ir/README.md#licence) |
 | [Webamp](https://github.com/captbaritone/webamp)'s documentation of the Winamp skin layout (`skinSprites.ts` and its CSS) | Where Media finds each sprite in a classic Winamp skin. No Winamp skins are shipped; you bring your own, for example from the [Winamp Skin Museum](https://skins.webamp.org) | MIT |
 | [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New York, New Jersey and Connecticut extracts and outlines from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| [StevenBlack's unified hosts](https://github.com/StevenBlack/hosts) list, downloaded by Pi-hole on the device (not shipped) | Pi-hole's default blocklist, as Pi-hole's installer sets it | MIT |
 | [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
 | [Meshtastic's protobuf definitions](https://github.com/meshtastic/protobufs) | Mesh's protocol code is written from them, and its tests' messages are made from them (`apps/mesh/tests/vectors.h`) | GPL-3.0 |
 
@@ -1070,6 +1079,7 @@ or key.
 | [Anthropic](https://www.anthropic.com), [OpenAI](https://openai.com), [Google Gemini](https://ai.google.dev), [OpenRouter](https://openrouter.ai), [Groq](https://groq.com), [Mistral](https://mistral.ai), [Ollama](https://ollama.com) and other OpenAI-compatible servers | AI |
 | [Jellyfin](https://jellyfin.org) (your own server, through its [API](https://api.jellyfin.org)) | Jellyfin |
 | [Tailscale](https://tailscale.com) or your own [Headscale](https://headscale.net) | Remote, Router |
+| [Cloudflare DNS](https://1.1.1.1) (`1.1.1.1`), or the upstream DNS servers you choose in Pi-hole's web admin; GitHub, for the blocklist | Pi-hole |
 | [DuckDuckGo Lite](https://lite.duckduckgo.com/lite/) | Browser's search |
 
 ### References

@@ -1,0 +1,12 @@
+# Pi-hole (README.md): the blocklists once a week, as Pi-hole's own cron job
+# does. Nothing happens while Pi-hole is off.
+[Unit]
+Description=ZeroOS Pi-hole: weekly blocklist update
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

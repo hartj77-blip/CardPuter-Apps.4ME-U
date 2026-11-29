@@ -140,4 +140,43 @@ bool decode_picture(const std::string& bytes, int want_w, int want_h, int max_w,
     return true;
 }
 
+std::string base64_decode(const std::string& text) {
+    std::string bytes;
+    bytes.reserve(text.size() * 3 / 4);
+    uint32_t acc = 0;
+    int bits = 0;
+    for (char ch : text) {
+        int v = b64(ch);
+        if (v < 0) continue;   // '=', spaces, line breaks
+        acc = (acc << 6) | uint32_t(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            bytes += char((acc >> bits) & 0xFF);
+        }
+    }
+    return bytes;
+}
+
+bool decode_frame(const std::string& bytes, Picture& out) {
+    if (bytes.empty() || bytes.size() > 0x7FFFFFFF) return false;
+    const auto* data = reinterpret_cast<const stbi_uc*>(bytes.data());
+    int len = int(bytes.size());
+    int w = 0, h = 0, n = 0;
+    if (!stbi_info_from_memory(data, len, &w, &h, &n)) return false;
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return false;
+    stbi_uc* px = stbi_load_from_memory(data, len, &w, &h, &n, 3);
+    if (!px) return false;
+    out.w = w;
+    out.h = h;
+    out.pixels.resize(size_t(w) * size_t(h));
+    const stbi_uc* p = px;
+    for (auto& o : out.pixels) {
+        o = uint16_t(((p[0] & 0xF8) << 8) | ((p[1] & 0xFC) << 3) | (p[2] >> 3));
+        p += 3;
+    }
+    stbi_image_free(px);
+    return true;
+}
+
 }  // namespace zs::web

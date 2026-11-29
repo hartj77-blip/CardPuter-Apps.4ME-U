@@ -1,0 +1,8 @@
+# Pi-hole (README.md): hand FTL's CLI password to the home-screen user, read
+# as the pihole user, never by root inside /etc/pihole.
+[Unit]
+Description=ZeroOS Pi-hole: CLI password for the Pi-hole app
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/zeroos/pihole clipw

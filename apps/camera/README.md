@@ -53,10 +53,14 @@ written, and then the photo is shown for two seconds (the **Review** setting).
 | Mode | What it does |
 | --- | --- |
 | AUTO | Everything automatic |
-| PORTRAIT | A little brighter and warmer, softer contrast, gentler colour |
-| LANDSCAPE | More contrast and colour; the flash stays off |
-| NIGHT | Longer exposures (the sensor's long exposure mode), brighter, the flash off |
-| SPORTS | Short exposures, to freeze movement |
+| PORTRAIT | The background goes soft: the middle stays sharp and the picture blurs toward its edges, as a portrait lens does. Warmer, brighter skin, softer contrast |
+| LANDSCAPE | Sharpened, with much more contrast and colour; the flash stays off |
+| NIGHT | A stop brighter with the shadows lifted, the grain smoothed, and the sensor's long exposures; the flash stays off. Hold still |
+| SPORTS | The sensor's short exposures, to freeze movement, with punchier contrast and some sharpening |
+
+What each mode does to the picture shows in the live view too; the exposure
+modes (NIGHT, SPORTS) only change the full-size photo, which `rpicam-still`
+takes with them.
 | MOVIE | Motion JPEG movies with sound: `MVI_0001.AVI` |
 | QR | The QR code reader (below) |
 | PLAYBACK | Your photos and movies |
@@ -84,8 +88,9 @@ jump to a tab, M or Esc closes the menu. The settings are kept in
 | | Grid lines | **Off**, On |
 | | Reset settings | Back to the ones in bold |
 
-The Cardputer has no flash lamp. DigiCam's flash is a fill flash done in
-processing: it lifts the shadows of the photo, as a small built-in flash did. On
+The Cardputer has no flash lamp, and its screen faces you, not the subject, so
+the white flash on the LCD is only for fun. DigiCam's flash is a fill flash done
+in processing: it lifts the shadows of the photo, as a small built-in flash did. On
 Auto it fires when the scene is dark. The flash icon shows **!** when it will.
 
 The top of the LCD shows the size, the quality and the number of photos that
@@ -156,7 +161,8 @@ tap the QR icon; then point the Cardputer at the phone.
 | --- | --- |
 | Live view | `rpicam-vid` writes raw 640 x 480 frames to a pipe, ten a second (ZeroShell's camera stream, `hal().scan_frame`). DigiCam processes each one the way the photo will be and draws it on the 192 x 144 LCD. |
 | Photos | The stream lets go of the sensor and `rpicam-still` takes one raw YUV frame at the size picked, with the digital zoom as its crop (`--roi`) and the scene's exposure mode. DigiCam then processes it on a worker thread and writes the JPEG. If `rpicam-still` fails, the photo is saved from the live view at 640 x 480 and DigiCam says so. |
-| Processing (`develop.cpp`) | Exposure compensation, white balance, scene and colour looks, fill flash, digital zoom and the date stamp, with tables, on YUV. The live view and the photo go through the same code. |
+| Processing (`develop.cpp`) | Exposure compensation, white balance, scene and colour looks, fill flash, digital zoom and the date stamp, with tables, on YUV, then the scene's work on the whole picture (a radial blur for PORTRAIT, an unsharp mask for LANDSCAPE and SPORTS, smoothing for NIGHT). The live view and the photo go through the same code. |
+| Which way up | The Cardputer Zero's camera is mounted upside down, so DigiCam turns the live view and movies 180 degrees and asks `rpicam-still` for `--rotation 180`. |
 | JPEG (`jpeg.cpp`) | DigiCam's own baseline encoder (4:2:0, the example tables of the JPEG standard scaled by quality, an Exif block) and decoder, which can shrink by 2, 4 or 8 as it decodes, so an 8 MP photo shows quickly. |
 | Movies (`avi.cpp`) | Each frame is processed and encoded as a JPEG as it arrives and written straight into the AVI. The sound comes from ZeroShell's recorder (`rec`, 16 kHz WAV in `~/Recordings`), read as it grows, interleaved with the frames, and the WAV is deleted when the movie stops. |
 | QR codes | Every third frame's brightness plane goes to [quirc](https://github.com/dlbeer/quirc) (ISC licence, built into ZeroShell). |
@@ -177,10 +183,10 @@ ffprobe counts the frames), and the processing.
 
 ## Limits
 
-- Not yet tried on a device. To confirm there: that `rpicam-still --encoding
+- First tried on a device in 2.0.0's testing: the picture was upside down, now turned. Still to confirm there: that `rpicam-still --encoding
   yuv420` writes unpadded frames at each size (DigiCam also accepts padded rows),
-  how long a photo takes at 8M on the Cardputer's processor, which way up the
-  picture is (if wrong, add `--vflip` / `--hflip`), the frame rate of 640 x 480
+  how long a photo takes at 8M on the Cardputer's processor (PORTRAIT's blur
+  adds to it), that full-size photos come out the right way up, the frame rate of 640 x 480
   movies, and how well the sound lines up with the picture (the recorder starts a
   moment after the first frame).
 - Focus is fixed (the lens is fixed-focus); the brackets and beeps are the

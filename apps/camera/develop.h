@@ -28,6 +28,7 @@ struct Yuv {
     const uint8_t* y = nullptr;
     const uint8_t* u = nullptr;
     const uint8_t* v = nullptr;
+    bool turned = false;   // the sensor is mounted upside down: turn it 180 degrees
 };
 
 // The tables one Look needs, made once and used for every pixel.
@@ -45,6 +46,10 @@ public:
 
 private:
     void pixel(int y, int u, int v, uint8_t* out) const;
+    // The scene's work on the whole picture: Portrait softens the edges,
+    // Landscape and Sports sharpen, Night smooths the noise.
+    void finish(uint8_t* rgb, int w, int h, int stride) const;
+    Scene scene_ = Scene::Auto;
     uint8_t tone_[256];
     int sat_ = 256;            // chroma gain, x256
     int cb_shift_ = 0, cr_shift_ = 0;

@@ -84,6 +84,9 @@ long MeshApp::now() const {
 
 void MeshApp::push(const View& v) {
     if (ta_ && !stack_.empty() && stack_.back().page == Page::Chat) drafts_[stack_.back().key] = lv_textarea_get_text(ta_);
+    // Back here, the same row has the focus (not the top one: from there Up
+    // goes round to "Turn off mesh" on the Radio tab).
+    if (!stack_.empty()) stack_.back().focus = list_.focused();
     stack_.push_back(v);
     dirty_ = true;
 }
@@ -173,6 +176,10 @@ void MeshApp::rebuild() {
     case Page::About: build_about(); break;
     case Page::Pick: build_pick(); break;
     case Page::Prompt: build_prompt(); break;
+    }
+    if (stack_.back().focus >= 0) {   // back from a page opened over this one
+        list_.focus(stack_.back().focus);
+        stack_.back().focus = -1;
     }
 }
 

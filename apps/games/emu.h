@@ -50,6 +50,13 @@ public:
     // blend neighbouring pixels instead of dropping rows and columns, so
     // thin lines and small text stay readable.
     void set_smooth(bool on) { smooth_ = on; }
+    // Fill: as big as the screen takes. Off: a picture only a little smaller
+    // than that (Game Boy, GBA, WonderSwan) is shown at its real size, sharper.
+    // Takes effect from the next picture (the game's thread sizes it again).
+    void set_fill(bool on) {
+        fill_ = on;
+        refit_ = true;
+    }
     // Fast forward is held (Backspace, or a gamepad's right stick click).
     bool fast() const { return fast_.load(); }
 
@@ -103,6 +110,7 @@ private:
     std::vector<int> xmap1_, ymap1_;    // smooth: the next pixel along, and how much of it (0..32)
     std::vector<uint8_t> xw_, yw_;
     std::atomic<bool> smooth_{false}, fast_{false};
+    std::atomic<bool> fill_{true}, refit_{false};
     std::vector<uint16_t> line0_, line1_;
     bool skip_video_ = false;           // fast forward: frames nobody sees aren't scaled
     unsigned map_src_w_ = 0, map_src_h_ = 0;
@@ -119,6 +127,9 @@ private:
 
     std::vector<int16_t> abuf_;
     int audio_fd_ = -1, audio_pid_ = -1;
+    double audio_rate_ = 0;             // the core's sample rate, to start aplay again with
+    uint32_t audio_check_at_ = 0;       // next look at whether aplay is still there (ms)
+    void keep_audio();                  // aplay gone (PipeWire stopped or restarted): start it again
 
     std::vector<uint8_t> sram_copy_;    // what's in the .srm file now
 

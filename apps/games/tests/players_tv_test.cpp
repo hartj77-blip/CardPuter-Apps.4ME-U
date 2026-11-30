@@ -118,6 +118,27 @@ int main() {
         pad.close();
     }
 
+    // The built-in screen, 320 x 170: Fill screen (the default) and Real size.
+    {
+        struct Case { unsigned bw, bh; double aspect; bool fill; int w, h; const char* what; };
+        const Case cases[] = {
+            {160, 144, 10.0 / 9, true, 189, 170, "Game Boy, fill: the full height"},
+            {160, 144, 10.0 / 9, false, 160, 144, "Game Boy, real size: 1:1"},
+            {240, 160, 1.5, true, 255, 170, "GBA, fill"},
+            {240, 160, 1.5, false, 240, 160, "GBA, real size"},
+            {224, 144, 224.0 / 144, true, 264, 170, "WonderSwan, fill"},
+            {256, 240, 4.0 / 3, true, 227, 170, "NES: fills the height either way"},
+            {256, 240, 4.0 / 3, false, 227, 170, "NES, real size: too big for 1:1, scaled the same"},
+            {640, 480, 4.0 / 3, false, 227, 170, "PlayStation 480 lines: scaled down"},
+        };
+        for (const Case& c : cases) {
+            int w = 0, h = 0;
+            screen_fit(c.bw, c.bh, c.aspect, 320, 170, c.fill, w, h);
+            check(w == c.w && h == c.h, c.what);
+            if (w != c.w || h != c.h) std::fprintf(stderr, "  got %d x %d\n", w, h);
+        }
+    }
+
     // A 720p TV.
     check_rect(1280, 720, 256, 240, 4.0 / 3, {160, 0, 960, 720}, "NES at 3x, 4:3");
     check_rect(1280, 720, 160, 144, 10.0 / 9, {240, 0, 800, 720}, "Game Boy at 5x");

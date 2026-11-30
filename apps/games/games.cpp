@@ -152,6 +152,7 @@ private:
             std::string k = line.substr(0, eq), v = line.substr(eq + 1);
             if (k == "border") border_ = border_from_name(v);
             else if (k == "smooth") smooth_ = v == "1";
+            else if (k == "size") fill_ = v != "real";
             else if (k == "resume") resume_ = v != "0";
             else if (k == "tv") tv_wanted_ = v != "0";
         }
@@ -161,6 +162,7 @@ private:
         std::string b = border_name(border_);
         for (auto& ch : b) ch = char(std::tolower(static_cast<unsigned char>(ch)));
         kit::write_file(games_dir() + "/settings", "border=" + b + "\nsmooth=" + (smooth_ ? "1" : "0") +
+                                                        "\nsize=" + (fill_ ? "fill" : "real") +
                                                         "\nresume=" + (resume_ ? "1" : "0") +
                                                         "\ntv=" + (tv_wanted_ ? "1" : "0") + "\n");
     }
@@ -311,7 +313,7 @@ private:
             std::string state = in ? "installed"
                                 : dl_.started() && dl_name_ == core.name ? "downloading..."
                                 : core.download ? fmt("%.1f MB", core.size_kb / 1024.0)
-                                                : std::string("apt: ") + core.package;
+                                                : std::string("via apt");   // Enter says the package
             std::string text = std::string(core.name) + " (" + for_what + ")";
             int i = int(rows_.size());
             int r = list_.add(in ? LV_SYMBOL_OK : LV_SYMBOL_DOWNLOAD, text, state, [this, i] { picked(i); });
@@ -427,6 +429,7 @@ private:
         list_pad_open_ = false;   // the emulator opens the controls for the game, and closes them after
         std::string core = core_for(*sys_);
         std::string error;
+        emu_.set_fill(fill_);   // before load: it sizes the first picture
         if (!emu_.load(core, game_, kScreenW, kScreenH, error)) {
             close_stage();
             show_games(*sys_);
@@ -563,7 +566,7 @@ private:
         if (menu_pick_ >= 0) {
             menu_action();
             menu_pick_ = -1;
-            if (!stage_) return;   // quit
+            if (!stage_ || pending_load_) return;   // quit, or starting over
         }
         int w = 0, h = 0;
         if (emu_.take_frame(pix_, w, h) && w > 0 && h > 0) {
@@ -659,6 +662,7 @@ private:
             border_image_ = BorderImage{};
     }
     std::string picture_item() const { return smooth_ ? "Picture: Smooth" : "Picture: Sharp"; }
+    std::string size_item() const { return fill_ ? "Size: Fill screen" : "Size: Real size"; }
     std::string players_item() {
         int n = emu_.pad().gamepads();
         return n ? fmt("Swap players 1 and 2 (%d pad%s)", n, n == 1 ? "" : "s") : std::string("Swap players 1 and 2");
@@ -694,6 +698,7 @@ private:
         list_button(list, LV_SYMBOL_VIDEO, tv_item().c_str(), on_menu, this);
         list_button(list, LV_SYMBOL_IMAGE, border_item().c_str(), on_menu, this);
         list_button(list, LV_SYMBOL_EYE_OPEN, picture_item().c_str(), on_menu, this);
+        list_button(list, LV_SYMBOL_PLUS, size_item().c_str(), on_menu, this);
         list_button(list, LV_SYMBOL_LOOP, resume_item().c_str(), on_menu, this);
         list_button(list, LV_SYMBOL_REFRESH, "Reset", on_menu, this);
         list_button(list, LV_SYMBOL_CLOSE, "Quit game", on_menu, this);
@@ -787,7 +792,7 @@ private:
     }
 
     // The menu's rows, in order (open_menu).
-    enum MenuRow { kRowResume, kRowSave, kRowLoad, kRowPlayers, kRowTv, kRowBorder, kRowPicture, kRowCarryOn, kRowReset, kRowQuit };
+    enum MenuRow { kRowResume, kRowSave, kRowLoad, kRowPlayers, kRowTv, kRowBorder, kRowPicture, kRowSize, kRowCarryOn, kRowReset, kRowQuit };
 
     void menu_action() {
         if (!menu_) return;
@@ -805,6 +810,7 @@ private:
             case kRowTv:
             case kRowBorder:
             case kRowPicture:
+            case kRowSize:
             case kRowCarryOn: {
                 std::string text;
                 if (menu_pick_ == kRowPlayers) {
@@ -831,6 +837,10 @@ private:
                     smooth_ = !smooth_;
                     emu_.set_smooth(smooth_);
                     text = picture_item();
+                } else if (menu_pick_ == kRowSize) {
+                    fill_ = !fill_;
+                    emu_.set_fill(fill_);
+                    text = size_item();
                 } else {
                     resume_ = !resume_;
                     if (!resume_) emu_.remove_state(kResume);
@@ -842,7 +852,16 @@ private:
                 tv_menu_at_ = 0;
                 break;
             }
-            case kRowReset: close_menu(); emu_.reset(); hint("Reset"); break;
+            case kRowReset:
+                // Start the game over for real: loaded again, as when it is first
+                // started (its battery save kept, the moment to carry on from
+                // dropped). The core's own reset is a soft one: a game that a bad
+                // save state left with a blank picture stayed blank after it.
+                emu_.remove_state(kResume);
+                emu_.stop();
+                close_stage();
+                show_starting();
+                break;
             case kRowQuit: stop_game(); break;
             default: break;
         }
@@ -895,6 +914,7 @@ private:
     BorderImage border_image_;
     std::string border_image_error_;
     bool smooth_ = true, resume_ = true, fast_shown_ = false;
+    bool fill_ = true;   // Size: Fill screen (or Real size)
     uint32_t glow_at_ = 0;
     lv_timer_t* frame_timer_ = nullptr;
     lv_image_dsc_t dsc_{};

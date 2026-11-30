@@ -35,7 +35,7 @@ Installing or updating Maps replaces the GPS app.
    (Home, Work and the rest), then the places you went to last.
 3. **The preview:** Maps plans the route (a few seconds) and shows all of it, with when you'd
    arrive, how long it takes and how far it is. **F** switches between the fastest and the
-   shortest route. **Enter** starts; **Esc** cancels.
+   shortest route. **L** lists every turn. **Enter** starts; **Esc** cancels.
 
 **Saved places:** in Go to, on any place in the list, **Tab > H** saves it as Home, **Tab > W**
 as Work, and **Tab > S** to your saved places; **Tab > D** removes a saved one. On the map, **H**
@@ -56,7 +56,9 @@ Street") and as you get there. **V** turns the voice off and on. If you take ano
 plans a new route from where you are, within a second or two. When you get there, Maps says so and
 the directions end.
 
-**X** stops the directions (it asks first). Directions that were going when you left Maps carry on
+**L** lists every turn of the route: its arrow, how far after the turn before, and what to do. While you
+drive, the next turn is picked out (with how far it is from you) and the turns you've passed are dim;
+**Esc** goes back to the map. **X** stops the directions (it asks first). Directions that were going when you left Maps carry on
 when you open it again.
 
 The voice comes out wherever the sound goes: the speaker, headphones, or the car stereo through the
@@ -121,6 +123,7 @@ The map turns so that the way you're going is up, and shows more of the road ahe
 | **Z** | Automatic zoom off and on |
 | **P** | Position and tracks: the GPS screen |
 | **R** | Start or stop recording a track |
+| **L** | The directions as a list: every turn of the route |
 | **X** | Stop the directions |
 | **-** and **=** | Zoom out and in. The zoom you choose while following is kept for next time |
 | Arrows (or **W A S D**) | Look around. The map stops following you |

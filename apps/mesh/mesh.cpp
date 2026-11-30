@@ -144,6 +144,13 @@ void MeshApp::build(lv_obj_t* root) {
 }
 
 void MeshApp::rebuild() {
+    // The Radio tab drawn again in place (a setting changed, the radio
+    // restarted, a confirm box opened over it): the same row keeps the
+    // focus. Its rows don't move, unlike Chats and Nodes, which find
+    // their row again by its key.
+    const bool radio_again = !stack_.empty() && stack_.back().page == Page::Main && tab_ == kRadio &&
+                             built_radio_tab_;
+    const int radio_row = radio_again ? list_.focused() : -1;
     clear_screen();
     seen_chats_ = client().chats_rev();
     seen_nodes_ = client().nodes_rev();
@@ -181,6 +188,8 @@ void MeshApp::rebuild() {
         list_.focus(stack_.back().focus);
         stack_.back().focus = -1;
     }
+    built_radio_tab_ = stack_.back().page == Page::Main && tab_ == kRadio;
+    if (built_radio_tab_ && radio_row > 0 && list_.focused() <= 0) list_.focus(radio_row);
 }
 
 bool MeshApp::on_back() {

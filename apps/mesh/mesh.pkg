@@ -3,7 +3,7 @@
 # daemon in front of it, is built here (core/, into the build's bin/).
 NAME="Mesh"
 SUMMARY="Meshtastic over LoRa with the Cap LoRa-1262: chats, private messages, nodes, map, channels by QR code"
-APP_VERSION="2.1.2"
+APP_VERSION="2.1.3"
 DEPENDS="meshtasticd, nftables"
 # Off at boot: the Mesh app starts it, and zeroos-meshd with it.
 DISABLE_DEPS="meshtasticd.service"

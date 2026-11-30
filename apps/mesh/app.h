@@ -150,6 +150,7 @@ private:
     void send_waypoint();
     void set_chat_actions();
     void new_message();
+    bool built_radio_tab_ = false;          // rebuild(): the Radio tab is what's on screen
     std::string focus_key_;                 // the chat to put the list's focus on
 
     // ---- nodes.cpp

@@ -74,7 +74,8 @@ was.
 
 If your router hands out IPv6 addresses, it may also tell devices about its own IPv6 DNS server, and
 they then go around Pi-hole. Turn that off in the router (often "IPv6 DNS: none" or "use IPv4 DNS
-only"). Pi-hole's [guide](https://docs.pi-hole.net/routers/) has notes for many routers.
+only"). Give the router the Cardputer's **IPv4** address (or its private IPv6, `fd…`): Pi-hole doesn't
+answer on its public IPv6 address (`2…`), so it can't be used from the internet. Pi-hole's [guide](https://docs.pi-hole.net/routers/) has notes for many routers.
 
 ## Using the app
 
@@ -86,7 +87,8 @@ only"). Pi-hole's [guide](https://docs.pi-hole.net/routers/) has notes for many 
 | **Web admin** | (nothing) | The web admin's address, its password and a QR code of the address |
 | **Blocklists** | Downloads the lists again | How many names are blocked, and when the lists were last downloaded |
 
-**1** to **5** jump to a row. **Tab** opens the menu, and **Ctrl** with the letter runs an item
+**1** to **5** choose a row, as Enter on it does (so **2** turns Pi-hole on over Wi-Fi). Turning a
+running Pi-hole off asks first, from the row or the menu. **Tab** opens the menu, and **Ctrl** with the letter runs an item
 straight away:
 
 | Menu | Does |
@@ -156,6 +158,7 @@ the one the app shows. Use **N** in the app to get a new one it can show.
 | The core scripts | `/etc/.pihole`, `/opt/pihole` and `/usr/local/bin/pihole`, as Pi-hole's installer lays them out. Two changes: `pihole -up`, `repair`, `checkout` and `uninstall` point to the Apps app, and the logrotate file is filled in as the installer does it |
 | The web admin | `/var/www/html/admin`, served by FTL on port 80 (and 443 with its own certificate) |
 | `zeroos-pihole-setup.service` | At boot (and when the app is installed): makes the `pihole` user, Pi-hole's first settings (the [StevenBlack](https://github.com/StevenBlack/hosts) blocklist, Cloudflare upstream, a random password), and starts Pi-hole if it was on |
+| `zeroos-pihole-firewall` (`/usr/lib/zeroos/pihole-firewall`) | Run by `pihole-FTL.service`'s ZeroOS drop-in before FTL starts (FTL doesn't start without it): an nftables table (`inet zeroos_pihole`) lets DNS (53) and the web admin (80, 443) be reached only from this device, private IPv4, link-local, IPv6's private range (`fc00::/7`) and the tailnet. On a network that gives out public IPv6 addresses, Pi-hole would otherwise answer the whole internet: an open resolver, and the web admin's login. Removed when FTL stops |
 | `zeroos-pihole@ethernet`, `@wifi`, `@off`, `@password` | What the app asks for, run as root by `/usr/lib/zeroos/pihole`. polkit (`92-zeroos-pihole.rules`) lets the app start these, and nothing else |
 | `zeroos-pihole-gravity.service` and `.timer` | `pihole -g`: the first time Pi-hole is on, once a week (Sunday night, as Pi-hole's cron job does), and from the app |
 | `zeroos-pihole-clipw.path` | FTL writes a new password for the command line each time it starts (`/etc/pihole/cli_pw`). This hands a copy to the app, read as the `pihole` user, so the app can read the numbers and pause blocking. That password can't change Pi-hole's settings |

@@ -774,7 +774,14 @@ std::string MeshApp::about_text() {
     row("Firmware", "meshtasticd " + c.metadata().firmware_version);
     row("Region", mesh::region_name(c.lora().region));
     row("Preset", c.lora().use_preset ? mesh::preset_name(c.lora().modem_preset) : "Custom");
-    row("Transmit", c.lora().tx_enabled ? (c.lora().tx_power ? fmt("on, %d dBm", c.lora().tx_power) : "on, the most the region allows") : "off");
+    // What goes out, not what was asked for: meshtasticd asks for the region's
+    // most (30 dBm in the US) and the Cap LoRa-1262's SX1262 sends at most 22
+    // ("Final Tx power: 22 dBm" in its log).
+    constexpr int kCapMaxDbm = 22;
+    const int asked = c.lora().tx_power;
+    row("Transmit", !c.lora().tx_enabled ? std::string("off")
+                    : asked > 0 && asked < kCapMaxDbm ? fmt("on, %d dBm", asked)
+                    : fmt("on, %d dBm (the radio's most)", kCapMaxDbm));
     if (me && me->has_metrics) {
         if (me->metrics.has_ch_util) row("Channel in use", fmt("%.1f%% (busy above 25%%)", double(me->metrics.channel_utilization)));
         if (me->metrics.has_air_util) row("Your airtime", fmt("%.1f%% of the last hour", double(me->metrics.air_util_tx)));

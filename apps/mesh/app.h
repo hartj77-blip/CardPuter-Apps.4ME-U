@@ -83,6 +83,7 @@ private:
         std::string key;        // a chat's key, a link, a title
         uint32_t num = 0;       // a node, a message id
         int index = 0;          // a channel
+        int focus = -1;         // the list row in focus when a page was opened over it
     };
     struct Option {
         std::string text, value;

@@ -350,6 +350,26 @@ void Tv::overlay(Place where, const uint16_t* pix, int w, int h, int stride) {
     for (int y = 0; y < h; ++y) std::memcpy(o.pix.data() + size_t(y) * w, pix + size_t(y) * stride, size_t(w) * 2);
 }
 
+void screen_fit(unsigned bw, unsigned bh, double aspect, int max_w, int max_h, bool fill, int& w, int& h) {
+    if (!bw) bw = 256;
+    if (!bh) bh = 224;
+    if (aspect <= 0) aspect = double(bw) / bh;
+    if (double(max_w) / max_h > aspect) {
+        h = max_h;
+        w = int(std::lround(max_h * aspect));
+    } else {
+        w = max_w;
+        h = int(std::lround(max_w / aspect));
+    }
+    double scale = double(h) / bh;
+    if (!fill && scale > 1.0 && scale < 1.2 && int(bw) <= max_w && int(bh) <= max_h) {
+        w = int(bw);
+        h = int(bh);
+    }
+    w = std::max(1, std::min(w, max_w));
+    h = std::max(1, std::min(h, max_h));
+}
+
 TvRect tv_picture_rect(int mode_w, int mode_h, int w, int h, double aspect) {
     TvRect r;
     if (mode_w <= 0 || mode_h <= 0 || w <= 0 || h <= 0) return r;

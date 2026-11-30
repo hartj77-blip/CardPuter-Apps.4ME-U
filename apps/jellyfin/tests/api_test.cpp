@@ -121,7 +121,9 @@ static void test_parse() {
     Item one;
     CHECK(parse_item(R"({"Name":"Sintel","Id":"11111111111111111111111111111111","Type":"Movie",
                          "Overview":"A girl and a \"dragon\".\nTwo lines, café, 😀."})", one));
-    CHECK(one.overview == "A girl and a \"dragon\".\nTwo lines, caf\xC3\xA9, \xF0\x9F\x98\x80.");
+    // Escapes decoded, UTF-8 kept where the screen's font has it (é); the emoji,
+    // which it hasn't, is left out (kit::fold).
+    CHECK(one.overview == "A girl and a \"dragon\".\nTwo lines, caf\xC3\xA9, .");
     CHECK(!parse_item(R"({"Name":"X","Id":"11111111111111111111111111111111","Type":"Photo"})", one));
     CHECK(!parse_item("[]", one));
 }
@@ -291,6 +293,18 @@ static void test_tracks() {
     CHECK(track_label(film.tracks[2]) == "Track 3");        // no title, no language
     CHECK(track_label(film.tracks[5]) == "Spanish (forced)");   // a language, no title
     CHECK(language_name("jpn") == "Japanese" && language_name("xyz") == "xyz");
+
+    // A release name as the stream's title: left out. A real title stays.
+    const std::string rel = "GalaxyRG265 - 28.Days.Later.2002.1080p.BluRay.DDP5.1.x265.10bit-GalaxyRG265";
+    CHECK(stream_title(rel + " - English - Dolby Digital+ - Default", rel) == "English - Dolby Digital+ - Default");
+    CHECK(stream_title("Commentary - English - AAC - Stereo", "Commentary") == "Commentary - English - AAC - Stereo");
+    CHECK(stream_title("English - AAC - Stereo", "") == "English - AAC - Stereo");
+    CHECK(stream_title("", "Director's cut") == "Director's cut");
+
+    // Names the screen's font can't draw are folded: a full-width colon from a file name.
+    Item odd;
+    CHECK(parse_item(R"({"Name":"Nathan Fielder\uff1a Love and Cameras","Id":"22222222222222222222222222222222","Type":"Video"})", odd));
+    CHECK(odd.name == "Nathan Fielder: Love and Cameras");
 
     CHECK(track_for_language(film.tracks, false, "eng") == 1);
     CHECK(track_for_language(film.tracks, false, "jpn") == 2);

@@ -6,8 +6,10 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 30 apps, from a clock to a software-defined radio (plus Battery,
-kept only for ZeroOS older than 0.9.1, where it isn't yet part of Settings). You install
+repository, one folder per app: 30 apps, from a clock to a software-defined radio, including a
+**Jellyfin client** for your own music, movies and shows and a **Tailscale and Headscale client**
+to reach your devices from anywhere (plus Battery, kept only for ZeroOS older than 0.9.1, where it
+isn't yet part of Settings). You install
 them from the **Apps** app on the device, and each one is versioned and released on its own, so
 updating one app never touches another.
 
@@ -33,6 +35,36 @@ apps build on.
 | This one | Every other ZeroOS app, the packages the Apps app downloads, and the index that lists them |
 | [emu-cardputer-os.4me-u](https://github.com/hartj77-blip/emu-cardputer-os.4me-u) | The browser emulator: the real home screen and apps compiled to WebAssembly, [running here](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) |
 | [M5Stack's app store](https://github.com/CardputerZero/packages) | Not ours: about 190 community apps made for M5's own launcher, which ZeroOS can install too. [Which ones work on ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/M5-APPS.md) |
+
+## A look at the apps
+
+Twelve of the 30, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
+taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
+numbers) is made up. [The apps](#the-apps) lists every one.
+
+<table>
+<tr>
+<td align="center"><a href="apps/clock/README.md"><img src="docs/screens/clock.png" width="300" alt="Clock: Watch dial, stopwatch and timer"></a><br><b>Clock</b><br>Watch dial, stopwatch and timer</td>
+<td align="center"><a href="apps/files/README.md"><img src="docs/screens/files.png" width="300" alt="Files: Browse, copy and move files"></a><br><b>Files</b><br>Browse, copy and move files</td>
+<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
+<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/compass/README.md"><img src="docs/screens/compass.png" width="300" alt="Compass: Compass and spirit level"></a><br><b>Compass</b><br>Compass and spirit level</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
+<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
+<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
+<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/recorder/README.md"><img src="docs/screens/recorder.png" width="300" alt="Recorder: Voice notes from the microphone"></a><br><b>Recorder</b><br>Voice notes from the microphone</td>
+</tr>
+</table>
 
 ## Watch the apps guide
 
@@ -278,7 +310,7 @@ the app. It all goes again when you remove the app.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Media](apps/media/README.md) | `media` | A music player in the style of the classic desktop MP3 players, over a file explorer, with pixel-art skins (a 1970s hi-fi, liquid chrome) and classic Winamp skins (`.wsz`): music on the SD card, USB drives and mounted server shares (SMB, NFS), and http(s) addresses | mpv |
-| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | Music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
+| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | A Jellyfin client: music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
 | [Recorder](apps/recorder/README.md) | `recorder` | Voice notes from the microphone: record, play back, rename, delete | sox |
 | [DigiCam](apps/camera/README.md) | `camera` | A 2000s point-and-shoot digital camera: photos up to 8 MP with scene modes, white balance, colour effects, self-timer and date stamp, Motion JPEG movies with sound, playback with an index and magnify, and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite |
 | [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
@@ -288,7 +320,7 @@ the app. It all goes again when you remove the app.
 
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
-| [Remote](apps/remote/README.md) | `remote` | Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
+| [Remote](apps/remote/README.md) | `remote` | A Tailscale and Headscale client, for Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
 | [Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
 | [Dock](apps/dock/README.md) | `dock` | Plug into an HDMI monitor and get the Raspberry Pi desktop: Chromium, a terminal and a file manager. Needs ZeroOS 0.8.4 or newer | the Raspberry Pi desktop and Chromium (about 300 MB) |
 | [Sync](apps/sync/README.md) | `sync` | Keep Notes, Documents and Recordings the same on your PC and phone, with Syncthing | syncthing, python3 |

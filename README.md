@@ -34,6 +34,36 @@ apps build on.
 | [emu-cardputer-os.4me-u](https://github.com/hartj77-blip/emu-cardputer-os.4me-u) | The browser emulator: the real home screen and apps compiled to WebAssembly, [running here](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) |
 | [M5Stack's app store](https://github.com/CardputerZero/packages) | Not ours: about 190 community apps made for M5's own launcher, which ZeroOS can install too. [Which ones work on ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/M5-APPS.md) |
 
+## A look at the apps
+
+Twelve of the 30, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
+taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
+numbers) is made up. [The apps](#the-apps) lists every one.
+
+<table>
+<tr>
+<td align="center"><a href="apps/clock/README.md"><img src="docs/screens/clock.png" width="300" alt="Clock: Watch dial, stopwatch and timer"></a><br><b>Clock</b><br>Watch dial, stopwatch and timer</td>
+<td align="center"><a href="apps/files/README.md"><img src="docs/screens/files.png" width="300" alt="Files: Browse, copy and move files"></a><br><b>Files</b><br>Browse, copy and move files</td>
+<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Your Jellyfin server's music and video"></a><br><b>Jellyfin</b><br>Your Jellyfin server's music and video</td>
+<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/compass/README.md"><img src="docs/screens/compass.png" width="300" alt="Compass: Compass and spirit level"></a><br><b>Compass</b><br>Compass and spirit level</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
+<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
+<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale: sign in with a QR code, SSH"></a><br><b>Remote</b><br>Tailscale: sign in with a QR code, SSH</td>
+<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/recorder/README.md"><img src="docs/screens/recorder.png" width="300" alt="Recorder: Voice notes from the microphone"></a><br><b>Recorder</b><br>Voice notes from the microphone</td>
+</tr>
+</table>
+
 ## Watch the apps guide
 
 A 4-minute video on everything in this README that you do on the device or publish yourself,

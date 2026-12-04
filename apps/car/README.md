@@ -171,17 +171,16 @@ pauses the music for the call and carries on after.
 
 ### Wi-Fi and Bluetooth
 
-The Cardputer has one radio chip for both, and they take turns. When Wi-Fi
-is on but not connected to anything, as it usually is in a car, it searches
-for known networks every few seconds, and each search makes the music skip.
-So while the phone's music plays and Wi-Fi isn't connected, Car turns Wi-Fi
-off, and turns it on again about half a minute after the music stops or the
-phone goes. This works with Car closed and the screen off.
+The Cardputer has one radio chip for both, and they take turns. Each time
+Wi-Fi takes the radio, pieces of the music are lost and it skips: while
+Wi-Fi searches for known networks, as it does every few seconds in a car,
+and while it is connected too. So while the phone's music plays, Car turns
+Wi-Fi off, and turns it on again about half a minute after the music stops
+or the phone goes. This works with Car closed and the screen off.
 
-- Connected Wi-Fi (your phone's hotspot, say) stays on. Light use, like SSH,
-  messages or syncing, is fine alongside the music; a big download may still
-  make it skip.
-- Wi-Fi that is connecting at that moment is left alone.
+- Connected Wi-Fi goes off too (since Car 1.5.1): the Cardputer is offline
+  while the phone plays, and an SSH session to it ends. Before 1.5.1 a
+  connection was left on, and the music skipped with only SSH open.
 - Turn Wi-Fi on yourself while the music plays and it stays on until the
   music stops.
 - If the Cardputer restarts while Wi-Fi is off because of this, Wi-Fi comes
@@ -449,7 +448,7 @@ power**, which shows the current going in or out.
 | --- | --- |
 | The phone is connected and its song shows, but nothing plays | BlueALSA, a second Bluetooth audio program in the base system, may have taken the music. Car 1.2.2 and ZeroOS 0.8.1 turn it off; on an older one, in the Terminal: `sudo systemctl disable --now bluealsa-aplay bluealsa`, then `systemctl --user restart wireplumber`, then disconnect and connect the phone. |
 | Still nothing | Restart the Cardputer once (it loads Car's sound settings), and check the phone's audio output is set to cardputer (iPhone: Control Center; Android: Bluetooth > cardputer > Media audio on). |
-| The music skips | Turn Wi-Fi off (Ctrl + Space) and see if it stops; Car does this by itself while the music plays and Wi-Fi isn't connected. Keep the phone near the Cardputer. Big downloads over a hotspot make it skip too. |
+| The music skips | Check Wi-Fi is off (Ctrl + Space): Car turns it off by itself while the phone's music plays (before Car 1.5.1, only when Wi-Fi wasn't connected), and it stays on if you turned it on yourself during the music. Keep the phone near the Cardputer. |
 | The phone doesn't list `cardputer` | Use **Scan for devices** in Car with the phone's Bluetooth settings open. |
 | The phone doesn't reconnect | Enter on its row in Car. Check Bluetooth is on (Ctrl + Space). |
 | "It has forgotten this Cardputer. Pair it again" | The phone or car no longer has the pairing (it was forgotten there, or the phone was reset), so it refuses every connection. ZeroOS 0.9.12 and newer say so and forget it on the Cardputer too. On the phone, forget `cardputer` if it is still listed, then pair again with **Add a phone**. On an older ZeroOS it shows as "Paired, but it didn't connect": forget it in Car (Tab > D), then pair again. |
@@ -480,7 +479,7 @@ music, and a stream while music plays.
 | A phone's music | PipeWire receives it (the A2DP sink role) and plays it on the default output, as any other sound: the headphone jack, or a connected Bluetooth car. The phone's player (AVRCP) is an `org.bluez.MediaPlayer1` object under its device; Car reads the song, its length and position, and sends play, pause and skip with `busctl` (`phone_player.h`, tested by `tests/phone_player_test.cpp`). A device counts as a phone when `bluetoothctl info` lists an Audio Source or the phone icon. On ZeroOS 0.8.0 and newer, ZeroShell sends Fn + Q, W, E and a Bluetooth car's buttons to that player too, while it plays nothing itself. |
 | `60-zeroos-car.conf` (WirePlumber) | Bluetooth audio without a login: ZeroShell runs as a service, and WirePlumber otherwise only starts Bluetooth audio for an active login (`monitor.bluez.seat-monitoring`). The Bluetooth roles without `hfp_hf`, so a phone isn't offered a hands-free kit and calls stay on it. And the bigger buffer: while a phone's music plays, PipeWire runs in 2048-sample steps instead of 512 (`node.force-quantum` on `bluez_input.*` nodes). Car restarts WirePlumber once when it opens after an install or update, so the settings apply without a restart. |
 | BlueALSA off | The base system also runs BlueALSA (`bluealsa`, `bluealsa-aplay`). It took a phone's music before PipeWire could and then couldn't play it (`bluealsa-aplay` runs as root and can't reach the user's PipeWire: "Host is down"). Installing Car turns both services off; ZeroOS 0.8.1 and newer do too. |
-| `zeroos-car-wifi.service` | Runs `/usr/lib/zeroos/car-wifi` as root: every 5 seconds, while Bluetooth is on, it asks BlueZ whether a phone's player is playing (`busctl`) and NetworkManager whether Wi-Fi is connected (`nmcli`), and turns Wi-Fi off or on again as described above. With Bluetooth off it only reads the switch from `/sys` and starts no program: ZeroOS stops bluetoothd while Bluetooth is off, and a question would start it again. What it turned off is noted in `/var/lib/zeroos/car`, so it is put back after a restart and when the service stops. Tested by `tests/car-wifi-test.sh`. |
+| `zeroos-car-wifi.service` | Runs `/usr/lib/zeroos/car-wifi` as root: every 5 seconds, while Bluetooth is on, it asks BlueZ whether a phone's player is playing (`busctl`) and NetworkManager whether Wi-Fi is on (`nmcli`), and turns Wi-Fi off or on again as described above. With Bluetooth off it only reads the switch from `/sys` and starts no program: ZeroOS stops bluetoothd while Bluetooth is off, and a question would start it again. What it turned off is noted in `/var/lib/zeroos/car`, so it is put back after a restart and when the service stops. Tested by `tests/car-wifi-test.sh`. |
 | `zeroos-usb-stick.service` | Runs `/usr/lib/zeroos/usb-stick` as root, for whichever USB mode the Car app named in `~/.config/zeroos/car-usb` (`files`, `live` or `ipod`; the app writes it, then starts the service). For USB stick mode it builds the image with `sfdisk`, `mkfs.vfat` and mtools; for USB live sound it starts `zeroos-car-live.service`. For those two it then sets up a read-only USB mass-storage gadget (configfs) on the `dwc2` controller. Progress goes to `/run/zeroos/usb-stick.state`, the mode that is on to `/run/zeroos/usb-stick.mode`. Tested, with stand-ins for the kernel's side, by `tests/car-usb-test.sh`. |
 | `zeroos-car-live.service` (USB live sound) | Runs `/usr/lib/zeroos/car-live` (`live/main.cpp`) as root. It serves one file, `/run/zeroos/car-live/stick.img`, through FUSE, and that file is what the gadget offers the car. Nothing of the stick is stored: the partition table, the FAT32 volume and the three 512 MiB songs are worked out as the car reads them (`live/live_stick.h`), and a read of any part of any song is answered with the MP3 stream from three seconds back, on a whole frame, then as fast as the sound is made. The file is opened without the kernel's cache, so every read the car makes arrives once, as it happens. |
 | The sound for it | `pw-record` runs as the UI user with `media.class=Audio/Sink`, so PipeWire shows it as an output, "Car (USB)", with a higher priority than the speaker, the jack or Bluetooth: WirePlumber makes it the default while it runs, and everything goes back when it stops. Its samples go through `lame` (constant bit rate, no bit reservoir, flushed frame by frame) into the program. With nothing playing PipeWire sends nothing, and the program fills in silent frames, only ever between whole frames, so the car's song never runs dry or clicks. A second `pw-record`, joined to nothing, sits beside it: ZeroOS 0.9.1 and newer stop PipeWire when no program has a stream open, and an output isn't a stream. |

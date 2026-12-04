@@ -4,14 +4,14 @@
 # Cardputer. prepare.sh builds iPod mode's driver and client into $WORK/ipod.
 NAME="Car"
 SUMMARY="Music for a car stereo over USB (your files, or what plays now, as a stick or as an iPod), Bluetooth audio with the car's buttons, your phone's music to the aux"
-APP_VERSION="1.5.0"
+APP_VERSION="1.5.1"
 # lame and pw-record (pipewire-bin): USB live sound's encoder and its input.
 # aplay (alsa-utils): iPod mode's player.
 DEPENDS="mtools, dosfstools, fdisk, lame, pipewire-bin, alsa-utils"
 NEEDS="mtools, lame"
 # The stick service first: stopping it takes iPod mode's driver out too.
 STOP_ON_REMOVE="zeroos-usb-stick.service zeroos-car-live.service zeroos-car-ipod.service"
-# Wi-Fi off while a phone's music plays and Wi-Fi isn't connected (README.md).
+# Wi-Fi off while a phone's music plays (README.md).
 ENABLE="zeroos-car-wifi.service"
 # BlueALSA (from the base image) takes a phone's music before PipeWire can,
 # then can't play it ("Host is down"): turned off at install (README.md).

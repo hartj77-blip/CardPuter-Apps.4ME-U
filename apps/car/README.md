@@ -452,6 +452,8 @@ power**, which shows the current going in or out.
 | The music skips | Turn Wi-Fi off (Ctrl + Space) and see if it stops; Car does this by itself while the music plays and Wi-Fi isn't connected. Keep the phone near the Cardputer. Big downloads over a hotspot make it skip too. |
 | The phone doesn't list `cardputer` | Use **Scan for devices** in Car with the phone's Bluetooth settings open. |
 | The phone doesn't reconnect | Enter on its row in Car. Check Bluetooth is on (Ctrl + Space). |
+| "It has forgotten this Cardputer. Pair it again" | The phone or car no longer has the pairing (it was forgotten there, or the phone was reset), so it refuses every connection. ZeroOS 0.9.12 and newer say so and forget it on the Cardputer too. On the phone, forget `cardputer` if it is still listed, then pair again with **Add a phone**. On an older ZeroOS it shows as "Paired, but it didn't connect": forget it in Car (Tab > D), then pair again. |
+| "Can't reach it. Is its Bluetooth on, and is it nearby?" | The phone or car didn't answer. Turn its Bluetooth on, bring it closer, and press Enter on its row again. |
 | No song name, or no clock | Some apps and phones don't send them. The music still plays and the keys still work. |
 | Fn + Q, W, E start other music | Update ZeroOS to 0.8.0 or newer. Until then, use Enter and the menu in Car. |
 | The car doesn't see the USB stick | The switch must be on **Slave** and the cable in the right-hand USB-C port. Older stereos may want mp3 only, or a smaller stick. |

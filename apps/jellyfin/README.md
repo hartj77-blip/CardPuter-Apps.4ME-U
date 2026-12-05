@@ -1,6 +1,6 @@
-# Jellyfin
+# Jellyfin client
 
-The **Jellyfin** app plays music and video (movies, shows, home videos...)
+The **Jellyfin** app is a Jellyfin client: it plays music and video (movies, shows, home videos...)
 from every library on your [Jellyfin](https://jellyfin.org) server, and looks
 and works like Jellyfin's own apps: the near-black dark theme, the
 purple-to-blue logo, **cover art everywhere**, a home screen of card rows

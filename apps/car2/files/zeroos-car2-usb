@@ -1,0 +1,358 @@
+#!/bin/bash
+# Car v2's USB modes (README.md), one at a time, on the USB device port.
+# Run as root by zeroos-car2-usb.service; Car v2 names the mode in
+# ~/.config/zeroos/car2-usb before it starts the service.
+#
+#   files   USB stick mode: the Cardputer shows up as a read-only USB stick
+#           holding a copy of ~/Music, so a car stereo (or anything that
+#           plays from a stick) can play it and its own buttons work.
+#   ipod    iPod mode: the port looks like an iPod, and a stereo that takes
+#           one plays what the Cardputer is playing.
+#
+# The first Car app's USB modes (zeroos-usb-stick.service) use the same
+# port: starting one here stops that first.
+#
+#   zeroos-car2-usb start    set up the mode Car v2 asked for
+#   zeroos-car2-usb stop     take it away again
+#   zeroos-car2-usb build IMAGE MUSIC_DIR    only build the music image (tests)
+#   zeroos-car2-usb ipod-daemon     what zeroos-car2-ipod.service runs
+#   zeroos-car2-usb ipod-capture    the sound, as samples, on stdout (as the UI user),
+#                                   and a copy for Directions as text (zeroos-car2-voice)
+#   zeroos-car2-usb ipod-gone       zeroos-car2-ipod.service has stopped
+#
+# The board's Host/Slave switch (left side) must be on Slave; the right-hand
+# USB-C port is then the device port. Progress is written to $STATE for
+# ZeroShell: "building N", "ready" or "error: why"; the mode to $MODE_STATE.
+set -u
+export LC_ALL=C.UTF-8          # so accented file names survive the copy
+
+# The UI user is uid 1000: "pi", or the name Raspberry Pi Imager gave it.
+UI_USER=$(id -nu 1000 2>/dev/null || echo pi)
+UI_HOME=$(getent passwd "$UI_USER" 2>/dev/null | cut -d: -f6)
+UI_HOME=${UI_HOME:-/home/pi}
+MUSIC=${ZEROOS_MUSIC:-$UI_HOME/Music}
+DIR=${ZEROOS_CAR_DIR:-/var/lib/zeroos/car2}
+IMG=$DIR/music.img
+STAMP=$DIR/music.stamp
+STATE=${ZEROOS_CAR_STATE:-/run/zeroos/car2-usb.state}
+MODE_FILE=${ZEROOS_CAR_MODE_FILE:-$UI_HOME/.config/zeroos/car2-usb}
+MODE_STATE=${ZEROOS_CAR_MODE_STATE:-/run/zeroos/car2-usb.mode}
+IPOD_DIR=${ZEROOS_CAR_IPOD_DIR:-/usr/lib/zeroos/car2-ipod}
+# Car v2's own settings, else the ones made for the first Car app.
+IPOD_CONF=${ZEROOS_CAR_IPOD_CONF:-/etc/zeroos/car2-ipod.conf}
+[ -f "$IPOD_CONF" ] || [ ! -f /etc/zeroos/car-ipod.conf ] || [ -n "${ZEROOS_CAR_IPOD_CONF:-}" ] || IPOD_CONF=/etc/zeroos/car-ipod.conf
+IPOD_UNIT=zeroos-car2-ipod.service
+OLD_UNIT=${ZEROOS_CAR_OLD_UNIT:-zeroos-usb-stick.service}   # the first Car app's modes
+IPOD_MODULES="g_ipod_gadget g_ipod_hid g_ipod_audio"   # in the order they come out
+KEYS_BIN=${ZEROOS_CAR_KEYS_BIN:-/usr/lib/zeroos/car2-keys}
+VOICE_BIN=${ZEROOS_CAR2_VOICE_BIN:-/usr/lib/zeroos/car2-voice/listen}
+VOICE_FIFO=${ZEROOS_CAR2_VOICE_FIFO:-/run/zeroos-car2/voice.fifo}
+STOPPING=/run/zeroos/car2-usb.stopping
+GADGET=${ZEROOS_CAR_GADGET:-/sys/kernel/config/usb_gadget/zeroos-car2}
+UDC_DIR=${ZEROOS_CAR_UDC_DIR:-/sys/class/udc}
+START=2048                      # first sector of the FAT partition (1 MiB)
+EXTS='mp3|m4a|aac|wma|wav|flac|ogg|opus'
+SELF=${ZEROOS_USB_STICK:-$(readlink -f "$0")}   # this script, run again as ~/Music's owner
+
+# The image is built as the Music folder's owner, not root (start, below):
+# ~/Music is theirs, and root reading it would follow any link they put there
+# to files they can't read. That build reports progress on stdout instead.
+say() {
+    if [ "${ZEROOS_CAR_PROGRESS:-}" = stdout ]; then echo "$*"; return; fi
+    mkdir -p "$(dirname "$STATE")"; echo "$*" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+}
+fail() {
+    say "error: $*"
+    echo "zeroos-car2-usb: $*" >&2
+    [ -n "${STARTING:-}" ] && teardown   # nothing half set up is left behind
+    exit 1
+}
+
+# The mode the Car app asked for. The file is the user's: only one of the
+# words below is taken from it.
+wanted_mode() {
+    case $(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd 'a-z') in
+        ipod) echo ipod ;;
+        *) echo files ;;
+    esac
+}
+
+# Music files under $1, sorted, as NUL-separated paths relative to it.
+music_files() {
+    (cd "$1" && find . -type f -regextype posix-extended -iregex ".*\.($EXTS)" -print0 | sort -z)
+}
+
+# Changes whenever a file is added, removed, renamed or rewritten.
+fingerprint() {
+    (cd "$1" 2>/dev/null && find . -type f -regextype posix-extended -iregex ".*\.($EXTS)" \
+        -printf '%p %s %T@\n' | sort | sha256sum | cut -d' ' -f1)
+}
+
+# build IMAGE MUSIC_DIR: a disk image with one FAT32 partition (older stereos
+# want a partition table) holding the music, in name order.
+build() {
+    local img=$1 src=$2 tmp=$1.new
+    [ -d "$src" ] || fail "no Music folder"
+    local count bytes
+    count=$(music_files "$src" | tr -cd '\0' | wc -c)
+    [ "$count" -gt 0 ] || fail "no music in ~/Music"
+    bytes=$(cd "$src" && music_files . | du -cb --files0-from=- | tail -1 | cut -f1)
+    # FAT32 needs at least ~33 MiB; add 3% and 16 MiB for its own tables.
+    local mib=$(( bytes / 1048576 * 103 / 100 + 16 ))
+    [ "$mib" -lt 40 ] && mib=40
+    local free_mib
+    free_mib=$(( $(df -B1048576 --output=avail "$(dirname "$img")" | tail -1) ))
+    [ -f "$img" ] && free_mib=$(( free_mib + $(du -m "$img" | cut -f1) ))
+    [ "$free_mib" -gt $(( mib + 200 )) ] || fail "not enough free space: needs $mib MB"
+
+    rm -f "$tmp" "$img"
+    truncate -s "$(( mib + 1 ))M" "$tmp" || fail "can't create the image"
+    echo "start=$START, type=c" | sfdisk -q "$tmp" >/dev/null 2>&1 || fail "can't partition the image"
+    mkfs.vfat -F 32 -n MUSIC --offset "$START" "$tmp" "$(( mib * 1024 ))" >/dev/null 2>&1 \
+        || fail "can't format the image"
+    local at="$tmp@@$(( START * 512 ))" n=0 rel dir made=" "
+    export MTOOLS_SKIP_CHECK=1
+    while IFS= read -r -d '' rel; do
+        rel=${rel#./}
+        dir=$(dirname "$rel")
+        if [ "$dir" != "." ] && [ "${made#* $dir }" = "$made" ]; then
+            # Make each folder on the way down, once.
+            local part="" piece
+            IFS=/ read -ra pieces <<< "$dir"
+            for piece in "${pieces[@]}"; do
+                part="$part/$piece"
+                mmd -i "$at" "::$part" 2>/dev/null || true
+            done
+            made="$made$dir "
+        fi
+        mcopy -i "$at" -o "$src/$rel" "::/$rel" 2>/dev/null || echo "zeroos-car2-usb: skipped $rel" >&2
+        n=$(( n + 1 ))
+        [ $(( n % 5 )) -eq 0 ] && say "building $(( n * 100 / count ))"
+    done < <(music_files "$src")
+    mv "$tmp" "$img"
+}
+
+# Build the image as whoever owns ~/Music, in a folder of its own, then take
+# it over: only a plain file of theirs, never a link they left in its place.
+build_as_owner() {
+    local owner work line rc
+    owner=$(stat -c %U "$MUSIC" 2>/dev/null) || fail "no Music folder"
+    if [ "$(id -u)" != 0 ] || [ "$owner" = root ]; then
+        build "$IMG" "$MUSIC"
+        return
+    fi
+    rm -f "$IMG" "$IMG.new"
+    work=$(mktemp -d "$DIR/build.XXXXXX") || fail "can't make a build folder"
+    chown "$owner" "$work"
+    rc=0
+    while IFS= read -r line; do
+        say "$line"
+        case $line in "error: "*) rc=1 ;; esac
+    done < <(runuser -u "$owner" -- env ZEROOS_CAR_PROGRESS=stdout "$SELF" build "$work/music.img" "$MUSIC" 2>/dev/null ||
+             echo "error: building the music image failed")
+    # Theirs no more: nothing in it can change from here on.
+    chown -R root:root "$work"
+    chmod 0755 "$work"
+    if [ "$rc" != 0 ] || [ -L "$work/music.img" ] || [ ! -f "$work/music.img" ] ||
+        [ "$(stat -c %h "$work/music.img")" != 1 ]; then
+        rm -rf -- "$work"
+        [ "$rc" != 0 ] && exit 1
+        fail "building the music image failed"
+    fi
+    chmod 0644 "$work/music.img"
+    mv -f "$work/music.img" "$IMG"
+    rm -rf -- "$work"
+}
+
+udc() { ls "$UDC_DIR" 2>/dev/null | head -1; }
+
+# Everything a mode set up, whichever it was. The state file stays.
+teardown() {
+    if [ -d "$GADGET" ]; then
+        echo "" > "$GADGET/UDC" 2>/dev/null || true
+        rm -f "$GADGET/configs/c.1/mass_storage.0"
+        rmdir "$GADGET/configs/c.1/strings/0x409" "$GADGET/configs/c.1" \
+              "$GADGET/functions/mass_storage.0" "$GADGET/strings/0x409" "$GADGET" 2>/dev/null || true
+    fi
+    # iPod mode the other way round: its client holds the driver's device
+    # open, so the client goes first (ipod-gone then leaves this to us) and
+    # is waited for, and then the driver comes out.
+    if ipod_loaded || systemctl -q is-active "$IPOD_UNIT" 2>/dev/null; then
+        mkdir -p "$(dirname "$STOPPING")"
+        : > "$STOPPING"
+        timeout 20 systemctl stop "$IPOD_UNIT" 2>/dev/null || true
+        ipod_unload
+        rm -f "$STOPPING"
+    fi
+}
+
+stop() {
+    teardown
+    rm -f "$STATE" "$MODE_STATE"
+}
+
+# offer FILE PRODUCT CONFIG: FILE as a read-only USB stick on the device port.
+offer() {
+    mkdir -p "$GADGET" || fail "USB device mode isn't available on this kernel"
+    cd "$GADGET" || fail "USB device mode isn't available on this kernel"
+    echo 0x1d6b > idVendor          # Linux Foundation
+    echo 0x0104 > idProduct
+    echo 0x0200 > bcdUSB
+    mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/mass_storage.0
+    # The kernel makes lun.0 with the function; only a stand-in (the tests) doesn't.
+    [ -d functions/mass_storage.0/lun.0 ] || mkdir functions/mass_storage.0/lun.0
+    echo "ZeroOS" > strings/0x409/manufacturer
+    echo "$2" > strings/0x409/product
+    tr -d '\n-' < /etc/machine-id | cut -c1-16 > strings/0x409/serialnumber
+    echo "$3" > configs/c.1/strings/0x409/configuration
+    echo 500 > configs/c.1/MaxPower     # ask the car for 500 mA
+    echo 1 > functions/mass_storage.0/lun.0/ro
+    echo 1 > functions/mass_storage.0/lun.0/removable
+    echo 0 > functions/mass_storage.0/lun.0/cdrom
+    echo "$1" > functions/mass_storage.0/lun.0/file || fail "can't offer the stick"
+    ln -s functions/mass_storage.0 configs/c.1/
+    udc > UDC || fail "the USB device port is busy"
+}
+
+start_files() {
+    local now
+    now=$(fingerprint "$MUSIC")
+    if [ ! -f "$IMG" ] || [ "$(cat "$STAMP" 2>/dev/null)" != "$now" ]; then
+        say "building 0"
+        build_as_owner
+        echo "$now" > "$STAMP"
+    fi
+    offer "$IMG" "Cardputer Music" "Music"
+}
+
+# --- The sound ----------------------------------------------------------------
+
+# The sound, as samples on stdout (44.1 kHz, stereo, 16 bits). pw-record
+# appears to the sound system as an output called "Car v2 (USB)", ahead of the
+# speaker, the headphone jack and Bluetooth, so everything plays into it
+# while it runs and goes back where it was when it stops. With nothing
+# playing it writes nothing.
+#
+# Beside it a second recorder, joined to nothing and doing nothing: ZeroOS
+# (0.9.1 on) stops the sound system after a minute in which no program has
+# a stream open, and an output like ours isn't one. This is.
+capture() {
+    pw-record -P '{ node.name=zeroos_car2_keep }' --target 0 --rate 8000 --channels 1 - > /dev/null &
+    trap "kill $! 2>/dev/null" EXIT
+    pw-record -P '{ media.class=Audio/Sink node.name=zeroos_car2 node.description="Car v2 (USB)" priority.session=2500 }' \
+        --rate 44100 --channels 2 --format s16 --latency 50ms -
+}
+
+# iPod mode's sound, with a copy for Directions as text when it listens
+# (zeroos-car2-voice): "listen --tee" never keeps the car waiting for it.
+ipod_capture() {
+    if [ -x "$VOICE_BIN" ]; then
+        capture | "$VOICE_BIN" --tee "$VOICE_FIFO"
+    else
+        capture
+    fi
+}
+
+# --- iPod mode ----------------------------------------------------------------
+
+ipod_loaded() {
+    local m
+    for m in $IPOD_MODULES; do [ -d "/sys/module/$m" ] && return 0; done
+    return 1
+}
+
+ipod_unload() {
+    local m
+    for m in $IPOD_MODULES; do
+        [ -d "/sys/module/$m" ] && timeout 10 rmmod "$m" 2>/dev/null
+    done
+    return 0
+}
+
+# What /etc/zeroos/car2-ipod.conf asks of the driver, for stereos that don't
+# take it as it is (README.md): SWAP_CONFIGS=1, ONLY_IPOD=1, PRODUCT_ID=0x1261.
+ipod_options() {
+    local id
+    grep -qx 'SWAP_CONFIGS=1' "$IPOD_CONF" 2>/dev/null && printf 'swap_configs=1 '
+    grep -qx 'ONLY_IPOD=1' "$IPOD_CONF" 2>/dev/null && printf 'only_ipod=1 '
+    id=$(sed -n 's/^PRODUCT_ID=\(0x[0-9a-fA-F]\{4\}\)$/\1/p' "$IPOD_CONF" 2>/dev/null | tail -1)
+    [ -n "$id" ] && printf 'product_id=%s ' "$id"
+    return 0
+}
+
+start_ipod() {
+    local kernel dir m i=0
+    kernel=${ZEROOS_CAR_KERNEL:-$(uname -r)}
+    dir=$IPOD_DIR/$kernel
+    [ -f "$dir/g_ipod_gadget.ko" ] || fail "iPod mode isn't built for this kernel ($kernel)"
+    command -v aplay >/dev/null && command -v pw-record >/dev/null || fail "aplay or pw-record isn't installed"
+    # What the driver is built on: the sound system's and USB's own parts.
+    modprobe -a snd-pcm usb_f_mass_storage 2>/dev/null || true
+    for m in g_ipod_audio g_ipod_hid; do
+        insmod "$dir/$m.ko" 2>/dev/null || [ -d "/sys/module/$m" ] || fail "the iPod driver didn't load"
+    done
+    # shellcheck disable=SC2046   # the options are words
+    insmod "$dir/g_ipod_gadget.ko" $(ipod_options) || fail "the iPod driver didn't load"
+    # Its device appears once it has the USB device port.
+    until [ -c /dev/iap0 ]; do
+        i=$(( i + 1 ))
+        [ "$i" -gt 30 ] && fail "the USB device port is busy"
+        sleep 0.1
+    done
+    systemctl start "$IPOD_UNIT" || fail "iPod mode didn't start"
+}
+
+# zeroos-car2-ipod.service: the iPod the car talks to (it tells the car what
+# plays, and its "button ..." lines are pressed as keys), and beside it the
+# sound. What each says goes to the journal: journalctl -u zeroos-car2-ipod.
+ipod_daemon() {
+    (
+        # The driver's sound card takes 44.1 kHz stereo and nothing else,
+        # and only one player. Started again if it stops (the car left).
+        while :; do
+            runuser -u "$UI_USER" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$UI_USER")" "$SELF" ipod-capture |
+                { aplay -q -D hw:CARD=iPodUSB,DEV=0 -t raw -f S16_LE -r 44100 -c 2 -B 100000 2>&1 >/dev/null |
+                    sed -u 's/^/sound: /' >&2; }
+            echo "sound: stopped; starting again" >&2
+            sleep 2
+        done
+    ) &
+    "$IPOD_DIR/ipod" /dev/iap0 | "$KEYS_BIN"
+}
+
+# zeroos-car2-ipod.service has stopped. If nobody asked it to, the client
+# gave up: take the driver out and say so.
+ipod_gone() {
+    [ -e "$STOPPING" ] && return 0
+    [ "$(cat "$MODE_STATE" 2>/dev/null)" = ipod ] && ipod_loaded || return 0
+    ipod_unload
+    say "error: iPod mode stopped"
+}
+
+start() {
+    local mode
+    mode=$(wanted_mode)
+    STARTING=1
+    modprobe libcomposite 2>/dev/null || true
+    [ -n "$(udc)" ] || fail "no USB device port: set the switch on the left to Slave"
+    mkdir -p "$DIR" "$(dirname "$MODE_STATE")"
+    # The one USB device port: the first Car app's mode gives it up.
+    systemctl -q is-active "$OLD_UNIT" 2>/dev/null && { timeout 30 systemctl stop "$OLD_UNIT" 2>/dev/null || true; }
+    teardown
+    echo "$mode" > "$MODE_STATE"
+    case $mode in
+        ipod) start_ipod ;;
+        *) start_files ;;
+    esac
+    say "ready"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    build) build "$2" "$3" ;;
+    ipod-daemon) ipod_daemon ;;
+    ipod-capture) ipod_capture ;;
+    ipod-gone) ipod_gone ;;
+    *) echo "usage: $0 start|stop|build IMAGE MUSIC_DIR" >&2; exit 2 ;;
+esac

@@ -41,6 +41,17 @@ const char* const kOneWindow =
     "  }, true);"
     "})();";
 
+// Wikipedia's fundraising banner fills the 320 px screen and pushes the article
+// down. Mark it closed, as its own Close button does (the cookie CentralNotice
+// writes then, reason "close"), before the page's scripts look.
+const char* const kWikipediaBannerClosed =
+    "(() => {"
+    "  if (!/(^|\\.)wikipedia\\.org$/.test(location.hostname)) return;"
+    "  if (document.cookie.split('; ').some((c) => c.startsWith('centralnotice_hide_fundraising='))) return;"
+    "  const v = JSON.stringify({v: 1, created: Math.floor(Date.now() / 1000), reason: 'close'});"
+    "  document.cookie = 'centralnotice_hide_fundraising=' + encodeURIComponent(v) + '; path=/; max-age=2592000; secure';"
+    "})();";
+
 struct KeyInfo {
     const char* name;
     const char* code;
@@ -166,6 +177,7 @@ struct Engine::Impl {
             {"Page.enable", "{}"},
             {"Emulation.setDeviceMetricsOverride", metrics()},
             {"Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + json_quote(kOneWindow) + "}"},
+            {"Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + json_quote(kWikipediaBannerClosed) + "}"},
             {"Page.setInterceptFileChooserDialog", "{\"enabled\":true}"},
             {"Page.bringToFront", "{}"},   // the full Chromium only draws and takes keys for the page in front
             {"Page.startScreencast", "{\"format\":\"png\",\"maxWidth\":" + std::to_string(opt.width) + ",\"maxHeight\":" +

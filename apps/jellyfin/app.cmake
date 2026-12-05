@@ -7,7 +7,7 @@ FetchContent_Declare(stb
 FetchContent_MakeAvailable(stb)
 # What needs no screen (the server's replies, the pictures), on its own, so
 # the app (a module on the device) and the tests share it.
-add_library(jellyfin_core STATIC ${CMAKE_CURRENT_LIST_DIR}/api.cpp ${CMAKE_CURRENT_LIST_DIR}/art.cpp)
+add_library(jellyfin_core STATIC ${CMAKE_CURRENT_LIST_DIR}/api.cpp ${CMAKE_CURRENT_LIST_DIR}/art.cpp ${CMAKE_CURRENT_LIST_DIR}/../kit/text.cpp)
 target_include_directories(jellyfin_core PUBLIC ${CMAKE_SOURCE_DIR} PRIVATE ${stb_SOURCE_DIR})
 target_compile_options(jellyfin_core PRIVATE -Wall -Wextra)
 set_target_properties(jellyfin_core PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -194,32 +194,18 @@ bool Emulator::load(const std::string& core_path, const std::string& game, int m
         if (mem && file.size() == n) std::memcpy(mem, file.data(), n);
         if (mem) sram_copy_.assign(mem, mem + n);
     }
-    if (!kit::simulated()) open_audio(av_.timing.sample_rate);
+    audio_rate_ = av_.timing.sample_rate;
+    if (!kit::simulated()) open_audio(audio_rate_);
     pad_.open();
     return true;
 #endif
 }
 
 void Emulator::fit(double aspect) {
-    unsigned bw = av_.geometry.base_width ? av_.geometry.base_width : 256;
-    unsigned bh = av_.geometry.base_height ? av_.geometry.base_height : 224;
-    if (aspect <= 0) aspect = double(bw) / bh;
-    int w, h;
-    if (double(max_w_) / max_h_ > aspect) {
-        h = max_h_;
-        w = int(std::lround(max_h_ * aspect));
-    } else {
-        w = max_w_;
-        h = int(std::lround(max_w_ / aspect));
-    }
-    // Just a little bigger than the console's own picture: 1:1 is sharper.
-    double scale = double(h) / bh;
-    if (scale > 1.0 && scale < 1.2 && int(bw) <= max_w_ && int(bh) <= max_h_) {
-        w = int(bw);
-        h = int(bh);
-    }
-    dst_w_ = std::max(1, std::min(w, max_w_));
-    dst_h_ = std::max(1, std::min(h, max_h_));
+    int w = 0, h = 0;
+    screen_fit(av_.geometry.base_width, av_.geometry.base_height, aspect, max_w_, max_h_, fill_.load(), w, h);
+    dst_w_ = w;
+    dst_h_ = h;
     map_src_w_ = map_src_h_ = 0;   // rebuild the scaling tables on the next frame
 }
 
@@ -320,6 +306,7 @@ void Emulator::stop() {
         dlclose(lib_);
         lib_ = nullptr;
     }
+    audio_rate_ = 0;   // no sound player to keep going now
     close_audio();
     pad_.close();
     if (g_emu == this) g_emu = nullptr;
@@ -473,6 +460,7 @@ bool Emulator::env(unsigned cmd, void* data) {
 }
 
 void Emulator::video(const void* data, unsigned w, unsigned h, size_t pitch) {
+    if (refit_.exchange(false)) fit(av_.geometry.aspect_ratio);   // Size changed in the menu
     if (!data || !w || !h || dst_w_ <= 0 || skip_video_) return;   // a repeated frame, or fast forward
     if (tv_) {   // on the TV, scaled up there; the built-in screen gets nothing
         tv_->show(data, w, h, pitch, fmt_, av_.geometry.aspect_ratio);
@@ -665,8 +653,37 @@ void Emulator::open_audio(double rate) {
 #endif
 }
 
+// aplay ends when PipeWire goes away under it: ZeroShell stops PipeWire after
+// a while without sound, and a stream that was still connecting when it did
+// (or a PipeWire restart) leaves the game without sound for good. So every
+// half second: if aplay has gone, collect it and start a new one, which
+// starts PipeWire again through its socket. While that keeps failing, try
+// every 2 s.
+void Emulator::keep_audio() {
+#ifndef __EMSCRIPTEN__
+    if (audio_rate_ < 8000 || kit::simulated()) return;
+    uint32_t now = uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count());
+    if (int32_t(now - audio_check_at_) < 0) return;
+    audio_check_at_ = now + 500;
+    if (audio_pid_ > 0 && waitpid(audio_pid_, nullptr, WNOHANG) == audio_pid_) {
+        std::fprintf(stderr, "games: sound player ended: starting it again\n");
+        if (audio_fd_ >= 0) close(audio_fd_);
+        audio_fd_ = -1;
+        audio_pid_ = -1;
+        audio_check_at_ = now + 1000;   // give PipeWire a moment
+        return;
+    }
+    if (audio_pid_ <= 0) {
+        open_audio(audio_rate_);
+        audio_check_at_ = now + 2000;
+    }
+#endif
+}
+
 void Emulator::flush_audio() {
 #ifndef __EMSCRIPTEN__
+    keep_audio();
     if (audio_fd_ < 0 || abuf_.empty()) {
         abuf_.clear();
         return;

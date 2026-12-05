@@ -182,6 +182,20 @@ private:
         dirty_ = true;
     }
 
+    // Turning a running Pi-hole off asks first: one key would otherwise take
+    // DNS away from every device the router sends to it. Undoing a start that
+    // is still starting doesn't ask.
+    void ask_turn_off() {
+        if (st_.mode == "off") {
+            turn_off();
+            return;
+        }
+        shell_confirm("Turn Pi-hole off?",
+                      "Devices that use it for DNS can't look up names until your router's DNS setting is changed "
+                      "back.",
+                      "Turn off", [this] { turn_off(); });
+    }
+
     void turn_off() {
         pending_ = "off";
         pending_clock_.reset();
@@ -331,7 +345,7 @@ private:
         a.push_back(g);
         Action pw{"New web admin password", 'n', nullptr, [this] { new_password(); }};
         a.push_back(pw);
-        Action off{"Turn Pi-hole off", 'o', nullptr, [this] { turn_off(); }};
+        Action off{"Turn Pi-hole off", 'o', nullptr, [this] { ask_turn_off(); }};
         off.enabled = st_.mode != "off" || (!pending_.empty() && pending_ != "off");
         a.push_back(off);
         shell_set_actions(std::move(a));
@@ -462,7 +476,8 @@ private:
             case Row::Ethernet:
             case Row::Wifi: {
                 std::string m = items_[size_t(i)] == Row::Wifi ? "wifi" : "ethernet";
-                if (st_.mode == m || pending_ == m) turn_off();
+                if (st_.mode == m) ask_turn_off();
+                else if (pending_ == m) turn_off();   // still starting: undo at once
                 else turn_on(m);
                 break;
             }

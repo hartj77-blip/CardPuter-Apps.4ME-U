@@ -15,12 +15,12 @@ target_compile_options(browser_picture PRIVATE -Wall -Wextra)
 set_target_properties(browser_picture PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 zs_app(browser "Browser" ZS_ICON_GLOBE 0x3584e4 make_browser_app ORDER 65
-       SOURCES browser.cpp page.cpp LIBS browser_picture)
+       SOURCES browser.cpp page.cpp ../kit/text.cpp LIBS browser_picture)
 
 # The page engine: Markdown, HTML, feeds, forms, layout, addresses and pictures (no network, no LVGL).
-zs_app_test(browser_test SOURCES tests/page_test.cpp page.cpp)
+zs_app_test(browser_test SOURCES tests/page_test.cpp page.cpp ../kit/text.cpp)
 # Requests against a stand-in web server: tests/net-test.sh runs it (alone it only checks what curl is told).
-zs_app_test(browser_net_test SOURCES tests/net_test.cpp page.cpp)
+zs_app_test(browser_net_test SOURCES tests/net_test.cpp page.cpp ../kit/text.cpp)
 # The full view against a real Chromium, when this machine has one (skipped when not).
 zs_app_test(browser_full_test SOURCES tests/full_test.cpp)
 foreach(_t browser_test browser_net_test browser_full_test)

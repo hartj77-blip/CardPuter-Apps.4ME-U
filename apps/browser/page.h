@@ -187,7 +187,9 @@ std::vector<Line> layout(const Doc& doc, int width, const Metrics& m);
 std::string resolve_url(const std::string& base, const std::string& ref);
 // What to fetch for a URL: GitHub pages become the raw file behind them
 // (github.com/o/r -> its README, .../blob/b/path -> the file), so docs come
-// as Markdown, not 300 KB of GitHub's HTML. Fragment kept.
+// as Markdown, not 300 KB of GitHub's HTML. Wikipedia articles get its mobile
+// layout (?useformat=mobile): the article starts under the title, not after
+// a hundred language links. Fragment kept.
 std::string rewrite_url(const std::string& url);
 // What was typed into the address box: "example.com" -> https://...,
 // "owner/repo" -> that GitHub repository, "/path" or "~/x" -> a local file.
@@ -199,6 +201,9 @@ std::string short_url(const std::string& url);
 
 // A search for what was typed (DuckDuckGo Lite: made for browsers without JavaScript).
 std::string search_url(const std::string& query);
+// Where the results start on a DuckDuckGo Lite page (its "Zero-click info" or
+// result 1), past the search form at the top; 0 on any other page.
+size_t search_results_start(const Doc& doc, const std::string& url);
 // Typed text that is a search, not an address ("cheap flights", "weather").
 bool looks_like_search(const std::string& typed);
 

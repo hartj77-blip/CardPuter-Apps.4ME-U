@@ -206,6 +206,8 @@ public:
             refresh_search();
         }
         if (!map_) return;
+        // The list of turns follows the drive: the one passed goes dim.
+        if (steps_panel_ && navigating_ && !previewing_ && next_turn_ != steps_next_) fill_steps();
         uint32_t now = lv_tick_get();
         read_gps(now);
         if (follow_ && have_pos_ && !outside_) {
@@ -235,6 +237,15 @@ public:
             return true;
         }
         if (searching_) return search_key(key);
+        if (steps_panel_) {   // a list: the arrows move, L or Esc (on_back) close it
+            if (key == 'l' || key == 'L') close_steps();
+            // The list moves; Esc goes back (on_back); the rest is taken.
+            return key != LV_KEY_UP && key != LV_KEY_DOWN && key != LV_KEY_ESC;
+        }
+        if ((key == 'l' || key == 'L') && route_) {
+            open_steps();
+            return true;
+        }
         if (previewing_) {   // the route preview: Enter starts, F changes the route, Esc (on_back) cancels
             if (key == LV_KEY_ENTER) {
                 begin_route();
@@ -275,6 +286,10 @@ public:
     }
 
     bool on_back() override {
+        if (steps_panel_) {
+            close_steps();
+            return true;
+        }
         if (previewing_ && !searching_) {
             stop_route();
             return true;
@@ -413,14 +428,18 @@ private:
         if (*lv_label_get_text(status_)) keep_out.push_back({0, top, 170, top + 22});
         if (have_pos_) keep_out.push_back({0, kH - 40, 96, kH});
         if (*lv_label_get_text(road_)) keep_out.push_back({96, kH - 24, 252, kH});
+        // You: no name is put over the marker (the names are drawn after it,
+        // and a street's name had covered it, centred under it).
+        double sx = 0, sy = 0;
+        bool me_on_screen = false;
+        if (have_pos_) {
+            zmap::Renderer::to_screen(v, pos_x_, pos_y_, sx, sy);
+            me_on_screen = sx > -12 && sy > -12 && sx < kW + 12 && sy < kH + 12;
+            if (me_on_screen) keep_out.push_back({int(sx) - 11, int(sy) - 11, int(sx) + 11, int(sy) + 11});
+        }
         renderer_.draw(*map_, v, t, pixels_.data(), labels_, keep_out);
         if (route_) renderer_.route(v, t, pixels_.data(), route_xy_, route_seg_);
-        if (have_pos_) {
-            double sx, sy;
-            zmap::Renderer::to_screen(v, pos_x_, pos_y_, sx, sy);
-            if (sx > -12 && sy > -12 && sx < kW + 12 && sy < kH + 12)
-                renderer_.marker(v, t, pixels_.data(), sx, sy, heading_ - up_, have_heading_);
-        }
+        if (me_on_screen) renderer_.marker(v, t, pixels_.data(), sx, sy, heading_ - up_, have_heading_);
         renderer_.compass(v, t, pixels_.data(), kW - 13, top + 13);
         draw_labels(t);
         if (navigating_) nav_banner();
@@ -582,9 +601,14 @@ private:
                                 "Remove it from your saved places?"}});
             return;
         }
+        if (steps_panel_) {
+            shell_set_actions({{"Back", 0, "Esc", nullptr}, {"Move", 0, LV_SYMBOL_UP LV_SYMBOL_DOWN, nullptr}});
+            return;
+        }
         if (previewing_) {
             shell_set_actions({{"Start", 0, "Enter", [this] { begin_route(); }},
                                {shortest_ ? "Fastest" : "Shortest", 'f', "F", [this] { toggle_shortest(); }},
+                               {"Directions", 'l', route_ ? "L" : nullptr, [this] { open_steps(); }, route_ != nullptr},
                                {"Cancel", 'x', "Esc", [this] { stop_route(); }}});
             return;
         }
@@ -596,10 +620,15 @@ private:
                                {map_ ? "Map" : "Home", 0, "Esc", nullptr}});
             return;
         }
-        std::vector<Action> a = {{"Centre", 'c', "Enter", [this] { centre(); }},
-                                 {"Go to", 'g', "G", [this] { open_search(); }}};
-        if (navigating_) a.push_back({"Stop", 'x', "X", [this] { ask_stop(); }});
-        else a.push_back({"Zoom", 0, "- =", nullptr});
+        // While driving, the bar has the list of turns (L) and Stop; Go to (G)
+        // still works, from the menu or its key.
+        std::vector<Action> a = {{"Centre", 'c', "Enter", [this] { centre(); }}};
+        if (navigating_) {
+            a.push_back({"Directions list", 'l', route_ ? "L" : nullptr, [this] { open_steps(); }, route_ != nullptr});
+            a.push_back({"Stop", 'x', "X", [this] { ask_stop(); }});
+        }
+        a.push_back({"Go to", 'g', navigating_ ? nullptr : "G", [this] { open_search(); }});
+        if (!navigating_) a.push_back({"Zoom", 0, "- =", nullptr});
         a.push_back({north_up_ ? "Heading up" : "North up", 'n', navigating_ ? nullptr : "N", [this] { toggle_north(); }});
         a.push_back({"Directions home", 'h', nullptr, [this] { go_saved('h'); }, !saved_place('h').name.empty()});
         a.push_back({"Directions to work", 'k', nullptr, [this] { go_saved('w'); }, !saved_place('w').name.empty()});
@@ -734,6 +763,78 @@ private:
         redraw();
     }
     // ---- Go to ---------------------------------------------------------
+
+    // ---- Directions: every turn of the route, as a list (L)
+
+    static const char* turn_symbol(int kind) {
+        switch (kind) {
+            case nav::kLeft: case nav::kSlightLeft: case nav::kSharpLeft: case nav::kExitLeft: return LV_SYMBOL_LEFT;
+            case nav::kRight: case nav::kSlightRight: case nav::kSharpRight: case nav::kExitRight: return LV_SYMBOL_RIGHT;
+            case nav::kUturn: return LV_SYMBOL_REFRESH;
+            case nav::kRoundabout: return LV_SYMBOL_LOOP;
+            case nav::kArrive: return ZS_ICON_PIN;
+            default: return LV_SYMBOL_UP;
+        }
+    }
+
+    void open_steps() {
+        if (!route_ || route_->turns.empty()) {
+            shell_toast(route_ ? "Working out the turns..." : "The route isn't planned yet");
+            return;
+        }
+        if (steps_panel_) close_steps();
+        steps_panel_ = lv_obj_create(root_);
+        lv_obj_remove_style_all(steps_panel_);
+        lv_obj_set_size(steps_panel_, kW, kH);
+        lv_obj_set_style_bg_color(steps_panel_, c(kBg), 0);
+        lv_obj_set_style_bg_opa(steps_panel_, LV_OPA_COVER, 0);
+        std::string head = std::string(LV_SYMBOL_LIST " Directions");
+        std::string eta = eta_text();
+        lv_obj_t* title = label(steps_panel_, head.c_str(), &zs_font_14, kAccent);
+        lv_obj_set_pos(title, 6, 3);
+        lv_obj_t* sum = label(steps_panel_, eta.c_str(), &zs_font_12, kMuted);
+        lv_obj_set_width(sum, kW - 120);
+        lv_label_set_long_mode(sum, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(sum, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(sum, 114, 5);
+        steps_list_ = make_list(steps_panel_, 0, 24, kW, kH - 24);
+        fill_steps();
+        set_actions();
+    }
+
+    // One row per turn: its arrow, how far it is from the turn before (the
+    // next one: from here), and what to do. Turns already passed are dim.
+    void fill_steps() {
+        if (!steps_list_ || !route_) return;
+        lv_obj_clean(steps_list_);
+        const auto& turns = route_->turns;
+        const bool driving = navigating_ && !previewing_;
+        steps_next_ = driving ? next_turn_ : -1;
+        lv_obj_t* focus = nullptr;
+        for (size_t i = 0; i < turns.size(); ++i) {
+            double gap = route_->turn_along[i] - (i ? route_->turn_along[i - 1] : 0.0);
+            bool next = driving && int(i) == next_turn_;
+            if (next) gap = next_turn_m_;
+            // How far first: a long street name is cut at the end, not the distance.
+            std::string text = short_distance(std::max(0.0, gap)) + "   " + turns[i].text;
+            lv_obj_t* b = list_button(steps_list_, turn_symbol(turns[i].kind), text.c_str(), nullptr, nullptr);
+            if (lv_obj_t* l = lv_obj_get_child(b, -1)) lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            if (driving && next_turn_ >= 0 && int(i) < next_turn_) lv_obj_set_style_text_color(b, c(kMuted), 0);
+            if (next || (!driving && i == 0)) focus = b;
+        }
+        finish_list(steps_list_);
+        if (focus && group) {
+            lv_group_focus_obj(focus);
+            lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
+        }
+    }
+
+    void close_steps() {
+        if (steps_panel_) lv_obj_delete(steps_panel_);
+        steps_panel_ = steps_list_ = nullptr;
+        set_actions();
+        dirty_ = true;
+    }
 
     void open_search() {
         if (!search_loaded_) {
@@ -1123,6 +1224,10 @@ private:
             if (!fitted_ && !previewing_ && have_pos_ && !outside_) engine_->say("Starting the route to " + dest_name_);
             fitted_ = true;
             dirty_ = true;
+            // A route now, or its turns now (Navit often has the line before
+            // them): the bar's L, and the list if it's open.
+            if (!searching_ && !gps_panel_) set_actions();
+            if (steps_panel_) fill_steps();
         }
         if (!route_) return;
         // Where we are on it, and the next turn after that.
@@ -1487,6 +1592,8 @@ private:
     std::string query_;
     std::vector<zmap::Place> results_;
     lv_obj_t *search_panel_ = nullptr, *search_query_ = nullptr, *search_list_ = nullptr, *search_note_ = nullptr;
+    lv_obj_t *steps_panel_ = nullptr, *steps_list_ = nullptr;   // the list of every turn (L)
+    int steps_next_ = -2;                                       // the next turn when it was drawn
     // Directions
     std::unique_ptr<nav::Engine> engine_;
     nav::Snapshot nav_;

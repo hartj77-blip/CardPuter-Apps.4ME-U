@@ -2,6 +2,8 @@
 // model, and that model into lines that fit the screen. See page.h.
 #include "apps/browser/page.h"
 
+#include "apps/kit/text.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -80,184 +82,10 @@ uint32_t next_cp(const std::string& s, size_t& i) {
 }
 
 // Latin Extended-A (U+0100..U+017F) as the plain letter under the accent.
-const char kLatinA[] = "AaAaAaCcCcCcCcDd" "DdEeEeEeEeEeGgGg" "GgGgHhHhIiIiIiIi" "IiIiJjKkkLlLlLlL"
-                       "lLlNnNnNnnNnOoOo" "OoOoRrRrRrSsSsSs" "SsTtTtTtUuUuUuUu" "UuUuWwYyYZzZzZzs";
-
-// Cyrillic U+0410..U+042F (the small letters are the same, in small).
-const char* const kCyrillic[32] = {"A", "B", "V", "G", "D", "E", "Zh", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
-                                   "R", "S", "T", "U", "F", "Kh", "Ts", "Ch", "Sh", "Shch", "", "Y", "", "E", "Yu", "Ya"};
-// Greek U+0391..U+03A9.
-const char* const kGreek[25] = {"A", "B", "G", "D", "E", "Z", "I", "Th", "I", "K", "L", "M", "N",
-                                "X", "O", "P", "R", "", "S", "T", "Y", "F", "Ch", "Ps", "O"};
-
-std::string small(const char* s) {
-    std::string out = s;
-    for (auto& ch : out) ch = char(std::tolower((unsigned char)ch));
-    return out;
-}
-
-// A character the font lacks, in ones it has. False: there is nothing close.
-bool translit(uint32_t cp, std::string& out) {
-    if (cp >= 0x100 && cp <= 0x17F) {
-        if (cp == 0x132) out += "IJ";
-        else if (cp == 0x133) out += "ij";
-        else if (cp == 0x152) out += "OE";
-        else if (cp == 0x153) out += "oe";
-        else out += kLatinA[cp - 0x100];
-        return true;
-    }
-    if (cp >= 0x410 && cp <= 0x42F) { out += kCyrillic[cp - 0x410]; return true; }
-    if (cp >= 0x430 && cp <= 0x44F) { out += small(kCyrillic[cp - 0x430]); return true; }
-    if (cp >= 0x391 && cp <= 0x3A9) { out += kGreek[cp - 0x391]; return true; }
-    if (cp >= 0x3B1 && cp <= 0x3C9) { out += cp == 0x3C2 ? "s" : small(kGreek[cp - 0x3B1]); return true; }
-    if (cp >= 0xFF01 && cp <= 0xFF5E) { out += char(cp - 0xFEE0); return true; }   // full-width forms
-    if (cp >= 0x2074 && cp <= 0x2079) { out += char('0' + (cp - 0x2070)); return true; }   // superscripts
-    if (cp >= 0x2080 && cp <= 0x2089) { out += char('0' + (cp - 0x2080)); return true; }   // subscripts
-    const char* r = nullptr;
-    switch (cp) {
-        // more Latin: letters with marks the font doesn't have
-        case 0x18F: r = "A"; break; case 0x259: r = "a"; break;
-        case 0x1A0: r = "O"; break; case 0x1A1: r = "o"; break; case 0x1AF: r = "U"; break; case 0x1B0: r = "u"; break;
-        case 0x1CD: r = "A"; break; case 0x1CE: r = "a"; break; case 0x1CF: r = "I"; break; case 0x1D0: r = "i"; break;
-        case 0x1D1: r = "O"; break; case 0x1D2: r = "o"; break; case 0x1D3: r = "U"; break; case 0x1D4: r = "u"; break;
-        case 0x218: r = "S"; break; case 0x219: r = "s"; break; case 0x21A: r = "T"; break; case 0x21B: r = "t"; break;
-        case 0x1E9E: r = "SS"; break; case 0x192: r = "f"; break;
-        case 0x2C6: r = "^"; break; case 0x2DC: r = "~"; break; case 0x2BC: case 0x2B9: r = "'"; break;
-        // Cyrillic outside the main block
-        case 0x401: r = "Yo"; break; case 0x451: r = "yo"; break;
-        case 0x404: r = "Ye"; break; case 0x454: r = "ye"; break;
-        case 0x406: r = "I"; break; case 0x456: r = "i"; break;
-        case 0x407: r = "Yi"; break; case 0x457: r = "yi"; break;
-        case 0x490: r = "G"; break; case 0x491: r = "g"; break;
-        case 0x408: r = "J"; break; case 0x458: r = "j"; break;
-        case 0x402: r = "Dj"; break; case 0x452: r = "dj"; break;
-        case 0x409: r = "Lj"; break; case 0x459: r = "lj"; break;
-        case 0x40A: r = "Nj"; break; case 0x45A: r = "nj"; break;
-        case 0x40B: r = "C"; break; case 0x45B: r = "c"; break;
-        case 0x40F: r = "Dz"; break; case 0x45F: r = "dz"; break;
-        case 0x40E: r = "U"; break; case 0x45E: r = "u"; break;
-        // Greek with its accent
-        case 0x386: r = "A"; break; case 0x388: r = "E"; break; case 0x389: case 0x38A: case 0x3AA: r = "I"; break;
-        case 0x38C: case 0x38F: r = "O"; break; case 0x38E: case 0x3AB: r = "Y"; break;
-        case 0x3AC: r = "a"; break; case 0x3AD: r = "e"; break;
-        case 0x3AE: case 0x3AF: case 0x3CA: case 0x390: r = "i"; break;
-        case 0x3CC: case 0x3CE: r = "o"; break; case 0x3CD: case 0x3CB: case 0x3B0: r = "y"; break;
-        // arrows
-        case 0x2190: case 0x21A9: case 0x21D0: case 0x27F5: r = "<-"; break;
-        case 0x2192: case 0x21AA: case 0x279C: case 0x279D: case 0x279E: case 0x27A1: case 0x27F6: case 0x2794: r = "->"; break;
-        case 0x2191: case 0x21D1: r = "^"; break;
-        case 0x2193: case 0x21D3: r = "v"; break;
-        case 0x2194: case 0x21D4: r = "<->"; break;
-        case 0x21D2: r = "=>"; break;
-        case 0x2197: case 0x2196: r = "^"; break; case 0x2198: case 0x2199: r = "v"; break;
-        case 0x23CE: case 0x21B5: r = "Enter"; break;
-        case 0x21E5: r = "Tab"; break;
-        case 0x232B: r = "Bksp"; break;
-        // maths
-        case 0x2264: r = "<="; break; case 0x2265: r = ">="; break; case 0x2260: r = "!="; break;
-        case 0x2248: case 0x223C: r = "~"; break; case 0x2212: r = "-"; break; case 0x221E: r = "inf"; break;
-        case 0x221A: r = "sqrt"; break; case 0x2215: case 0x2044: r = "/"; break; case 0x2217: r = "*"; break;
-        case 0x22C5: case 0x2219: case 0x2027: case 0x30FB: r = "\xC2\xB7"; break;
-        case 0x2153: r = "1/3"; break; case 0x2154: r = "2/3"; break; case 0x215B: r = "1/8"; break;
-        case 0x2030: r = "o/oo"; break; case 0x2070: r = "0"; break;
-        // punctuation
-        case 0x2010: case 0x2011: case 0x2012: case 0x2015: case 0x2043: r = "-"; break;
-        case 0x201A: case 0x201B: case 0x2032: case 0x2035: r = "'"; break;
-        case 0x201E: case 0x201F: case 0x2033: case 0x2036: case 0x300C: case 0x300D: r = "\""; break;
-        case 0x2039: case 0x276E: case 0x3008: r = "<"; break;
-        case 0x203A: case 0x276F: case 0x3009: r = ">"; break;
-        case 0x2020: r = "+"; break; case 0x2021: r = "++"; break;
-        case 0x203C: r = "!!"; break; case 0x2047: r = "??"; break;
-        case 0x3001: r = ", "; break; case 0x3002: r = ". "; break;
-        // money and marks
-        case 0x20AC: r = "EUR"; break; case 0x20B9: r = "Rs"; break; case 0x20BD: r = "RUB"; break;
-        case 0x20A9: r = "W"; break; case 0x20BF: r = "BTC"; break; case 0x20AA: r = "ILS"; break;
-        case 0x20BA: r = "TL"; break; case 0x20B4: r = "UAH"; break; case 0x20AB: r = "d"; break;
-        case 0x2122: r = "(TM)"; break; case 0x2117: r = "(P)"; break; case 0x2116: r = "No."; break;
-        case 0x2103: r = "\xC2\xB0" "C"; break; case 0x2109: r = "\xC2\xB0" "F"; break;
-        // ticks, stars and shapes
-        case 0x2713: case 0x2714: case 0x2705: case 0x2611: r = "[x]"; break;
-        case 0x2717: case 0x2718: case 0x274C: case 0x2612: r = "[ ]"; break;
-        case 0x2610: r = "[ ]"; break;
-        case 0x2605: case 0x2606: case 0x2731: case 0x2734: case 0x2736: case 0x25CF: case 0x25A0: case 0x25AA:
-        case 0x25C6: case 0x2B50: r = "*"; break;
-        case 0x25CB: case 0x25E6: case 0x25A1: case 0x25AB: case 0x25C7: r = "o"; break;
-        case 0x25B6: case 0x25B8: case 0x25BA: case 0x2023: case 0x25B7: case 0x25B9: r = ">"; break;
-        case 0x25C0: case 0x25C2: case 0x25C4: r = "<"; break;
-        case 0x25B2: case 0x25B4: case 0x25B3: r = "^"; break;
-        case 0x25BC: case 0x25BE: case 0x25BD: r = "v"; break;
-        case 0x2423: r = "Space"; break;
-        case 0x2009: case 0x200A: case 0x2002: case 0x2003: case 0x2004: case 0x2005: case 0x2006: case 0x2007:
-        case 0x2008: case 0x202F: case 0x205F: case 0x3000: r = " "; break;
-        default: return false;
-    }
-    out += r;
-    return true;
-}
-
 }  // namespace
 
-// The UI font has ASCII, Latin-1 and a little punctuation (shell's
-// tools/fonts.sh). Anything else would draw as nothing, so it is written with
-// what the font has: plain letters for accented ones, Latin for Cyrillic and
-// Greek, ASCII for arrows and box drawing. Emoji go, and a run of anything
-// else (Chinese, Arabic ...) is one "?".
-std::string fold(const std::string& s) {
-    bool plain = true;
-    for (char ch : s)
-        if (uint8_t(ch) >= 0x80) plain = false;
-    if (plain) return s;
-    std::string out;
-    bool unknown = false;   // the last thing written was the "?" of an unknown run...
-    std::string held;       // ...and these spaces came after it (dropped if more of the run follows)
-    auto known = [&] {
-        out += held;
-        held.clear();
-        unknown = false;
-    };
-    for (size_t i = 0; i < s.size();) {
-        uint32_t cp = next_cp(s, i);
-        if (cp == 0xAD) continue;   // soft hyphen: only a place a word may break
-        if (cp < 0x100 || cp == 0x2013 || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C ||
-            cp == 0x201D || cp == 0x2022 || cp == 0x2026) {
-            if (unknown && (cp == ' ' || cp == 0xA0)) {   // a space between two unknown words: not a second "?"
-                put_utf8(held, cp);
-                continue;
-            }
-            known();
-            put_utf8(out, cp);
-            continue;
-        }
-        std::string t;
-        if (translit(cp, t)) {
-            known();
-            out += t;
-        } else if (cp >= 0x2500 && cp <= 0x257F) {   // box drawing
-            static const uint32_t horiz[] = {0x2500, 0x2501, 0x2504, 0x2505, 0x2508, 0x2509, 0x254C, 0x254D, 0x2550};
-            static const uint32_t vert[] = {0x2502, 0x2503, 0x2506, 0x2507, 0x250A, 0x250B, 0x254E, 0x254F, 0x2551};
-            if (std::find(std::begin(horiz), std::end(horiz), cp) != std::end(horiz)) t = "-";
-            else if (std::find(std::begin(vert), std::end(vert), cp) != std::end(vert)) t = "|";
-            else t = "+";
-            known();
-            out += t;
-        } else if (cp >= 0x2580 && cp <= 0x259F) {   // blocks
-            known();
-            out += '#';
-        } else if (cp >= 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2B00 && cp <= 0x2BFF) ||
-                   (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x300 && cp <= 0x36F) || (cp >= 0xE000 && cp <= 0xF8FF) ||
-                   cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x200E || cp == 0x200F || cp == 0x2060 ||
-                   cp == 0xFEFF || cp == 0x20E3) {
-            // emoji, symbols, icon fonts, combining marks, variation selectors, zero-width: drop
-        } else if (!unknown) {
-            out += '?';
-            unknown = true;
-        } else {
-            held.clear();
-        }
-    }
-    out += held;
-    return out;
-}
+// What the screen's font can show: kit/text.h.
+std::string fold(const std::string& s) { return kit::fold(s); }
 
 namespace {
 
@@ -2668,6 +2496,21 @@ std::string resolve_url(const std::string& base, const std::string& ref_in) {
 
 std::string rewrite_url(const std::string& url) {
     Url u = parse_url(url);
+    // Wikipedia: its mobile layout. The desktop page puts about 100 language
+    // links (a drop-down its style sheet hides) between the title and the
+    // article; with useformat=mobile the article and its first picture come
+    // straight after the title. en.m.wikipedia.org now redirects to the desktop
+    // page, so the parameter goes on the main address.
+    const std::string wp = ".wikipedia.org";
+    if ((u.scheme == "https" || u.scheme == "http") && u.host.size() > wp.size() &&
+        u.host.compare(u.host.size() - wp.size(), wp.size(), wp) == 0 && u.path.compare(0, 6, "/wiki/") == 0 &&
+        u.query.find("useformat=") == std::string::npos) {
+        std::string host = u.host;
+        size_t m = host.find(".m.wikipedia.org");
+        if (m != std::string::npos) host.erase(m, 2);
+        return "https://" + host + u.path + "?" + (u.query.empty() ? "" : u.query + "&") + "useformat=mobile" +
+               (u.frag.empty() ? "" : "#" + u.frag);
+    }
     if ((u.scheme != "https" && u.scheme != "http") || (u.host != "github.com" && u.host != "www.github.com"))
         return url;
     std::vector<std::string> seg;
@@ -2776,6 +2619,22 @@ std::string download_name(const std::string& url, const std::string& content_typ
 bool image_by_name(const std::string& url) {
     std::string e = extension(url);
     return e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "bmp";
+}
+
+size_t search_results_start(const Doc& doc, const std::string& url) {
+    Url u = parse_url(url);
+    bool lite = u.host == "lite.duckduckgo.com" || u.host == "html.duckduckgo.com" ||
+                ((u.host == "duckduckgo.com" || u.host == "www.duckduckgo.com") &&
+                 (u.path.compare(0, 5, "/lite") == 0 || u.path.compare(0, 5, "/html") == 0));
+    if (!lite) return 0;
+    for (size_t i = 0; i < doc.blocks.size(); ++i) {
+        std::string t;
+        for (const Run& r : doc.blocks[i].runs) t += r.text;
+        t = trim(t);
+        if (t.compare(0, 11, "Zero-click ") == 0 || (t.size() > 2 && t[0] == '1' && t[1] == '.' && t[2] == ' '))
+            return i;
+    }
+    return 0;
 }
 
 std::string search_url(const std::string& query) {

@@ -1,9 +1,10 @@
-# Remote mode and Tailscale
+# Remote: a Tailscale and Headscale client
 
 Remote mode makes the Cardputer Zero a screen and keyboard for your bigger
 computers: SSH into a home PC, server or cloud machine from anywhere, or open
 a full remote desktop on a monitor in Dock mode. Tailscale connects them
-without port forwarding, from any Wi-Fi or phone hotspot.
+without port forwarding, from any Wi-Fi or phone hotspot, through Tailscale's
+service or your own Headscale server.
 
 ## First time
 

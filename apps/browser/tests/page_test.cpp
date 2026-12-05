@@ -242,7 +242,13 @@ static void web_tests() {
     CHECK_EQ(fold("Привет, мир"), "Privet, mir");
     CHECK_EQ(fold("Ελλάδα"), "Ellada");
     CHECK_EQ(fold("5 € · 10 ₽ → ★ ½ ２０２５"), "5 EUR · 10 RUB -> * ½ 2025");
-    CHECK_EQ(fold("日本語 のページ ok"), "? ok");
+    CHECK_EQ(fold("日本語 のページ ok"), "[Japanese] ok");
+    CHECK_EQ(fold("中文 x"), "[Chinese characters] x");
+    CHECK_EQ(fold("Tokyo (Japanese: 東京, Tōkyō)"), "Tokyo (Japanese: [Chinese characters], Tokyo)");
+    CHECK_EQ(fold("العربية"), "[Arabic]");
+    CHECK_EQ(fold("한국어, עברית"), "[Korean], [Hebrew]");
+    CHECK_EQ(fold("Tiếng Việt, Ǎ ǒ"), "Tieng Viet, A o");
+    CHECK_EQ(fold("a \xE1\x9A\xA0 b"), "a ? b");   // Runic: no name, still "?"
     CHECK_EQ(fold("co\xC2\xADoperate e\xCC\x81"), "cooperate e");
 
     // Names for saved files.
@@ -401,6 +407,37 @@ int main() {
              "https://raw.githubusercontent.com/o/r/main/apps/x/README.md");
     CHECK_EQ(rewrite_url("https://github.com/o/r/releases/latest"), "https://github.com/o/r/releases/latest");
     CHECK_EQ(rewrite_url("https://example.com/"), "https://example.com/");
+    // Wikipedia: the mobile layout, once, fragment and query kept.
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi#History"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile#History");
+    CHECK_EQ(rewrite_url("http://de.m.wikipedia.org/wiki/Pi?oldid=5"),
+             "https://de.wikipedia.org/wiki/Pi?oldid=5&useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Pi?useformat=mobile"),
+             "https://en.wikipedia.org/wiki/Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/w/index.php?search=pi"), "https://en.wikipedia.org/w/index.php?search=pi");
+    CHECK_EQ(rewrite_url("https://wikipedia.org/"), "https://wikipedia.org/");
+
+    // DuckDuckGo Lite: the page opens at the results, past its form.
+    {
+        const std::string lite =
+            "<html><body><form action=/lite/ method=post><table><tr><td>"
+            "<input name=q value='raspberry pi'><input type=submit value=Search></td></tr></table></form>"
+            "<p class='extra'>&nbsp;</p><table border=0><tr><td>[ Next Page &gt; ]</td></tr></table>"
+            "<table border=0><tr><td>Zero-click info: <a href='https://en.wikipedia.org/wiki/Raspberry_Pi'>Raspberry Pi</a>"
+            "</td></tr></table><table border=0><tr><td>1.&nbsp;</td><td><a href='https://www.raspberrypi.com/'>"
+            "Official site</a></td></tr></table></body></html>";
+        Doc d = parse_html(lite);
+        size_t at = search_results_start(d, "https://lite.duckduckgo.com/lite/?q=raspberry+pi");
+        CHECK(at > 0 && at < d.blocks.size());
+        std::string t;
+        for (auto& r : d.blocks[at].runs) t += r.text;
+        CHECK(t.find("Zero-click info") != std::string::npos);
+        CHECK_EQ(search_results_start(d, "https://example.com/"), size_t(0));
+        Doc none = parse_html("<form><input name=q></form><p>No results.</p>");
+        CHECK_EQ(search_results_start(none, "https://lite.duckduckgo.com/lite/?q=zzz"), size_t(0));
+    }
     CHECK_EQ(typed_url("example.com", "/home/pi"), "https://example.com");
     CHECK_EQ(typed_url("o/r", "/home/pi"), "https://github.com/o/r");
     CHECK_EQ(typed_url("~/Notes", "/home/pi"), "file:///home/pi/Notes");

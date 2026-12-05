@@ -83,6 +83,7 @@ private:
         std::string key;        // a chat's key, a link, a title
         uint32_t num = 0;       // a node, a message id
         int index = 0;          // a channel
+        int focus = -1;         // the list row in focus when a page was opened over it
     };
     struct Option {
         std::string text, value;
@@ -149,6 +150,7 @@ private:
     void send_waypoint();
     void set_chat_actions();
     void new_message();
+    bool built_radio_tab_ = false;          // rebuild(): the Radio tab is what's on screen
     std::string focus_key_;                 // the chat to put the list's focus on
 
     // ---- nodes.cpp

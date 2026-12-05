@@ -40,7 +40,10 @@ const std::vector<System>& systems() {
         {"gba", "Game Boy Advance", "gba", "gba", {"mgba"}},
         {"snes", "Super Nintendo", "snes", "sfc|smc", {"snes9x2010", "bsnes_mercury_performance"}},
         {"md", "Mega Drive / Genesis", "md", "md|gen|smd|bin", {"genesis_plus_gx", "picodrive"}},
-        {"sms", "Master System / Game Gear", "sms", "sms|gg|sg", {"genesis_plus_gx", "picodrive"}},
+        // PicoDrive first here: Genesis Plus GX's Master System / Game Gear save
+        // states load as a blank screen (every one, saved and loaded in one go;
+        // its nightly of 2026-11-26), which broke Save state and carrying on.
+        {"sms", "Master System / Game Gear", "sms", "sms|gg|sg", {"picodrive", "genesis_plus_gx"}},
         {"pce", "PC Engine", "pce", "pce", {"mednafen_pce_fast"}},
         {"a26", "Atari 2600", "a26", "a26", {"stella2014"}},
         {"psx", "PlayStation", "psx", "cue|chd|pbp|m3u", {"pcsx_rearmed"}},

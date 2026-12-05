@@ -667,6 +667,12 @@ private:
     // The bar shows while music plays; the page above it gets shorter.
     void update_now_bar() {
         PlaybackState pb = hal().playback();
+        // Stopped, paused or playing: the bar's Space key follows it.
+        int state = pb.path.empty() ? 0 : pb.paused ? 1 : 2;
+        if (state != bar_play_state_) {
+            bar_play_state_ = state;
+            if (!vid_) set_actions();
+        }
         Level* l = top();
         bool on = jf_.signed_in() && !pb.path.empty() && !(l && l->type == Level::Playing);
         if (on != now_shown_) {
@@ -775,6 +781,9 @@ private:
         }
         Level* l = top();
         const bool playing = !hal().playback().path.empty();
+        // Space pauses music that plays, and says so; with none, the bar doesn't offer it.
+        const char* space_label = hal().playback().paused ? "Play" : "Pause";
+        const char* space_key = playing ? "Space" : nullptr;
         auto common = [&] {
             if (top()) a.push_back({"Now playing", 'y', nullptr, [this] { open_playing(); }, playing});
             a.push_back({tv_wanted() ? "Play on TV: On" : "Play on TV: Off", 'e', nullptr, [this] {
@@ -792,15 +801,15 @@ private:
             a.push_back({"Search", 'f', "F", [this] { open_search(); }});
             // With music on, the bar says how to get to the player.
             a.push_back({"Now playing", 'y', playing ? "Y" : nullptr, [this] { open_playing(); }, playing});
-            a.push_back({"Pause", 0, "Space", nullptr});
-            a.push_back({"Next", 'n', "N", [] { player_step(+1); }});
-            a.push_back({"Previous", 'p', "P", [] { player_step(-1); }});
+            if (playing) a.push_back({space_label, 0, space_key, nullptr});
+            a.push_back({"Next", 'n', playing ? "N" : nullptr, [] { player_step(+1); }, playing});
+            a.push_back({"Previous", 'p', playing ? "P" : nullptr, [] { player_step(-1); }, playing});
             a.push_back({"Volume", 0, "+ -", nullptr});
             common();
         } else if (l->type == Level::Grid || l->type == Level::Tracks) {
             a.push_back({l->type == Level::Tracks ? "Play" : "Open", 0, "Enter", nullptr});
             a.push_back({"Back", 0, "Esc", nullptr});
-            a.push_back({"Pause", 'u', "Space", [this] { pause(); }});
+            a.push_back({space_label, 'u', space_key, [this] { pause(); }, playing});
             if (l->type == Level::Tracks) {
                 a.push_back({l->queue ? "Play from the start" : "Play all", 'a', nullptr, [this] { play_all(false); }});
                 a.push_back({"Shuffle", 's', nullptr, [this] { play_all(true); }});
@@ -811,8 +820,8 @@ private:
                              [this] { cycle_sort(); }});
             }
             a.push_back({"Search", 'f', nullptr, [this] { open_search(); }});
-            a.push_back({"Next track", 'n', nullptr, [] { player_step(+1); }});
-            a.push_back({"Previous track", 'p', nullptr, [] { player_step(-1); }});
+            a.push_back({"Next track", 'n', nullptr, [] { player_step(+1); }, playing});
+            a.push_back({"Previous track", 'p', nullptr, [] { player_step(-1); }, playing});
             common();
         } else if (l->type == Level::Detail) {
             const Item& it = l->parent;
@@ -839,7 +848,7 @@ private:
             common();
         } else {   // Playing
             const bool fav = play_.item.favorite;
-            a.push_back({"Pause", 0, "Space", nullptr});
+            a.push_back({space_label, 0, "Space", nullptr});
             a.push_back({"Skip", 0, LV_SYMBOL_LEFT LV_SYMBOL_RIGHT, nullptr});
             a.push_back({"Queue", 'q', "Q", [this] { open_queue(); }});
             a.push_back({"Previous", 'p', nullptr, [this] { previous(); }});
@@ -2017,8 +2026,12 @@ private:
         lv_obj_set_pos(about, x, 35);
         lv_label_set_text(about, it.overview.c_str());
         if (choice) {
-            lv_obj_t* tr = dots_label(page_, &zs_font_12, kJfDim, kScreenW - 12, 1);
-            lv_obj_set_pos(tr, 6, by - line - 2);
+            // Under the picture when it ends above this line (an episode's still);
+            // beside it when it reaches down here (a film's poster), not over it.
+            const int ty = by - line - 2;
+            const bool beside = 4 + ah > ty;
+            lv_obj_t* tr = dots_label(page_, &zs_font_12, kJfDim, beside ? w : kScreenW - 12, 1);
+            lv_obj_set_pos(tr, beside ? x : 6, ty);
             lv_label_set_text(tr, (LV_SYMBOL_AUDIO " " + audio_name(it) + "    CC " + sub_name(it)).c_str());
         }
 
@@ -3349,6 +3362,7 @@ private:
     lv_obj_t *now_ = nullptr, *now_bar_ = nullptr, *now_state_ = nullptr, *now_title_ = nullptr,
              *now_time_ = nullptr, *now_art_box_ = nullptr, *now_img_ = nullptr;
     ArtPtr now_art_;
+    int bar_play_state_ = -1;   // update_now_bar: 0 stopped, 1 paused, 2 playing
     bool now_shown_ = false;
     std::string now_text_;
     lv_obj_t* page_ = nullptr;         // home, a level, or the welcome

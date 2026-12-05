@@ -639,7 +639,7 @@ private:
         bool asked = false;    // waiting for an answer about its size
         bool taking = false;   // the page itself has been asked for
         int ticks = 0;
-        int scrolls = 0;       // times still to scroll to its end, for the part it only loads then
+        int more = 0;          // further parts of a list to fetch with the page
         int size = -1;         // its size when last asked: the same twice means it has settled
         int asks = 0;
     };
@@ -949,9 +949,16 @@ private:
         grab_ = Grab{};
         grab_.active = true;
         grab_.url = url;
-        // A list of posts only loads its first few until you scroll: scroll it, more each time "More posts" is asked for.
-        // (Once: Reddit keeps about fifty posts on a page and drops the first ones as later ones come.)
-        grab_.scrolls = reddit_url(url) && url.find("/comments/") == std::string::npos ? 1 + 2 * v.more : 0;
+        // Reddit's pages come with their posts and comments already in them; its scripts, which draw the
+        // site around them, take more memory than the Cardputer has. So only the page itself is loaded
+        // (and the small check Reddit runs first, which is in the page), not its scripts, styles and pictures.
+        bool reddit = reddit_url(url);
+        engine_->block(reddit ? std::vector<std::string>{"*redditstatic.com*", "*.redd.it*", "*redditmedia.com*",
+                                                         "*doubleclick*", "*googletagmanager*", "*google-analytics*",
+                                                         "*alb.reddit.com*", "*recaptcha*"}
+                              : std::vector<std::string>{});
+        // The rest comes in parts (25 posts, 10 comments): some to start with, more each time "More" is asked for.
+        grab_.more = !reddit ? 0 : url.find("/comments/") == std::string::npos ? 1 + 2 * v.more : 2 + 3 * v.more;
         engine_->navigate(url);
     }
 
@@ -978,20 +985,48 @@ private:
         if (!settled) return;
         grab_.asks = 0;
         grab_.size = -1;
-        if (grab_.scrolls > 0) {
-            --grab_.scrolls;
-            engine_->eval("window.scrollTo(0, document.documentElement.scrollHeight), ''", "");
-            return;
-        }
         grab_.taking = true;
-        engine_->eval("document.documentElement.outerHTML.slice(0, 3500000)", "grab-page");
+        // The page as it stands, and the next parts of its list of posts or comments (the page names where
+        // each is). "<zs-more>" in front says there is more still: parse_reddit() makes that a link.
+        engine_->eval(std::string("(async (rounds) => {"
+                          "  const html = document.documentElement.outerHTML;"
+                          "  const pick = (t) => {"
+                          "    let m = [...t.matchAll(/<faceplate-partial[^>]*\\ssrc=\"([^\"]*more-posts[^\"]*)\"/g)], post = false;"
+                          "    if (!m.length) {"   // a thread: the next comments at its top level, which the page asks for with POST
+                          "      m = [...t.matchAll(/<faceplate-partial[^>]*\\ssrc=\"([^\"]*more-comments[^\"]*top-level=1[^\"]*)\"/g)];"
+                          "      post = true;"
+                          "    }"
+                          "    return m.length ? {src: m[m.length - 1][1].replace(/&amp;/g, '&'), post} : null;"
+                          "  };"
+                          "  let next = pick(html), extra = '';"
+                          "  for (let n = 0; n < rounds && next; n++) {"
+                          "    let t = '';"
+                          "    try {"
+                          "      const opt = {credentials: 'same-origin', headers: {accept: 'text/vnd.reddit.partial+html, text/html;q=0.9'}};"
+                          "      if (next.post) {"
+                          "        opt.method = 'POST';"
+                          "        opt.headers['content-type'] = 'application/x-www-form-urlencoded';"
+                          "        opt.body = '';"
+                          "      }"
+                          "      const r = await fetch(next.src, opt);"
+                          "      if (!r.ok) break;"
+                          "      t = await r.text();"
+                          "    } catch (e) { break; }"
+                          "    extra += t;"
+                          "    next = pick(t);"
+                          "  }"
+                          // without what the page view has no use for (two thirds of a Reddit page is icons and scripts)
+                          "  const lean = (html + extra).replace(/<svg[\\s\\S]*?<\\/svg>|<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/g, '');"
+                          "  return ((next ? '<zs-more></zs-more>' : '') + lean).slice(0, 3500000);"
+                          "})(") + std::to_string(grab_.more) + ")",
+                      "grab-page", true);
     }
 
     void grab_done(const std::string& html) {
         Fetched f;
         f.ok = true;
         f.status = 200;
-        f.url = grab_.url;
+        f.url = reddit_url(grab_.url) ? reddit_plain(grab_.url) : grab_.url;
         f.content_type = "text/html; charset=utf-8";
         f.body = html;
         grab_ = Grab{};
@@ -1709,6 +1744,7 @@ private:
         lv_obj_set_width(note, kScreenW - 2 * kPad);
         lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
         full_note_ = note;
+        engine_->block({});   // the whole page, as it is
         engine_->navigate(url);
         set_actions();
         show_title();

@@ -283,7 +283,8 @@ static void reddit_tests() {
         "<shreddit-post permalink=\"/r/tiny/comments/ghi/news/\" content-href=\"https://news.example/story\" post-title=\"News\""
         " author=\"cy\" score=\"7\" comment-count=\"3\" post-type=\"link\" domain=\"news.example\"></shreddit-post>"
         "<faceplate-partial src=\"/svc/shreddit/community-more-posts/best/?after=x\"></faceplate-partial></body></html>";
-    Doc d = parse_reddit(list);
+    CHECK(parse_reddit(list).links.back() != "zs-more:");   // only when the browser says there is more
+    Doc d = parse_reddit("<zs-more></zs-more>" + list);
     CHECK_EQ(d.title, "Tiny computers");
     CHECK(!has(d, "Log In") && !has(d, "Buy things") && !has(d, "Read more"));
     CHECK_EQ(int(d.blocks[0].kind), int(Block::Heading));
@@ -330,6 +331,18 @@ static void reddit_tests() {
     CHECK_EQ(text_of(d.blocks[c + 6]), "[deleted]  \xC2\xB7  0 points");
     CHECK_EQ(d.blocks[c + 6].level, 5);   // no deeper than the screen has room for
     CHECK(d.links.empty() || d.links.back() != "zs-more:");
+
+    // Loaded without Reddit's scripts every page has the site's name for a title: the subreddit or the post is better.
+    std::string bare = list;
+    bare.replace(bare.find("Tiny computers"), 14, "Reddit - The heart of the internet");
+    CHECK_EQ(parse_reddit(bare).title, "Reddit");   // posts from more than one place (one has no subreddit)
+    std::string bare_thread = thread;
+    bare_thread.replace(bare_thread.find("A question : r/tiny"), 19, "Reddit - The heart of the internet");
+    CHECK_EQ(parse_reddit(bare_thread).title, "A question : r/tiny");
+    CHECK(has(parse_reddit("<zs-more></zs-more>" + thread), "More comments"));
+    CHECK_EQ(reddit_plain("https://www.reddit.com/r/x/?solution=ab&js_challenge=1&sort=new&jsc_token=cd&jsc_orig_r="),
+             "https://www.reddit.com/r/x/?sort=new");
+    CHECK_EQ(reddit_plain("https://www.reddit.com/r/x/?solution=ab"), "https://www.reddit.com/r/x/");
 
     // Not Reddit's markup: read as any page.
     d = parse_reddit("<title>Plain</title><h1>Hello</h1><p>World</p>");

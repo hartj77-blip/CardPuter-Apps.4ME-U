@@ -81,9 +81,12 @@ it offers are saved to `~/Downloads`.
 What to know about it:
 
 - Chromium needs memory the Cardputer has little of (512 MB). One page at a time is open in it,
-  whatever the number of tabs; heavy pages are slow, and one that needs more memory than there is
-  stops with a message (R tries again, V is the page view). About 90 seconds after you leave the
+  whatever the number of tabs, and heavy pages are slow. About 90 seconds after you leave the
   full view, Chromium is closed and its memory given back.
+- A page that needs more memory than there is doesn't get to freeze the device: Browser watches
+  what Chromium takes, and stops it when that passes 70% of the device's memory or when the
+  device as a whole is nearly out, with a message (R tries again, V is the page view). Chromium
+  is also the first thing ZeroOS itself gives up if memory runs out.
 - It keeps its own cookies and cache (`~/.config/zeroos/browser/chromium/`), apart from the page
   view's: a site you signed in to in one view doesn't know you in the other.
 - It tells sites it is Chromium on Linux, as it is.
@@ -92,19 +95,26 @@ What to know about it:
 
 ## Reddit, and other sites that turn the page view away
 
-Reddit sends a plain request nothing to read: its pages want JavaScript first. So Browser has
-Chromium load a Reddit page out of sight and then shows it in the page view, as text:
+Reddit sends a plain request nothing to read: its pages run a small JavaScript check first. So
+Browser has Chromium load a Reddit page out of sight and then shows it in the page view, as text:
 
 - a list of posts (the front page, a subreddit): each title opens its post, with where it was
   posted, by whom, its points and comments under it, the start of its text, and its picture if it
   is one. **More posts** at the end reads the list further down.
 - a post: its text, then its comments, each under its author and points and set in by how deep in
-  the conversation it is. **C** jumps between the post and the comments.
+  the conversation it is. **More comments** at the end fetches the next ones. **C** jumps between
+  the post and the comments.
 
 Any Reddit address works (`reddit.com/r/raspberry_pi`, `old.reddit.com/...`, a link from a search).
-Loading takes as long as Chromium takes to load Reddit, which on the Cardputer is a while; reading,
-scrolling and going Back are then as quick as any page, and need no Chromium. **V** shows the real
-site, to sign in, vote or write (your sign-in is Chromium's: the text view is of what it sees).
+
+Reddit's own scripts, which draw the site around the posts, need more memory than the Cardputer
+has: loading them is what froze the device in Browser 0.4.4. So for the text view Chromium loads
+only the page itself, which already has the posts and comments in it, and not Reddit's scripts,
+styles and pictures. That takes about as much memory as an ordinary page. Reading, scrolling and
+going Back then need no Chromium at all.
+
+**V** on a Reddit page is the real site, to sign in, vote or write. That is the heavy one: on the
+Cardputer it may be stopped for memory (see below) before it finishes loading.
 
 The same works on any site: **V** in the full view goes back to the page view of the page *as
 Chromium has it*, with what JavaScript put there, and links on that site are then read the same

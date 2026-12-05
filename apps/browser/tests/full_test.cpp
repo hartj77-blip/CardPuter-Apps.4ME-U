@@ -164,8 +164,36 @@ int main() {
     e.dialog(true);
     CHECK(wait_for(e, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Eval && ev.a == "confirm" && ev.b == "true"; }));
 
+    // An async function's value is what it resolves to.
+    e.eval("(async () => { await new Promise((r) => setTimeout(r, 50)); return 'later'; })()", "promise", true);
+    CHECK(wait_for(e, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Eval && ev.a == "promise" && ev.b == "later"; }));
+
+    // Blocked addresses aren't loaded (a site's scripts, when only its text is wanted); unblocked, they are.
+    {
+        std::ofstream(dir + "/heavy.js") << "document.title = 'script ran';";
+        std::ofstream(dir + "/three.html") << "<!doctype html><title>plain</title><body>text<script src='heavy.js'></script>";
+    }
+    e.block({"*heavy.js*"});
+    e.navigate("file://" + dir + "/three.html");
+    CHECK(wait_for(e, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Loaded; }));
+    CHECK(eval(e, "document.title") == "plain");
+    e.block({});
+    e.navigate("file://" + dir + "/three.html?again");
+    CHECK(wait_for(e, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Title && ev.a == "script ran"; }));
+
     e.stop();
     CHECK(!e.running());
+
+    // Chromium is the first thing the system gives up when memory runs out, whatever started it; and
+    // one that takes more memory than it is allowed is stopped, with word of why.
+    Engine small;
+    o.max_mb = 1;
+    o.profile_dir = dir + "/profile2";
+    CHECK(small.start(o));
+    CHECK(wait_for(small, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Crashed && ev.a == "memory"; }));
+    CHECK(wait_for(small, 30, [](const EngineEvent& ev) { return ev.type == EngineEvent::Exited; }));
+    CHECK(!small.running());
+    small.stop();
     std::string rm = "rm -rf '" + dir + "'";
     if (std::system(rm.c_str()) != 0) ++failures;
     std::printf(failures ? "browser_full_test: %d failed\n" : "browser_full_test: all passed\n", failures);

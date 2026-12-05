@@ -34,7 +34,7 @@ struct EngineEvent {
         FileChooser,     // the page asks for a file to upload. n: which control
         AtStart,         // back(): there is no page before this one
         AtEnd,           // forward(): none after
-        Crashed,         // the page's process died (out of memory)
+        Crashed,         // the page's process died, or Chromium was stopped for taking too much memory (a: "memory")
         Exited,          // Chromium itself is gone
     };
     Type type;
@@ -49,6 +49,10 @@ struct EngineOptions {
     std::string language;      // "en-GB,en;q=0.8"
     int width = 320;           // the screen it draws for, in pixels
     int height = 120;
+    // The most memory Chromium and its helpers may take, in MB. Past it they are
+    // stopped (a Crashed event, a: "memory"): on 512 MB a page that keeps growing
+    // otherwise takes the whole device down with it. 0: 70% of the device's RAM.
+    int max_mb = 0;
 };
 
 class Engine {
@@ -90,7 +94,11 @@ public:
     void wheel(int x, int y, int dx, int dy);
 
     // Run JavaScript in the page; its value (make it a string) comes back as an Eval event with this tag.
-    void eval(const std::string& js, const std::string& tag);
+    // wait: the JavaScript is a promise (an async function): its value is what it resolves to.
+    void eval(const std::string& js, const std::string& tag, bool wait = false);
+    // Addresses the page is not to load ("*example.com*", "*.woff*"): a site's
+    // scripts, pictures and adverts, when only its text is wanted. Empty: load everything.
+    void block(const std::vector<std::string>& patterns);
     // Answer a Dialog.
     void dialog(bool accept, const std::string& text = "");
     // Answer a FileChooser.

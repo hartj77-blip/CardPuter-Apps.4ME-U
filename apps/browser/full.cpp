@@ -17,6 +17,8 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <dirent.h>
+#include <fstream>
 
 #include "apps/browser/json.h"
 
@@ -86,6 +88,55 @@ std::string on_path(const std::string& name) {
 
 }  // namespace
 
+// "MemAvailable" and the like from /proc/meminfo, in kB (-1: not there).
+static long meminfo_kb(const char* key) {
+    std::ifstream in("/proc/meminfo");
+    std::string k;
+    long v;
+    std::string unit;
+    while (in >> k >> v) {
+        std::getline(in, unit);
+        if (k == std::string(key) + ":") return v;
+    }
+    return -1;
+}
+
+// What a process group takes, in kB: its share of RAM and what of it is swapped out.
+static long group_kb(pid_t pgid) {
+    long total = 0;
+    DIR* d = opendir("/proc");
+    if (!d) return 0;
+    while (dirent* e = readdir(d)) {
+        if (!std::isdigit((unsigned char)e->d_name[0])) continue;
+        std::string base = std::string("/proc/") + e->d_name;
+        std::ifstream st(base + "/stat");
+        std::string line;
+        if (!std::getline(st, line)) continue;
+        size_t close = line.rfind(')');   // after "pid (name)": state, ppid, pgrp
+        if (close == std::string::npos) continue;
+        char state;
+        long ppid, pgrp;
+        if (std::sscanf(line.c_str() + close + 1, " %c %ld %ld", &state, &ppid, &pgrp) != 3 || pgrp != long(pgid)) continue;
+        std::ifstream roll(base + "/smaps_rollup");
+        std::string key;
+        long v;
+        bool any = false;
+        while (roll >> key) {
+            if (key == "Pss:" || key == "SwapPss:") {
+                if (roll >> v) total += v;
+                any = true;
+            }
+        }
+        if (!any) {   // no smaps_rollup on this kernel: resident and swapped, from status
+            std::ifstream status(base + "/status");
+            while (status >> key)
+                if ((key == "VmRSS:" || key == "VmSwap:") && status >> v) total += v;
+        }
+    }
+    closedir(d);
+    return total;
+}
+
 enum class Ask { None, Targets, Created, Attached, Version, SetUp, Navigate, Title, Eval, Base, Back, Forward };
 
 struct Engine::Impl {
@@ -93,6 +144,9 @@ struct Engine::Impl {
     int fd = -1;
     pid_t pid = 0;
     std::thread reader;
+    std::vector<std::string> blocked;   // addresses not to load (Engine::block)
+    std::thread guard;                  // watches memory (guard_loop())
+    std::atomic<bool> guarding{false};
     std::atomic<bool> alive{false};
     std::atomic<int> page_w{320};
 
@@ -175,6 +229,7 @@ struct Engine::Impl {
         std::vector<std::pair<const char*, std::string>> page = {
             {"Emulation.setUserAgentOverride", uap + "}"},
             {"Page.enable", "{}"},
+            {"Network.enable", "{}"},
             {"Emulation.setDeviceMetricsOverride", metrics()},
             {"Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + json_quote(kOneWindow) + "}"},
             {"Page.addScriptToEvaluateOnNewDocument", "{\"source\":" + json_quote(kWikipediaBannerClosed) + "}"},
@@ -196,6 +251,15 @@ struct Engine::Impl {
         send("Target.setDiscoverTargets", "{\"discover\":true}", false);
     }
 
+    void send_blocked() {
+        std::string list;
+        {
+            std::lock_guard<std::mutex> l(m);
+            for (auto& p : blocked) list += (list.empty() ? "" : ",") + json_quote(p);
+        }
+        send("Network.setBlockedURLs", "{\"urls\":[" + list + "]}");
+    }
+
     void set_up() {
         std::string url;
         {
@@ -205,6 +269,7 @@ struct Engine::Impl {
             url.swap(queued_url);
         }
         event(EngineEvent::Ready);
+        send_blocked();
         if (!url.empty()) go(url);
     }
 
@@ -405,6 +470,30 @@ struct Engine::Impl {
         }
     }
 
+    // On its own thread: stop Chromium before it takes the device down. A page
+    // that outgrows 512 MB doesn't fail by itself: the system swaps until
+    // nothing answers, the home screen included.
+    void guard_loop() {
+        long total = meminfo_kb("MemTotal");
+        long budget = opt.max_mb > 0 ? long(opt.max_mb) * 1024 : total > 0 ? total * 7 / 10 : 0;
+        if (const char* e = std::getenv("ZS_BROWSER_ENGINE_MAX_MB")) budget = std::atol(e) * 1024;
+        for (int n = 0; guarding; ++n) {
+            for (int i = 0; i < 10 && guarding; ++i) usleep(50 * 1000);
+            if (!guarding) break;
+            // The device as a whole: almost no RAM left, and a good part of the swap in use.
+            long avail = meminfo_kb("MemAvailable"), swap_total = meminfo_kb("SwapTotal"), swap_free = meminfo_kb("SwapFree");
+            bool low = total > 0 && avail >= 0 && avail < total * 7 / 100 &&
+                       (swap_total <= 0 || swap_free < swap_total * 65 / 100);
+            // Chromium itself (every other look: it means reading each of its processes).
+            bool over = !low && budget > 0 && n % 2 == 1 && group_kb(pid) > budget;
+            if (!low && !over) continue;
+            event(EngineEvent::Crashed, "memory");
+            kill(-pid, SIGKILL);
+            kill(pid, SIGKILL);
+            break;
+        }
+    }
+
     void read_loop() {
         std::string buf;
         char chunk[65536];
@@ -489,8 +578,13 @@ bool Engine::start(const EngineOptions& o) {
             i = sp + 1;
         }
     }
+    // ZeroShell is the last thing the system gives up when memory runs out
+    // (its service says so), and what it starts inherits that. Chromium is to be
+    // the first: a shell raises its score, then becomes Chromium.
+    std::vector<std::string> launch = {"/bin/sh", "-c", "echo 900 > /proc/self/oom_score_adj 2>/dev/null; exec \"$0\" \"$@\""};
+    launch.insert(launch.end(), args.begin(), args.end());
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(&a[0]);
+    for (auto& a : launch) argv.push_back(&a[0]);
     argv.push_back(nullptr);
 
     posix_spawn_file_actions_t fa;
@@ -516,7 +610,7 @@ bool Engine::start(const EngineOptions& o) {
     for (auto& e : envs) envp.push_back(&e[0]);
     envp.push_back(nullptr);
     pid_t pid = 0;
-    int rc = posix_spawn(&pid, o.binary.c_str(), &fa, &at, argv.data(), envp.data());
+    int rc = posix_spawn(&pid, "/bin/sh", &fa, &at, argv.data(), envp.data());
     posix_spawnattr_destroy(&at);
     posix_spawn_file_actions_destroy(&fa);
     close(theirs);
@@ -541,12 +635,16 @@ bool Engine::start(const EngineOptions& o) {
     }
     Impl* impl = d.get();
     d->reader = std::thread([impl] { impl->read_loop(); });
+    d->guarding = true;
+    d->guard = std::thread([impl] { impl->guard_loop(); });
     d->send("Target.getTargets", "{}", false, Ask::Targets);
     return true;
 #endif
 }
 
 void Engine::stop() {
+    d->guarding = false;
+    if (d->guard.joinable()) d->guard.join();
     if (d->pid > 0) {
         kill(-d->pid, SIGTERM);
         kill(d->pid, SIGTERM);
@@ -668,9 +766,21 @@ void Engine::wheel(int x, int y, int dx, int dy) {
                                             ",\"deltaY\":" + std::to_string(int(dy * k)) + "}");
 }
 
-void Engine::eval(const std::string& js, const std::string& tag) {
-    d->send("Runtime.evaluate", "{\"expression\":" + json_quote(js) + ",\"returnByValue\":true,\"userGesture\":true}", true,
-            Ask::Eval, tag);
+void Engine::eval(const std::string& js, const std::string& tag, bool wait) {
+    d->send("Runtime.evaluate",
+            "{\"expression\":" + json_quote(js) + ",\"returnByValue\":true,\"userGesture\":true" +
+                (wait ? ",\"awaitPromise\":true" : "") + "}",
+            true, Ask::Eval, tag);
+}
+
+void Engine::block(const std::vector<std::string>& patterns) {
+    bool up;
+    {
+        std::lock_guard<std::mutex> l(d->m);
+        d->blocked = patterns;
+        up = d->ready;
+    }
+    if (up) d->send_blocked();   // before Ready: set_up() sends it, ahead of the first page
 }
 
 void Engine::dialog(bool accept, const std::string& text) {

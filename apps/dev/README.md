@@ -117,5 +117,33 @@ USB serial adapters (CP2102, CH340, FTDI) show as `ttyUSB0`, boards with native 
 Leonardo, Pico, ESP32-S3) as `ttyACM0`, and the Grove/GPIO UART as `serial0`. The list shows each
 board's USB name. Your user is in the `dialout` group, so no `sudo` is needed.
 
-To flash an ESP32, close the monitor and use `esptool` in the Terminal (`sudo apt install esptool`),
-or **Run** (**Ctrl+R**) in Code in a PlatformIO project.
+### Flashing an ESP32
+
+The [ESP Flasher](../flasher/README.md) app does all of this from a list: your `.bin` files,
+firmware from LauncherHub's catalog, M5Launcher, back-ups and erasing. To do it by hand instead:
+
+Close the monitor first: only one program can use the port at a time. Then, in the Terminal:
+
+```sh
+sudo apt install esptool                                    # once
+esptool --port /dev/ttyACM0 chip_id                         # which chip is it?
+esptool --port /dev/ttyACM0 write_flash 0x0 firmware.bin    # flash a .bin
+```
+
+Use the port Serial shows for your board (`ttyUSB0` for a USB serial adapter). Where the file
+goes depends on what it holds:
+
+| The file is | Write it at |
+| --- | --- |
+| A full image: bootloader, partitions and app in one file (M5Burner's and M5Launcher's downloads, `esptool merge_bin`) | `0x0` |
+| An app on its own (PlatformIO's `.pio/build/<board>/firmware.bin`) | `0x10000` |
+
+`esptool --port /dev/ttyACM0 erase_flash` empties the board's flash first, if a new firmware
+trips over what the old one saved. Debian's esptool is version 4, which spells its commands with
+`_`; newer versions accept them too.
+
+If esptool says it **failed to connect**, put the board in download mode: hold its BOOT button
+(**G0** on a Cardputer) while you plug it in, then run the command again. **Permission denied**
+means your user isn't in the `dialout` group (it is on ZeroOS).
+
+To build and flash your own code in one go, **Run** (**Ctrl+R**) a PlatformIO project in Code.

@@ -1,5 +1,6 @@
 NAME="Pwnagotchi"
 SUMMARY="Wi-Fi handshake hunter with a face (needs a monitor-mode USB adapter); web face on :8080"
+APP_VERSION="0.1.0"
 # What's in Debian. bettercap and pwngrid are NOT packaged at pwnagotchi-
 # compatible versions and are fetched in prepare.sh / installed separately;
 # see README "What's left".

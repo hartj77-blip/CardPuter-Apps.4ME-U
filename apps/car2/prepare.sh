@@ -68,8 +68,8 @@ if [ "$(cat "$VOICE/stamp" 2>/dev/null)" != "$VOSK_SHA256 $MODEL_SHA256" ] || [ 
 fi
 
 # --- iPod mode.
-# Built again when this script or the client changes (the commits are named here).
-stamp=$(cat "$0" "$HERE"/ipod/client/*.go | sha256sum | cut -d' ' -f1)
+# Built again when this script, the driver's patch or the client changes (the commits are named here).
+stamp=$(cat "$0" "$HERE"/ipod/driver.patch "$HERE"/ipod/client/*.go | sha256sum | cut -d' ' -f1)
 if [ "$(cat "$OUT/stamp" 2>/dev/null)" = "$stamp" ] && [ -x "$OUT/ipod" ] && [ -f "$OUT/modules/$KERNEL/g_ipod_gadget.ko" ]; then
     exit 0
 fi
@@ -116,6 +116,9 @@ if [ "$(uname -m)" != aarch64 ]; then
     cross=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-)
 fi
 fetch "$GADGET_URL" "$GADGET_COMMIT" "$OUT/gadget-src"
+# Our one change to it (ipod/driver.patch): a sound packet the car didn't
+# collect is sent again. Without it the sound stops for good after four.
+git -C "$OUT/gadget-src" apply "$HERE/ipod/driver.patch"
 make -s -C "$KDIR" M="$OUT/gadget-src/gadget" "${cross[@]}" modules >&2
 for m in g_ipod_audio g_ipod_hid g_ipod_gadget; do
     ko=$OUT/gadget-src/gadget/$m.ko

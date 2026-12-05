@@ -1,0 +1,22 @@
+diff --git a/gadget/ipod_audio.c b/gadget/ipod_audio.c
+index 27d6248..bf51377 100755
+--- a/gadget/ipod_audio.c
++++ b/gadget/ipod_audio.c
+@@ -211,8 +211,16 @@ static void ipod_audio_iso_complete(struct usb_ep *ep, struct usb_request *req)
+ 	//trace_ipod_req_out_done(req);
+ 
+ 	//if (req->status == -ESHUTDOWN)
+-	if (!audio->in_ep_enabled || req->status)
++	if (!audio->in_ep_enabled || req->status == -ESHUTDOWN || req->status == -ECONNRESET)
+ 		return;
++
++	/*
++	 * A packet the host didn't collect in its frame: dwc2 hands it back
++	 * with -ENODATA. Queue it again, or after NUM_USB_AUDIO_TRANSFERS of
++	 * them nothing is left to send and the sound stops for good.
++	 */
++	if (req->status)
++		goto exit;
+ 	
+ 	// if(req->status) {
+ 	// 	usb_ep_free_request(audio->in_ep, req);

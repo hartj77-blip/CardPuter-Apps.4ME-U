@@ -2,7 +2,7 @@
 
 **DigiCam** is the camera app on the full Cardputer Zero (the Lite has no
 camera). It turns the Cardputer into a silver point-and-shoot digital camera from
-the 2000s: a live LCD with on-screen icons, mode keys, a zoom rocker, the
+the 2000s: a wide live LCD with on-screen icons, mode keys, the
 blinking self-timer lamp, the orange date stamp, the menu with REC, MOVIE and
 SETUP tabs, and the `DCIM/100DIGIC/IMG_0001.JPG` files cameras wrote. It shoots
 photos up to 8 megapixels and movies with sound, plays them back, and still reads
@@ -21,14 +21,17 @@ mode you used last.
 ![DigiCam: the live view, a movie, the QR reader and the playback index](../../docs/digicam.png)
 
 The screen is the back of the camera: the LCD on the left, and on the right the
-brand, the ready lamp (green ready, orange while it writes the photo, red for the
-self-timer and while recording), the eight mode keys and the zoom rocker.
+ready lamp (green ready, orange while it writes the photo, red for the
+self-timer and while recording) and the eight mode keys, kept to a slim column
+so the LCD can be as wide as the screen allows. The picture is 16:9 and fills
+the LCD; set **Aspect** to 4:3 in the menu for the taller frame, with black
+sides.
 
 | Key | Does |
 | --- | --- |
 | Enter or Space | Shutter (in MOVIE: start or stop recording) |
 | W / T | Zoom out / in (digital zoom, up to 4x) |
-| 1 to 8 | Pick a mode: 1 AUTO, 2 PORTRAIT, 3 LANDSCAPE, 4 NIGHT, 5 SPORTS, 6 MOVIE, 7 QR, 8 PLAYBACK |
+| 1 to 8 | Pick a mode: 1 AUTO, 2 PORTRAIT, 3 LANDSCAPE, 4 NIGHT, 5 SPORTS, 6 MOVIE, 7 QR, 8 PLAYBACK (on the keys: AUTO, PORT, LAND, NITE, SPRT, CLIP, QR, PLAY) |
 | D or / | Next mode (Shift + D or , the one before) |
 | ; and . | Exposure compensation up and down, in thirds of a stop |
 | F | Flash: Auto, On, Off |
@@ -73,7 +76,8 @@ jump to a tab, M or Esc closes the menu. The settings are kept in
 
 | Tab | Setting | Choices |
 | --- | --- | --- |
-| REC | Image size | 8M 3264 x 2448, **5M 2560 x 1920**, 3M 2048 x 1536, 1M 1280 x 960, VGA 640 x 480 |
+| REC | Image size | 16:9: 6M 3264 x 1836, **4M 2560 x 1440**, 2M 1920 x 1080, 1M 1280 x 720, 0.2M 640 x 360. 4:3: 8M 3264 x 2448, 5M 2560 x 1920, 3M 2048 x 1536, 1M 1280 x 960, VGA 640 x 480 |
+| | Aspect | **16:9** (the sensor's full width, a strip off the top and bottom), 4:3 (the whole sensor) |
 | | Quality | **Fine**, Normal |
 | | White balance | **Auto**, Daylight, Cloudy, Tungsten, Fluorescent |
 | | My colours | **Off**, Vivid, Neutral, Sepia, B&W, Retro |
@@ -82,7 +86,7 @@ jump to a tab, M or Esc closes the menu. The settings are kept in
 | | Self-timer | **Off**, 2 s, 10 s |
 | | Date stamp | **Off**, Date, Date & time: burned into the photo in orange, bottom right |
 | | Review | Off, **2 s**, 5 s |
-| MOVIE | Movie size | **320 x 240**, 640 x 480 |
+| MOVIE | Movie size | 16:9: **320 x 180**, 640 x 360. 4:3: 320 x 240, 640 x 480 |
 | | Sound | **On**, Off |
 | SETUP | Beeps | **On**, Off |
 | | Grid lines | **Off**, On |
@@ -94,7 +98,7 @@ in processing: it lifts the shadows of the photo, as a small built-in flash did.
 Auto it fires when the scene is dark. The flash icon shows **!** when it will.
 
 The top of the LCD shows the size, the quality and the number of photos that
-still fit (`5M F [312]`), or in MOVIE the recording time left. The self-timer
+still fit (`4M F [312]`), or in MOVIE the recording time left. The self-timer
 blinks the keyboard's status lamp, once a second and then fast for the last two
 seconds.
 
@@ -159,7 +163,7 @@ tap the QR icon; then point the Cardputer at the phone.
 
 | Piece | What |
 | --- | --- |
-| Live view | `rpicam-vid` writes raw 640 x 480 frames to a pipe, ten a second (ZeroShell's camera stream, `hal().scan_frame`). DigiCam processes each one the way the photo will be and draws it on the 192 x 144 LCD. |
+| Live view | `rpicam-vid` writes raw 640 x 480 frames to a pipe, ten a second (ZeroShell's camera stream, `hal().scan_frame`). DigiCam processes each one the way the photo will be and draws it on the 264 x 148 LCD. |
 | Photos | The stream lets go of the sensor and `rpicam-still` takes one raw YUV frame at the size picked, with the digital zoom as its crop (`--roi`) and the scene's exposure mode. DigiCam then processes it on a worker thread and writes the JPEG. If `rpicam-still` fails, the photo is saved from the live view at 640 x 480 and DigiCam says so. |
 | Processing (`develop.cpp`) | Exposure compensation, white balance, scene and colour looks, fill flash, digital zoom and the date stamp, with tables, on YUV, then the scene's work on the whole picture (a radial blur for PORTRAIT, an unsharp mask for LANDSCAPE and SPORTS, smoothing for NIGHT). The live view and the photo go through the same code. |
 | Which way up | The Cardputer Zero's camera is mounted upside down. A newer ZeroOS turns its camera stream 180 degrees for every app and sets `ZEROOS_CAMERA_ROTATION`; DigiCam passes that to `rpicam-still` as `--rotation`. On ZeroOS 0.9.9 and older, which don't, DigiCam turns the live view and movies itself and asks `rpicam-still` for `--rotation 180`. |
@@ -177,7 +181,7 @@ ffprobe counts the frames), and the processing.
 
 - **No camera found**: no sensor answered at boot. That is normal on the Lite.
   On the full model, check the camera's ribbon cable. Playback still works.
-- **Saved at 640 x 480: the full-size shot failed**: `rpicam-still` couldn't
+- **Saved at 640 x 360 (or 640 x 480): the full-size shot failed**: `rpicam-still` couldn't
   take the photo; the live view's frame was saved instead.
 - **CARD FULL**: under 64 MB is free. Erase something in playback or in Files.
 

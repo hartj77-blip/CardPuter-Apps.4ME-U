@@ -58,9 +58,11 @@ using namespace digicam;
 
 // ---- Layout --------------------------------------------------------------
 // The LCD (4:3) in its bezel on the left, the camera's controls on the right.
-constexpr int kLcdX = 7, kLcdY = 3, kLcdW = 192, kLcdH = 144;
-constexpr int kPanelX = kLcdX + kLcdW + 8, kPanelW = kScreenW - kPanelX - 2;
-constexpr int kCapY = 38, kCapW = 53, kCapH = 18;   // the mode keys: two columns of four
+// The LCD takes all but a slim column on the right, which holds the ready
+// lamp and the eight mode keys.
+constexpr int kLcdX = 3, kLcdY = 1, kLcdW = 264, kLcdH = 148;
+constexpr int kColX = kLcdX + kLcdW + 4, kColW = kScreenW - kColX - 2;
+constexpr int kCapY = 12, kCapH = 16;   // the mode keys, one column of eight
 
 // The body and its print, the LCD's icons, the menu.
 constexpr uint32_t kInk = 0x2a2e35, kInkSoft = 0x5b616a, kBezel = 0x121417;
@@ -75,14 +77,14 @@ struct ModeInfo {
     const char* osd;    // in the LCD's corner
 };
 const ModeInfo kModeInfo[kModes] = {
-    {"AUTO", ZS_ICON_CAMERA " AUTO"}, {"PORT", "PORTRAIT"},       {"LAND", "LANDSCAPE"}, {"NIGHT", "NIGHT"},
-    {"SPORT", "SPORTS"},              {"MOVIE", LV_SYMBOL_VIDEO}, {"QR", "QR"},          {"PLAY", LV_SYMBOL_PLAY},
+    {"AUTO", ZS_ICON_CAMERA " AUTO"}, {"PORT", "PORTRAIT"},       {"LAND", "LANDSCAPE"}, {"NITE", "NIGHT"},
+    {"SPRT", "SPORTS"},              {"CLIP", LV_SYMBOL_VIDEO}, {"QR", "QR"},          {"PLAY", LV_SYMBOL_PLAY},
 };
 bool photo_mode(int m) { return m <= kSports; }
 
 // ---- Settings ------------------------------------------------------------
 enum Set {
-    kSize, kQuality, kWb, kColour, kEv, kFlash, kTimer, kStamp, kReview,
+    kSize, kAspect, kQuality, kWb, kColour, kEv, kFlash, kTimer, kStamp, kReview,
     kMovieSize, kMovieSound,
     kBeeps, kGrid, kReset,
     kSets
@@ -111,7 +113,8 @@ std::vector<std::string> ev_values() {
 }
 const std::vector<SetDef>& set_defs() {
     static const std::vector<SetDef> d = {
-        {"size", "Image size", 0, {"8M 3264x2448", "5M 2560x1920", "3M 2048x1536", "1M 1280x960", "VGA 640x480"}, 1},
+        {"size", "Image size", 0, {"L", "M1", "M2", "S", "XS"}, 1},   // shown from kSizes, by aspect
+        {"aspect", "Aspect", 0, {"16:9", "4:3"}, 0},
         {"quality", "Quality", 0, {"Fine", "Normal"}, 0},
         {"wb", "White balance", 0, {"Auto", "Daylight", "Cloudy", "Tungsten", "Fluorescent"}, 0},
         {"colour", "My colours", 0, {"Off", "Vivid", "Neutral", "Sepia", "B&W", "Retro"}, 0},
@@ -120,7 +123,7 @@ const std::vector<SetDef>& set_defs() {
         {"timer", "Self-timer", 0, {"Off", "2 s", "10 s"}, 0},
         {"stamp", "Date stamp", 0, {"Off", "Date", "Date & time"}, 0},
         {"review", "Review", 0, {"Off", "2 s", "5 s"}, 1},
-        {"msize", "Movie size", 1, {"320x240", "640x480"}, 0},
+        {"msize", "Movie size", 1, {"Small", "Large"}, 0},   // shown by aspect
         {"msound", "Sound", 1, {"On", "Off"}, 0},
         {"beeps", "Beeps", 2, {"On", "Off"}, 0},
         {"grid", "Grid lines", 2, {"Off", "On"}, 0},
@@ -133,7 +136,12 @@ struct Size {
     const char* tag;
     int w, h;
 };
-const Size kSizes[] = {{"8M", 3264, 2448}, {"5M", 2560, 1920}, {"3M", 2048, 1536}, {"1M", 1280, 960}, {"VGA", 640, 480}};
+// By aspect: 16:9 (the sensor's full width, a strip off the top and bottom), 4:3.
+const Size kSizes[2][5] = {
+    {{"6M", 3264, 1836}, {"4M", 2560, 1440}, {"2M", 1920, 1080}, {"1M", 1280, 720}, {"0.2M", 640, 360}},
+    {{"8M", 3264, 2448}, {"5M", 2560, 1920}, {"3M", 2048, 1536}, {"1M", 1280, 960}, {"VGA", 640, 480}},
+};
+const Size kMovieSizes[2][2] = {{{"", 320, 180}, {"", 640, 360}}, {{"", 320, 240}, {"", 640, 480}}};
 const char* kWbTag[] = {"AWB", "DAY", "CLDY", "TUNG", "FLUO"};
 const char* kColourTag[] = {"", "VIVID", "NEUTRL", "SEPIA", "B/W", "RETRO"};
 
@@ -508,6 +516,36 @@ private:
     }
     void relook() { dev_ = std::make_unique<Developer>(look(false)); }
 
+    const Size& photo_size() const { return kSizes[set(kAspect)][set(kSize)]; }
+    const Size& movie_size() const { return kMovieSizes[set(kAspect)][set(kMovieSize)]; }
+    // The live picture's place on the LCD: 16:9 fills it; 4:3 has black sides.
+    int vf_w() const { return set(kAspect) == 0 ? kLcdW : kLcdH * 4 / 3; }
+    int vf_x() const { return (kLcdW - vf_w()) / 2; }
+
+    // The frame's shape changed: clear the sides and move the grid lines.
+    void layout_viewfinder() {
+        std::fill(pix_.begin(), pix_.end(), 0);
+        lv_obj_invalidate(img_);
+        lv_obj_clean(grid_);
+        lv_obj_set_pos(grid_, vf_x(), 0);
+        lv_obj_set_size(grid_, vf_w(), kLcdH);
+        for (int i = 1; i <= 2; ++i) {
+            for (int vert = 0; vert < 2; ++vert) {
+                lv_obj_t* ln = lv_obj_create(grid_);
+                style_plain(ln);
+                lv_obj_set_style_bg_color(ln, c(0xffffff), 0);
+                lv_obj_set_style_bg_opa(ln, LV_OPA_40, 0);
+                if (vert) {
+                    lv_obj_set_pos(ln, vf_w() * i / 3, 0);
+                    lv_obj_set_size(ln, 1, kLcdH);
+                } else {
+                    lv_obj_set_pos(ln, 0, kLcdH * i / 3);
+                    lv_obj_set_size(ln, vf_w(), 1);
+                }
+            }
+        }
+    }
+
     bool beeps() const { return set(kBeeps) == 0; }
     void beep(int hz, int ms) {
         if (beeps()) hal().beep(hz, ms);
@@ -546,9 +584,9 @@ private:
         // The LCD's bezel: a dark rounded window with a bright lower lip.
         lv_obj_t* bezel = lv_obj_create(root_);
         style_plain(bezel);
-        lv_obj_set_pos(bezel, kLcdX - 4, kLcdY - 3);
-        lv_obj_set_size(bezel, kLcdW + 8, kLcdH + 6);
-        lv_obj_set_style_radius(bezel, 6, 0);
+        lv_obj_set_pos(bezel, kLcdX - 2, kLcdY - 1);
+        lv_obj_set_size(bezel, kLcdW + 4, kLcdH + 2);
+        lv_obj_set_style_radius(bezel, 4, 0);
         lv_obj_set_style_bg_color(bezel, c(kBezel), 0);
         lv_obj_set_style_bg_opa(bezel, LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(bezel, c(0xf4f6f8), 0);
@@ -595,25 +633,10 @@ private:
         lv_image_set_src(img_, &pix_dsc_);
         lv_obj_set_pos(img_, 0, 0);
 
-        // Grid: the rule of thirds.
+        // Grid: the rule of thirds (layout_viewfinder() draws its lines).
         grid_ = lv_obj_create(lcd_);
         style_plain(grid_);
-        lv_obj_set_size(grid_, kLcdW, kLcdH);
-        for (int i = 1; i <= 2; ++i) {
-            for (int vert = 0; vert < 2; ++vert) {
-                lv_obj_t* ln = lv_obj_create(grid_);
-                style_plain(ln);
-                lv_obj_set_style_bg_color(ln, c(0xffffff), 0);
-                lv_obj_set_style_bg_opa(ln, LV_OPA_40, 0);
-                if (vert) {
-                    lv_obj_set_pos(ln, kLcdW * i / 3, 0);
-                    lv_obj_set_size(ln, 1, kLcdH);
-                } else {
-                    lv_obj_set_pos(ln, 0, kLcdH * i / 3);
-                    lv_obj_set_size(ln, kLcdW, 1);
-                }
-            }
-        }
+        lv_obj_remove_flag(grid_, LV_OBJ_FLAG_SCROLLABLE);
 
         // The AF frame: four corner brackets in the middle.
         af_ = lv_obj_create(lcd_);
@@ -695,18 +718,11 @@ private:
     }
 
     void build_panel() {
-        lv_obj_t* brand = label(root_, "DigiCam", &zs_font_20, kInk);
-        lv_obj_set_pos(brand, kPanelX + 2, 0);
-        lv_obj_set_style_text_letter_space(brand, 1, 0);
-        lv_obj_t* mp = label(root_, "8.0 MEGA PIXELS", &zs_font_12, kInkSoft);
-        lv_obj_set_pos(mp, kPanelX + 3, 21);
-        lv_obj_set_style_text_letter_space(mp, 0, 0);
-
-        // The ready lamp, beside the brand.
+        // The ready lamp, at the top of the column.
         led_ = lv_obj_create(root_);
         style_plain(led_);
         lv_obj_set_size(led_, 7, 7);
-        lv_obj_set_pos(led_, kScreenW - 12, 8);
+        lv_obj_set_pos(led_, kColX + kColW / 2 - 3, 2);
         lv_obj_set_style_radius(led_, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(led_, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(led_, 1, 0);
@@ -716,8 +732,8 @@ private:
         for (int i = 0; i < kModes; ++i) {
             lv_obj_t* k = lv_obj_create(root_);
             style_plain(k);
-            lv_obj_set_size(k, kCapW, kCapH);
-            lv_obj_set_pos(k, kPanelX + 1 + (i % 2) * (kCapW + 3), kCapY + (i / 2) * (kCapH + 2));
+            lv_obj_set_size(k, kColW, kCapH);
+            lv_obj_set_pos(k, kColX, kCapY + i * (kCapH + 1));
             lv_obj_set_style_radius(k, 3, 0);
             lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
             lv_obj_set_style_bg_grad_dir(k, LV_GRAD_DIR_VER, 0);
@@ -732,24 +748,6 @@ private:
             lv_obj_align(cap_lbl_[i], LV_ALIGN_RIGHT_MID, -2, 0);
             cap_[i] = k;
         }
-
-        // The zoom rocker and the buttons, with their keys.
-        lv_obj_t* rocker = lv_obj_create(root_);
-        style_plain(rocker);
-        lv_obj_set_size(rocker, kPanelW - 8, 15);
-        lv_obj_set_pos(rocker, kPanelX + 4, kCapY + 4 * (kCapH + 2) + 1);
-        lv_obj_set_style_radius(rocker, 7, 0);
-        lv_obj_set_style_bg_color(rocker, c(0x5d636c), 0);
-        lv_obj_set_style_bg_grad_color(rocker, c(0x2c3036), 0);
-        lv_obj_set_style_bg_grad_dir(rocker, LV_GRAD_DIR_VER, 0);
-        lv_obj_set_style_bg_opa(rocker, LV_OPA_COVER, 0);
-        lv_obj_remove_flag(rocker, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_t* rl = label(rocker, "W   ZOOM   T", &zs_font_12, 0xe8eaed);
-        lv_obj_center(rl);
-        hints_ = label(root_, "M menu   H help", &zs_font_12, kInkSoft);
-        lv_obj_set_width(hints_, kPanelW);
-        lv_obj_set_style_text_align(hints_, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(hints_, kPanelX, kCapY + 4 * (kCapH + 2) + 17);
     }
 
     // ---- The mode keys ----
@@ -785,7 +783,6 @@ private:
         if (mode_ == kQr) {
             qr_text_.clear();
             lv_obj_add_flag(qr_box_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_remove_flag(hints_, LV_OBJ_FLAG_HIDDEN);
             shell_set_actions({});
         }
     }
@@ -800,6 +797,7 @@ private:
             open_playback();
         } else {
             if (mode_ == kQr) zoom_ = 1;
+            layout_viewfinder();
             start_camera();
         }
         update_osd();
@@ -864,7 +862,7 @@ private:
         if (++frames_ % 10 == 1) scene_ev_ = Developer::brightness(y);
         if (recording()) record_frame(y);
         if (!live_phase()) return;   // the review keeps the stream warm, but shows the photo
-        dev_->preview(y, zoom_, kLcdW, kLcdH, pix_.data(), kLcdW);
+        dev_->preview(y, zoom_, vf_w(), kLcdH, pix_.data() + vf_x(), kLcdW);
         lv_obj_invalidate(img_);
         if (mode_ == kQr && frames_ % 3 == 0) {
             QrResult r = qr_decode(f.y, f.w, f.h);
@@ -928,6 +926,7 @@ private:
         after_setting_change();
     }
     void after_setting_change() {
+        if (mode_ != kPlay && phase_ == Phase::Live) layout_viewfinder();
         relook();
         update_osd();
         save_settings();
@@ -945,7 +944,7 @@ private:
 
     // ---- The screen's icons ----
     int shots_left() const {
-        const Size& s = kSizes[set(kSize)];
+        const Size& s = photo_size();
         double per = double(s.w) * s.h * (set(kQuality) == 0 ? 0.42 : 0.22) + 24000;
         uint64_t free = free_bytes(home_dir());
         uint64_t keep = 64ull << 20;   // leave the system room
@@ -953,7 +952,7 @@ private:
         return int(std::min(n, 9999.0));
     }
     int movie_seconds_left() const {
-        double per = (set(kMovieSize) == 0 ? 130000.0 : 420000.0) + (set(kMovieSound) == 0 ? 32000 : 0);
+        double per = 130000.0 * movie_size().w * movie_size().h / (320 * 240) + (set(kMovieSound) == 0 ? 32000 : 0);
         uint64_t free = free_bytes(home_dir());
         uint64_t keep = 64ull << 20;
         double s = free > keep ? double(free - keep) / per : 0;
@@ -995,14 +994,14 @@ private:
         // Top right: size, quality and shots left (or movie time left).
         std::string right;
         if (mode_ == kMovie) {
-            right = std::string(set(kMovieSize) == 0 ? "320" : "640") + (set(kMovieSound) == 0 ? "" : " MUTE") +
+            right = std::to_string(movie_size().w) + (set(kMovieSound) == 0 ? "" : " MUTE") +
                     "  " + clock_text(recording() ? movie_seconds_left() - int((lv_tick_get() - rec_t0_) / 1000)
                                                   : movie_seconds_left());
         } else if (mode_ == kQr) {
             right = "";
         } else {
             int n = shots_left();
-            right = std::string(kSizes[set(kSize)].tag) + (set(kQuality) == 0 ? " F" : " N") + "  [" +
+            right = std::string(photo_size().tag) + (set(kQuality) == 0 ? " F" : " N") + "  [" +
                     std::to_string(n) + "]";
         }
         lv_label_set_text(osd_shots_, right.c_str());
@@ -1176,7 +1175,7 @@ private:
             back_to_live();
             return;
         }
-        const Size& s = kSizes[set(kSize)];
+        const Size& s = photo_size();
         if (!kit::simulated() && kit::have("rpicam-still")) {
             // The full-size picture: the stream lets go of the sensor and
             // rpicam-still takes it at the size picked, the zoom as its crop.
@@ -1202,7 +1201,7 @@ private:
 
     // rpicam-still finished (or there is none): develop and save on a worker.
     void capture_tick() {
-        const Size& s = kSizes[set(kSize)];
+        const Size& s = photo_size();
         bool device = !kit::simulated() && kit::have("rpicam-still");
         if (device && job_.running()) {
             if (lv_tick_get() - capture_t0_ > 15000) job_.cancel();
@@ -1247,9 +1246,9 @@ private:
             *src = std::move(live_);
             live_ = YuvCopy{};
             if (fallback) {
-                ow = 640;
-                oh = 480;
-                shell_toast("Saved at 640 x 480: the full-size shot failed");
+                ow = kSizes[set(kAspect)][4].w;
+                oh = kSizes[set(kAspect)][4].h;
+                shell_toast(fmt("Saved at %d x %d: the full-size shot failed", ow, oh));
             }
         }
         phase_ = Phase::Process;
@@ -1354,7 +1353,7 @@ private:
             return;
         }
         movie_path_ = next_path("MVI_", ".AVI");
-        int w = set(kMovieSize) == 0 ? 320 : 640, h = w * 3 / 4;
+        int w = movie_size().w, h = movie_size().h;
         rec_sound_ = set(kMovieSound) == 0 && hal().record_start();
         rec_wav_ = rec_sound_ ? hal().record_state().path : "";
         rec_wav_off_ = 0;
@@ -1510,7 +1509,8 @@ private:
             lv_obj_t* k = label(row, d.label, &zs_font_12, sel ? kMenuGold : 0xe6ebf5);
             lv_obj_align(k, LV_ALIGN_LEFT_MID, 4, 0);
             std::string v = s == kReset ? (sel ? "Enter" : "") : d.values[size_t(sets_[s])];
-            if (s == kSize) v = v.substr(0, v.find(' '));
+            if (s == kSize) v = photo_size().tag;
+            if (s == kMovieSize) v = fmt("%dx%d", movie_size().w, movie_size().h);
             if (sel && s != kReset) v = std::string(LV_SYMBOL_LEFT " ") + v + " " LV_SYMBOL_RIGHT;
             lv_obj_t* val = label(row, v.c_str(), &zs_font_12, sel ? 0xffffff : 0x9fb4da);
             lv_obj_align(val, LV_ALIGN_RIGHT_MID, -4, 0);
@@ -1721,14 +1721,14 @@ private:
 
     // Index: nine at a time, the picked one framed in orange.
     void draw_index() {
-        constexpr int tw = 60, th = 45;
+        constexpr int tw = 82, th = 46;
         int first = shot_ / 9 * 9;
         play_osd_ = lv_obj_create(lcd_);
         style_plain(play_osd_);
         lv_obj_set_size(play_osd_, kLcdW, kLcdH);
         lv_obj_remove_flag(play_osd_, LV_OBJ_FLAG_SCROLLABLE);
         for (int i = 0; i < 9 && first + i < int(shots_.size()); ++i) {
-            int x = 4 + (i % 3) * 63, y = 3 + (i / 3) * 47;
+            int x = 4 + (i % 3) * 87, y = 2 + (i / 3) * 49;
             const std::string& path = shots_[size_t(first + i)];
             auto it = thumbs_.find(path);
             if (it == thumbs_.end()) {
@@ -1904,10 +1904,11 @@ private:
     // ---- QR codes ----
     void qr_found(const QrResult& r, const CameraFrame& f) {
         // Outline the code on the picture (it is drawn with the zoom's crop).
-        double cw = f.w / zoom_, ch = f.h / zoom_, x0 = (f.w - cw) / 2, y0 = (f.h - ch) / 2;
+        Developer::Crop cr = Developer::crop(f.w, f.h, zoom_, vf_w(), kLcdH);
+        double cw = cr.w, ch = cr.h, x0 = cr.x0, y0 = cr.y0;
         auto px = [&](int i) {
-            int x = int((r.x[i] - x0) * kLcdW / cw);
-            return turned_ ? kLcdW - 1 - x : x;
+            int x = int((r.x[i] - x0) * vf_w() / cw);
+            return vf_x() + (turned_ ? vf_w() - 1 - x : x);
         };
         auto py = [&](int i) {
             int y = int((r.y[i] - y0) * kLcdH / ch);
@@ -1944,7 +1945,6 @@ private:
         }
         lv_label_set_text(qr_body_, body.c_str());
         lv_obj_remove_flag(qr_box_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(hints_, LV_OBJ_FLAG_HIDDEN);   // the bar covers them
         std::vector<Action> a;
         a.push_back({enter, 0, "Enter", [this] { qr_act(); }});
         a.push_back({"Save", 's', "S", [this] { save_text(); }});
@@ -1957,7 +1957,6 @@ private:
     void qr_rescan() {
         qr_text_.clear();
         lv_obj_add_flag(qr_box_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(hints_, LV_OBJ_FLAG_HIDDEN);
         shell_set_actions({});
         seq_ = 0;
         cam_state_ = CamState::Off;
@@ -2023,7 +2022,7 @@ private:
     // The body.
     std::vector<uint16_t> body_px_;
     lv_image_dsc_t body_dsc_{};
-    lv_obj_t *cap_[kModes] = {}, *cap_lbl_[kModes] = {}, *cap_num_[kModes] = {}, *led_ = nullptr, *hints_ = nullptr;
+    lv_obj_t *cap_[kModes] = {}, *cap_lbl_[kModes] = {}, *cap_num_[kModes] = {}, *led_ = nullptr;
     // The LCD.
     lv_obj_t *lcd_ = nullptr, *img_ = nullptr, *osd_ = nullptr, *grid_ = nullptr, *af_ = nullptr, *af_corner_[4] = {};
     lv_obj_t *osd_mode_ = nullptr, *osd_shots_ = nullptr, *osd_icons_ = nullptr, *osd_batt_ = nullptr,

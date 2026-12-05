@@ -59,6 +59,7 @@ private:
     uint32_t vc_handle_ = 0, vc_bus_ = 0;
     size_t vc_size_ = 0;
     void* vc_virt_ = nullptr;
+    std::vector<uint8_t> frame_;   // the next frame, built here and copied in by words
 };
 
 }  // namespace zs::ledd

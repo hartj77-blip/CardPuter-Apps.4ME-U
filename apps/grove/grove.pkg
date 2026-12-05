@@ -1,10 +1,11 @@
 # Grove (README.md): use things on the Grove port. For now a NeoPixel
 # (WS2812 / SK6812) LED strip, lit by zeroos-grove-ledd through SMI and DMA.
 NAME="Grove"
-SUMMARY="Light a NeoPixel LED strip on the Grove port, with effects"
-APP_VERSION="1.1.2"
-# Started by its socket when the app (or a script) connects.
-ENABLE="zeroos-grove-ledd.socket"
+SUMMARY="Light a NeoPixel LED strip on the Grove port: effects, your own colours, painted LEDs, scenes and timers"
+APP_VERSION="1.2.0"
+# Started by its socket when the app (or a script) connects, and at boot for
+# the daily on time (it exits after a minute if there is none).
+ENABLE="zeroos-grove-ledd.socket zeroos-grove-ledd.service"
 STOP_ON_REMOVE="zeroos-grove-ledd.service"
 payload() {
     # Built with the modules into the build's bin/ (app.cmake); tools/build.sh sets ZEROOS_BUILD.

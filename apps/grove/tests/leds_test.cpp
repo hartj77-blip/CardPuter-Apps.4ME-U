@@ -28,7 +28,7 @@ int main() {
     Settings t;
     CHECK(apply_line(to_line(s), &t).empty());
     CHECK(t.effect == Effect::Rainbow && t.color == s.color && t.brightness == 40 && t.speed == 7 && t.count == 20);
-    CHECK(to_line(s) == "effect=rainbow color=0102ff brightness=40 speed=7 count=20");
+    CHECK(to_line(s) == "effect=rainbow color=0102ff color2=0000ff brightness=40 speed=7 count=20");
 
     // Only the keys given change; a bad line changes nothing.
     CHECK(apply_line("speed=2", &t).empty() && t.speed == 2 && t.count == 20);
@@ -74,7 +74,9 @@ int main() {
     CHECK(ma <= 505.0f && ma > 400.0f);
 
     // Animations move, and stay in range.
-    for (Effect e : {Effect::Breathe, Effect::Rainbow, Effect::Chase, Effect::Sparkle}) {
+    s.color2 = {0, 0, 255};
+    for (Effect e : {Effect::Breathe, Effect::Rainbow, Effect::Chase, Effect::Sparkle, Effect::Wipe,
+                     Effect::Theater, Effect::Fire, Effect::Police}) {
         s.effect = e;
         s.count = 15;
         s.speed = 5;
@@ -89,7 +91,69 @@ int main() {
         CHECK(moved);
         CHECK(animated(e));
     }
-    CHECK(!animated(Effect::Solid) && !animated(Effect::Off));
+    CHECK(!animated(Effect::Solid) && !animated(Effect::Off) && !animated(Effect::Gradient));
+
+    // Every effect has a name that reads back.
+    for (Effect e : kAllEffects) {
+        Effect back = Effect::Off;
+        CHECK(effect_from_name(effect_name(e), &back) && back == e);
+    }
+
+    // The second colour.
+    CHECK(apply_line("color2=00ff80", &t).empty() && t.color2 == (Rgb{0, 255, 128}));
+    CHECK(!apply_line("color2=xyz", &t).empty());
+
+    // Gradient: the colour at one end, the second colour at the other.
+    s = Settings{};
+    s.effect = Effect::Gradient;
+    s.color = {255, 0, 0};
+    s.color2 = {0, 0, 255};
+    s.brightness = 100;
+    s.count = 5;
+    render(s, 0, &px);
+    CHECK(px[0] == (Rgb{255, 0, 0}) && px[4] == (Rgb{0, 0, 255}) && px[2] == (Rgb{128, 0, 128}));
+
+    // Colour wipe: part way through the first pass, the start has the colour
+    // and the rest the second colour.
+    s.effect = Effect::Wipe;
+    s.count = 10;
+    s.speed = 5;
+    render(s, 100, &px);   // 2 LEDs along
+    CHECK(px[0] == (Rgb{255, 0, 0}) && px[2] == (Rgb{255, 0, 0}) && px[9] == (Rgb{0, 0, 255}));
+
+    // Theatre chase: every third LED.
+    s.effect = Effect::Theater;
+    render(s, 0, &px);
+    CHECK(px[0] == (Rgb{255, 0, 0}) && px[1] == Rgb{} && px[2] == Rgb{} && px[3] == (Rgb{255, 0, 0}));
+
+    // Police lights: the colour on the first half, then the second colour on the other.
+    s.effect = Effect::Police;
+    render(s, 0, &px);
+    CHECK(px[0] == (Rgb{255, 0, 0}) && px[9] == Rgb{});
+    render(s, 410, &px);   // just past half of the 800 ms period
+    CHECK(px[0] == Rgb{} && px[9] == (Rgb{0, 0, 255}));
+
+    // Fire: warm, never blue-only, and not dark.
+    s.effect = Effect::Fire;
+    render(s, 1000, &px);
+    for (auto& p : px) CHECK(p.r >= 80 && p.r >= p.g && p.r >= p.b);
+
+    // Timers: durations, times of day, and their own line.
+    int v = -2;
+    CHECK(parse_duration("90s", &v) && v == 90);
+    CHECK(parse_duration("15", &v) && v == 900);
+    CHECK(parse_duration("2h", &v) && v == 7200);
+    CHECK(parse_duration("off", &v) && v == 0);
+    CHECK(!parse_duration("25h", &v) && !parse_duration("abc", &v) && !parse_duration("5x", &v));
+    CHECK(parse_hhmm("7:05", &v) && v == 425 && hhmm(425) == "07:05");
+    CHECK(parse_hhmm("off", &v) && v == -1);
+    CHECK(!parse_hhmm("24:00", &v) && !parse_hhmm("12:60", &v) && !parse_hhmm("noon", &v));
+    t = Settings{};
+    CHECK(apply_line("timer=10m on_at=19:30 off_at=23:00", &t).empty());
+    CHECK(t.timer == 600 && t.on_at == 19 * 60 + 30 && t.off_at == 23 * 60);
+    CHECK(timers_line(t) == "timer=600s on_at=19:30 off_at=23:00");
+    CHECK(to_line(t).find("timer") == std::string::npos);   // a look never carries the timers
+    CHECK(!apply_line("on_at=25:00", &t).empty() && t.on_at == 19 * 60 + 30);
 
     // The colour wheel goes all the way round.
     CHECK(wheel(0) == (Rgb{255, 0, 0}));

@@ -1,11 +1,17 @@
 # Grove app (apps/grove/README.md): lights a NeoPixel strip on the Grove port. Root,
-# for /dev/mem and /dev/vcio (SMI, DMA and VideoCore memory). It exits a
-# minute after the strip goes off with no one connected.
+# for /dev/mem and /dev/vcio (SMI, DMA and VideoCore memory). Started by its
+# socket, and at boot to keep a daily on time (state in /var/lib/zeroos-grove-ledd).
+# It exits a minute after the strip goes off with no one connected and no on time set.
 [Unit]
 Description=ZeroOS Grove LED strip
 Requires=zeroos-grove-ledd.socket
+After=zeroos-grove-ledd.socket time-sync.target
 
 [Service]
 ExecStart=/usr/lib/zeroos/zeroos-grove-ledd
+StateDirectory=zeroos-grove-ledd
 Restart=on-failure
 RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -151,11 +151,14 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 
 ## To confirm on hardware
 
-On a real Cardputer Zero, Grove 1.2.0 stopped at "DMA channel 10 is busy": another driver
-(probably the screen's) had that channel. 1.2.1 picks a free one instead. The rest hasn't been
-tried on real hardware yet.
+Tried on a real Cardputer Zero with M5Stack's Grove RGB LED strip (December 2026): Grove 1.2.0
+stopped at "DMA channel 10 is busy", because another driver (probably the screen's) had that
+channel. Started with `--dma 14`, the strip lit. That confirms SMI and DMA, the Grove port's
+UART/I2C switch and its 5 V. 1.2.1 picks a free channel by itself.
 
-- **The strip lights at all.** If it doesn't, check `journalctl -u zeroos-grove-ledd` and the
+Still to check:
+
+- **If the strip doesn't light**, check `journalctl -u zeroos-grove-ledd` and the
   `error=` part of `status`. A timeout means SMI or DMA didn't move data. A mailbox error means
   the VideoCore didn't hand out memory (`gpu_mem` is 32 MB on ZeroOS).
 - **Which Grove wire is data.** M5's docs put GPIO 14 (UART TX) on the yellow wire and GPIO 15

@@ -1,4 +1,4 @@
-// The remote screen, shared between the Desktop app and its viewer process
+// The remote screen, shared between the Remote Desktop app and its viewer process
 // (view/). The viewer makes a file in /dev/shm for each desktop size, tells
 // the app its path on stdout ("frame PATH W H"), and keeps drawing into it.
 // The app maps it read-only and removes the name. A resize is always a new

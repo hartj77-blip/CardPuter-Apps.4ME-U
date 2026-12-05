@@ -64,7 +64,7 @@ jobs:
     name: Build for app level ${{ matrix.abi }} (ZeroOS ${{ matrix.ref }})
     needs: [levels, ci]
     # Built on arm64 Debian trixie, what the Cardputer runs, rather than
-    # cross-compiled: Desktop's viewer links Debian's libvncclient and FreeRDP.
+    # cross-compiled: Remote Desktop's viewer links Debian's libvncclient and FreeRDP.
     runs-on: ubuntu-24.04-arm
     container: debian:trixie
     strategy:

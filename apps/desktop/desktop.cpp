@@ -1,4 +1,4 @@
-// Desktop: remote desktop to your other computers, VNC or RDP.
+// Remote Desktop: remote desktop to your other computers, VNC or RDP.
 //
 //   List     your saved computers, then Tailscale devices not saved yet (a
 //            List screen: typing filters). Enter connects on the built-in
@@ -173,7 +173,7 @@ private:
     void start(const std::string& pass) {
         std::string path = viewer_path();
         if (path.empty()) {
-            fail(End::Error, "The viewer (zeroos-desktop-view) is missing: reinstall Desktop from Apps");
+            fail(End::Error, "The viewer (zeroos-desktop-view) is missing: reinstall Remote Desktop from Apps");
             return;
         }
         int sv[2];
@@ -829,15 +829,15 @@ private:
         lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(panel, 4, 0);
-        label(panel, ZS_ICON_LAPTOP " Desktop", &zs_font_16, kText);
-        lv_obj_t* h = label(panel, "Reach a Windows PC (RDP), a Mac or Linux (VNC) from here.", &zs_font_12, kMuted);
+        lv_obj_t* t = label(panel, ZS_ICON_LAPTOP " Remote Desktop", &zs_font_16, kText);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);   // two lines in the panel
+        lv_obj_set_width(t, 106);
+        // One or the other: the panel has room for the two-line title and one of them.
+        lv_obj_t* h = power().docked()
+            ? label(panel, "Docked: Tab, then M opens a computer on the monitor.", &zs_font_12, kAccent)
+            : label(panel, "Reach a Windows PC (RDP), a Mac or Linux (VNC) from here.", &zs_font_12, kMuted);
         lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(h, 106);
-        if (power().docked()) {
-            lv_obj_t* d = label(panel, "Docked: a computer can open on the monitor too.", &zs_font_12, kAccent);
-            lv_label_set_long_mode(d, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(d, 106);
-        }
 
         // Saved computers first, so a row's index is its host's.
         list_.build(root_, 132, 4, 182, kBodyH - 8);

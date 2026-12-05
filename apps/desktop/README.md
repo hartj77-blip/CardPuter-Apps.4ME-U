@@ -1,9 +1,12 @@
-# Desktop
+# Remote Desktop
 
 Remote desktop to your other computers: a Windows PC (RDP), a Mac or a Linux
 machine (VNC). You see it on the Cardputer's own screen, or full size on a
 monitor in Dock mode. Works on your home network, and from anywhere with
 Tailscale ([Remote](../remote/README.md)).
+
+Up to 1.1.2 the app was called **Desktop**. Its id is still `desktop`, so it updates in
+place and keeps the computers you saved.
 
 ## First time
 
@@ -15,9 +18,13 @@ Tailscale ([Remote](../remote/README.md)).
      your Mac user name and password.
    - **Linux**: a VNC server (`wayvnc` on Wayland, `x11vnc` or TigerVNC on X), or
      `xrdp` for RDP.
-2. Open **Desktop**, pick **Add a computer** and type its address: a name
+2. Open **Remote Desktop**, pick **Add a computer** and type its address: a name
    (`office-pc`), an IP address, or `name:port`.
 3. Pick **Connect**.
+
+For Windows, the user is the one you sign in to that PC with. With a Microsoft account that
+is its email address and its password, not the PIN. A PC in a work domain also needs the
+**Domain** in Edit.
 
 With Tailscale on, your devices are listed under your saved computers
 (marked **+**). Enter on one fills in a new computer for you: RDP for
@@ -75,7 +82,7 @@ In **mouse mode**:
 
 Other keys still type. When zoomed in, the view follows the pointer.
 
-The screen is 320 x 150, so a whole desktop is small. For RDP, Desktop asks
+The screen is 320 x 150, so a whole desktop is small. For RDP, Remote Desktop asks
 Windows for a desktop of the size you pick (Edit > Size; 960 x 450 by
 default), which is easier to read than a full HD one. VNC shows the
 computer's screen at its own size; use zoom.
@@ -115,8 +122,20 @@ To try it on a PC with a VNC server:
 sudo apt install xvfb x11vnc x11-apps
 Xvfb :7 -screen 0 1024x600x24 & DISPLAY=:7 xclock &
 x11vnc -display :7 -rfbport 5917 -forever &
-./build/sim/zeroshell   # Desktop > Add a computer > 127.0.0.1:5917, VNC
+./build/sim/zeroshell   # Remote Desktop > Add a computer > 127.0.0.1:5917, VNC
 ```
+
+And with an RDP server, xrdp, as a user of that PC:
+
+```sh
+sudo apt install xrdp xorgxrdp
+sudo systemctl start xrdp
+./build/sim/zeroshell   # Remote Desktop > Add a computer > 127.0.0.1, RDP, your user and password
+```
+
+Both ways were tried on a PC with this release (x11vnc, and xrdp on Ubuntu 24.04): the
+screen came through and keys and clicks reached the computer. A wrong VNC password asks again;
+xrdp shows its own "login failed" window instead.
 
 ## Still to do
 

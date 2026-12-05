@@ -1,5 +1,5 @@
 #!/bin/sh
-# Desktop app: a remote desktop on the monitor, in Dock mode.
+# Remote Desktop app: a remote desktop on the monitor, in Dock mode.
 #   zeroos-desktop-dock vnc HOST:DISPLAY
 #   zeroos-desktop-dock rdp ADDRESS [USER] [DOMAIN]
 # The viewers ask for the password themselves, in their own window.

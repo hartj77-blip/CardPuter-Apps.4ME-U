@@ -34,6 +34,12 @@ struct TvRect {
 };
 TvRect tv_picture_rect(int mode_w, int mode_h, int w, int h, double aspect);
 
+// The picture's size on the built-in screen (max_w x max_h) for a core whose
+// picture is bw x bh with this shape (0: square pixels). fill: as big as the
+// screen takes; otherwise a picture that would only grow by less than 1.2x is
+// shown at its real size (Game Boy 160 x 144 rather than 189 x 170), sharper.
+void screen_fit(unsigned bw, unsigned bh, double aspect, int max_w, int max_h, bool fill, int& w, int& h);
+
 class Tv {
 public:
     ~Tv() { close(); }

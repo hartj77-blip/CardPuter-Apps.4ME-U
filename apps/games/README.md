@@ -28,7 +28,7 @@ you can also run RetroArch (`sudo apt install retroarch`), with the cores Libret
 | Game Boy Advance | `gba` | `.gba` | mGBA (comes with Libretro) |
 | Super Nintendo | `snes` | `.sfc .smc` | Snes9x 2010 |
 | Mega Drive / Genesis | `md` | `.md .gen .smd .bin` | Genesis Plus GX, PicoDrive |
-| Master System / Game Gear | `sms` | `.sms .gg .sg` | Genesis Plus GX, PicoDrive |
+| Master System / Game Gear | `sms` | `.sms .gg .sg` | PicoDrive, Genesis Plus GX |
 | PC Engine / TurboGrafx-16 | `pce` | `.pce` | Beetle PCE Fast |
 | Atari 2600 | `a26` | `.a26` | Stella 2014 |
 | PlayStation | `psx` | `.cue .chd .pbp .m3u` | PCSX ReARMed |
@@ -85,7 +85,7 @@ before the system one.
 | Q / E | L / R |
 | Enter / Space | Start / Select |
 | Backspace (Del), held | Fast forward (3x) |
-| Esc | Menu: Resume, Save state, Load state, Swap players 1 and 2, Play on TV, Border, Picture, Carry on next time, Reset, Quit game |
+| Esc | Menu: Resume, Save state, Load state, Swap players 1 and 2, Play on TV, Border, Picture, Size, Carry on next time, Reset, Quit game |
 
 While a game plays it has every key, and there is no bar along the bottom: Esc opens its menu.
 Holding Esc goes home, as everywhere in ZeroOS, and keeps the game's moment to carry on from.
@@ -124,18 +124,37 @@ off, or putting the Cardputer face down, pauses the game.
 
 **Carry on where you left off.** Quitting a game keeps the moment you quit at, in
 `~/Games/states/<game>.resume.state`, and starting it again carries on from there. **Reset** in
-the menu starts the game over; **Carry on next time: Off** turns this off.
+the menu starts the game over, loaded afresh (its battery save is kept); **Carry on next time:
+Off** turns this off.
 
-**Sound** plays through the speaker or headphones at the system volume.
+Master System and Game Gear games use PicoDrive when it's installed: Genesis Plus GX's save
+states for them load as a blank screen (its nightly build of 2026-11-26), so with it Save state
+and carrying on don't work for these two. Genesis Plus GX still plays them, and Mega Drive.
+
+**Sound** plays through the speaker or headphones at the system volume, and Mute in **Settings**
+mutes it. If the sound system stops or restarts during a game, the game's sound comes back by
+itself within a couple of seconds.
 
 ## How well it runs
 
-The Cardputer Zero has a quad-core 1 GHz Arm Cortex-A53. NES, Game Boy, Game Boy Color, Master
-System, Game Gear, Atari 2600, PC Engine, WonderSwan and Mega Drive run at full speed. Game Boy
-Advance and Super Nintendo (Snes9x 2010) run at full speed in most games. bsnes-mercury is too
-slow here; use Snes9x 2010. PlayStation (PCSX ReARMed) runs many games at full speed. These are
-estimates for this chip and haven't been measured on the device yet. Use the **Performance**
-power profile in **Battery** for the demanding ones.
+The Cardputer Zero has a quad-core 1 GHz Arm Cortex-A53. Measured on one (2026-11-29, ZeroOS
+0.9.9, the **Saver** power profile, so the CPU ran at 700 to 800 MHz). Speed is from the sound
+the game made (100% is full speed); CPU is how much of one core the game took:
+
+| Console | Core | Game | Speed | CPU |
+| --- | --- | --- | --- | --- |
+| NES | Nestopia | The Legend of Zelda | 101% | 82% |
+| Game Boy / Color | Gambatte | Wario Land, Link's Awakening DX | 100% | 56 to 60% |
+| Game Boy Advance | mGBA | Advance Wars 2, Metroid Fusion | 101% | 67 to 74% |
+| Super Nintendo | Snes9x 2010 | Contra III, Super Mario World | 101% | 87% |
+| Game Gear | PicoDrive / Genesis Plus GX | Sonic 2, Streets of Rage 2 | 101% | 55 to 59% |
+| PC Engine | Beetle PCE Fast | Alien Crush | 101% | 70% |
+| PlayStation | PCSX ReARMed | Crash Bandicoot 3 | 100% | 75% |
+| WonderSwan | Beetle WonderSwan | Side Pocket | 98% | 96% |
+
+Everything ran at full speed except WonderSwan, which is at the limit on Saver: use the
+**Performance** power profile in **Settings > Battery & power** for it, and for demanding
+Super Nintendo and PlayStation games. bsnes-mercury is too slow here; use Snes9x 2010.
 
 The screen redraws at 60 frames a second while a game is on (30 for the rest of ZeroOS).
 
@@ -168,9 +187,12 @@ the scaling takes at 60 frames a second, and that the console comes back on the 
 
 ## Picture and borders
 
-The picture is scaled to fit the screen, keeping its shape. A Game Boy picture (160 x 144) is
-shown at its real size, because that looks sharpest. Bigger pictures (NES, Super Nintendo, Mega
-Drive, PlayStation) are scaled down. **Picture: Smooth** (the default) blends neighbouring pixels
+The picture is scaled to fit the screen, keeping its shape. **Size: Fill screen** (the default)
+makes it as big as the screen takes: a Game Boy picture (160 x 144) is shown at 189 x 170, a Game
+Boy Advance one at 255 x 170. **Size: Real size** shows the handhelds' pictures (Game Boy, Game
+Gear, WonderSwan, Game Boy Advance) at their own size instead, smaller but with every pixel the
+same size. Bigger pictures (NES, Super Nintendo, Mega Drive, PlayStation) fill the height either
+way. **Picture: Smooth** (the default) blends neighbouring pixels
 as it shrinks them, so thin lines and small text stay readable; **Picture: Sharp** keeps hard
 pixel edges but drops some rows and columns.
 

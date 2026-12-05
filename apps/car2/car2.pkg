@@ -1,0 +1,61 @@
+# Car v2 (README.md): Car without USB live sound, and with Directions as
+# text: the spoken directions of a navigation app on the phone, written on
+# Car v2's now playing card and, in iPod mode, on the car stereo's screen.
+# Installs beside the first Car app: its own services, programs and files.
+# prepare.sh fetches the speech recognizer into $WORK/voice and builds iPod
+# mode's driver and client into $WORK/ipod.
+NAME="Car v2"
+SUMMARY="Car with spoken directions as text (from Waze or Google Maps on your phone), on the Cardputer and the car's screen; without USB live sound"
+APP_VERSION="2.0.1"
+# pw-record (pipewire-bin): iPod mode's sound and what Directions as text
+# listens to. aplay (alsa-utils): iPod mode's player. libatomic1: the
+# speech recognizer's library needs it.
+DEPENDS="mtools, dosfstools, fdisk, pipewire-bin, alsa-utils, libatomic1"
+NEEDS="mtools, pipewire-bin"
+# The stick service first: stopping it takes iPod mode's driver out too.
+STOP_ON_REMOVE="zeroos-car2-usb.service zeroos-car2-ipod.service"
+# Wi-Fi off while a phone's music plays (README.md); Directions as text,
+# which waits until it is switched on in Car v2.
+ENABLE="zeroos-car2-wifi.service zeroos-car2-voice.service"
+# BlueALSA (from the base image) takes a phone's music before PipeWire can,
+# then can't play it ("Host is down"): turned off at install (README.md).
+DISABLE_DEPS="bluealsa-aplay.service bluealsa.service"
+payload() {
+    install -D -m 0755 "$F/zeroos-car2-usb" "$D/usr/lib/zeroos/car2-usb"
+    install -D -m 0644 "$F/zeroos-car2-usb.service" "$D/etc/systemd/system/zeroos-car2-usb.service"
+    install -D -m 0644 "$F/91-zeroos-car2.rules" "$D/etc/polkit-1/rules.d/91-zeroos-car2.rules"
+    # iPod mode: the driver (for one kernel, named by its folder) and the
+    # client from prepare.sh, and the program that presses the car's buttons.
+    local ipod=${WORK:-}/ipod keys=${ZEROOS_BUILD:-}/bin/zeroos-car2-keys m
+    [ -x "$ipod/ipod" ] && [ -x "$keys" ] || { echo "error: no $ipod/ipod or $keys" >&2; exit 1; }
+    case $(file -b "$ipod/ipod") in *aarch64*) ;; *) echo "error: $ipod/ipod isn't an arm64 program" >&2; exit 1 ;; esac
+    install -D -m 0755 "$ipod/ipod" "$D/usr/lib/zeroos/car2-ipod/ipod"
+    for m in "$ipod"/modules/*/*.ko; do
+        install -D -m 0644 "$m" "$D/usr/lib/zeroos/car2-ipod/$(basename "$(dirname "$m")")/$(basename "$m")"
+    done
+    install -D -m 0755 "$keys" "$D/usr/lib/zeroos/car2-keys"
+    install -D -m 0644 "$F/zeroos-car2-ipod.service" "$D/etc/systemd/system/zeroos-car2-ipod.service"
+    # Directions as text: the listener (voice/, built into the build's bin/),
+    # the service that runs it, and the recognizer and its model from prepare.sh.
+    local listen=${ZEROOS_BUILD:-}/bin/zeroos-car2-voice voice=${WORK:-}/voice
+    [ -x "$listen" ] && [ -f "$voice/libvosk.so" ] && [ -d "$voice/model" ] ||
+        { echo "error: no $listen, $voice/libvosk.so or $voice/model" >&2; exit 1; }
+    install -D -m 0755 "$listen" "$D/usr/lib/zeroos/car2-voice/listen"
+    install -D -m 0755 "$F/zeroos-car2-voice" "$D/usr/lib/zeroos/car2-voice/run"
+    install -D -m 0644 "$voice/libvosk.so" "$D/usr/lib/zeroos/car2-voice/libvosk.so"
+    install -d "$D/usr/share/zeroos/car2-voice"
+    cp -r "$voice/model" "$D/usr/share/zeroos/car2-voice/model"
+    chmod -R u=rwX,go=rX "$D/usr/share/zeroos/car2-voice/model"
+    install -D -m 0644 "$F/zeroos-car2-voice.service" "$D/etc/systemd/system/zeroos-car2-voice.service"
+    install -D -m 0644 "$F/THIRD_PARTY.md" "$D/usr/share/doc/zeroos-app-car2/THIRD_PARTY.md"
+    install -m 0644 "$ipod/LICENSE.ipod-gadget" "$ipod/LICENSE.ipod" "$voice/LICENSE.vosk" "$D/usr/share/doc/zeroos-app-car2/"
+    install -d "$D/usr/share/doc/zeroos-app-car2/licenses"
+    install -m 0644 "$ipod"/licenses/* "$D/usr/share/doc/zeroos-app-car2/licenses/"
+    install -D -m 0755 "$F/zeroos-car2-wifi" "$D/usr/lib/zeroos/car2-wifi"
+    install -D -m 0644 "$F/zeroos-car2-wifi.service" "$D/etc/systemd/system/zeroos-car2-wifi.service"
+    # uinput: BlueZ turns the car's play/skip buttons into key presses with it.
+    install -d "$D/etc/modules-load.d"
+    printf 'uinput\nlibcomposite\n' > "$D/etc/modules-load.d/zeroos-car2.conf"
+    # WirePlumber: Bluetooth audio without a login; a phone's music, not its calls.
+    install -D -m 0644 "$F/60-zeroos-car2.conf" "$D/etc/wireplumber/wireplumber.conf.d/60-zeroos-car2.conf"
+}

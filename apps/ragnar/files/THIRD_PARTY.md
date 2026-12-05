@@ -2,7 +2,9 @@
 
 This app packages **Ragnar** and runs it headless on ZeroOS. None of the code
 below is this repository's; it is fetched at build time by `prepare.sh` at a
-pinned commit and installed unmodified.
+pinned commit and installed unmodified, except that the sample screenshot
+`web/screen.png` is left out. `zeroos_ragnar.py`, which starts it, is this
+repository's.
 
 | Project | Author | Licence | Used for |
 | --- | --- | --- | --- |

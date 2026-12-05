@@ -1,0 +1,16 @@
+# Wi-Fi off while a phone's music plays (Car v2's README.md, "Wi-Fi and
+# Bluetooth"). Installed and started with Car v2. Stands aside while the
+# first Car app's zeroos-car-wifi.service does the same.
+[Unit]
+Description=ZeroOS Car v2: Wi-Fi off while a phone's music plays
+After=bluetooth.service NetworkManager.service
+
+[Service]
+ExecStart=/usr/lib/zeroos/car2-wifi run
+ExecStopPost=/usr/lib/zeroos/car2-wifi restore
+Restart=on-failure
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

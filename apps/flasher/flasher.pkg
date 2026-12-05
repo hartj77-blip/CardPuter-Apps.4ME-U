@@ -1,0 +1,15 @@
+# ESP Flasher (README.md): flash ESP32 boards on the USB port.
+NAME="ESP Flasher"
+SUMMARY="Flash ESP32 boards: your .bin files, LauncherHub's firmware or M5Launcher"
+APP_VERSION="1.0.0"
+# esptool 4.7.0 from upstream, with its flasher stubs (prepare.sh says why not
+# Debian's), runs on Debian's python3-serial and python3-intelhex. curl gets
+# the catalog and the firmware (it is in ZeroOS; named so the pack stands alone).
+DEPENDS="python3, python3-serial, python3-intelhex, curl"
+payload() {
+    install -d "$D/usr/lib/zeroos/flasher"
+    cp -a "$WORK/esptool/esptool" "$D/usr/lib/zeroos/flasher/esptool"
+    find "$D/usr/lib/zeroos/flasher" -type d -exec chmod 0755 {} +
+    find "$D/usr/lib/zeroos/flasher" -type f -exec chmod 0644 {} +
+    install -D -m 0644 "$WORK/esptool/LICENSE" "$D/usr/share/doc/zeroos-app-flasher/esptool-LICENSE"
+}

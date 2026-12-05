@@ -7,7 +7,8 @@ Car's iPod mode is built on two projects by Andrew Onyshchuk, built when the pac
 
 The kernel driver that makes the USB port look like an iPod: https://github.com/oandrew/ipod-gadget
 
-Built unchanged, for the one kernel ZeroOS runs, into `/usr/lib/zeroos/car-ipod/<kernel>/`. MIT
+Built with one change of ours (`apps/car/ipod/driver.patch`: a sound packet the car didn't collect is
+sent again, where the driver gave it up and went silent after four), for the one kernel ZeroOS runs, into `/usr/lib/zeroos/car-ipod/<kernel>/`. MIT
 licence (`LICENSE.ipod-gadget`, beside this file); the modules declare themselves GPL to the kernel.
 
 ## ipod

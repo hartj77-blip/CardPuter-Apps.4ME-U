@@ -1,6 +1,6 @@
-# Desktop (README.md): remote desktop (VNC and RDP) on the built-in screen,
+# Remote Desktop (README.md): remote desktop (VNC and RDP) on the built-in screen,
 # or on the monitor in Dock mode.
-zs_app(desktop "Desktop" ZS_ICON_LAPTOP 0x5e5c64 make_desktop_app ORDER 25
+zs_app(desktop "Remote Desktop" ZS_ICON_LAPTOP 0x5e5c64 make_desktop_app ORDER 25
        SOURCES desktop.cpp hosts.cpp)
 
 zs_app_test(desktop_hosts_test SOURCES tests/hosts_test.cpp hosts.cpp)

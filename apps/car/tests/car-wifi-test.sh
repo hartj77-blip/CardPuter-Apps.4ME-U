@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks zeroos-car-wifi (Wi-Fi off while a phone's music plays, unless
-# connected) with nmcli, busctl and bluetoothctl standing in as stubs.
+# Checks zeroos-car-wifi (Wi-Fi off while a phone's music plays, connected
+# or not) with nmcli, busctl and bluetoothctl standing in as stubs.
 #   apps/car/tests/car-wifi-test.sh
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -47,11 +47,14 @@ check "paused for a moment: still off" disabled
 once
 check "paused long enough: on again" enabled
 
+# Connected Wi-Fi makes the music skip too: off as well, and back afterwards.
 set_ enabled connected playing; once
-check "playing, Wi-Fi connected: left on" enabled
+check "playing, Wi-Fi connected: off" disabled
+echo stopped > "$T/status"; once; once; once
+check "...and on again when the music stops" enabled
 
 set_ enabled connecting playing; once
-check "playing, Wi-Fi connecting: left on" enabled
+check "playing, Wi-Fi connecting: off" disabled
 
 set_ enabled disconnected paused; once
 check "nothing playing: left on" enabled

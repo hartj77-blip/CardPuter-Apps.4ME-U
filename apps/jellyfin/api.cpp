@@ -1,6 +1,8 @@
 // See api.h.
 #include "apps/jellyfin/api.h"
 
+#include "apps/kit/text.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -298,6 +300,12 @@ bool read_item(const Json& it, Item& x) {
     x.played = ud["Played"].b;
     x.favorite = ud["IsFavorite"].b;
     x.unplayed = std::max(0, int_of(ud["UnplayedItemCount"]));
+    // What shows on the screen, in what its font has: "Nathan Fielder： Love"
+    // (a full-width colon, as file names have) would draw a box.
+    x.name = kit::fold(x.name);
+    x.detail = kit::fold(x.detail);
+    x.album = kit::fold(x.album);
+    x.overview = kit::fold(x.overview);
 
     // A video's tracks: those of its first version (MediaSources), which the
     // indexes sent back refer to; else the item's own list.
@@ -320,8 +328,7 @@ bool read_item(const Json& it, Item& x) {
                 t.subtitle = type == "Subtitle";
                 for (char ch : st["Language"].text())
                     if (std::isalpha((unsigned char)ch) && t.lang.size() < 8) t.lang += char(std::tolower((unsigned char)ch));
-                t.title = st["DisplayTitle"].text();
-                if (t.title.empty()) t.title = st["Title"].text();
+                t.title = kit::fold(stream_title(st["DisplayTitle"].text(), st["Title"].text()));
                 if (t.title.size() > 80) t.title.resize(80);
                 t.is_default = st["IsDefault"].b || (!t.subtitle && t.index == default_audio_index);
                 t.forced = st["IsForced"].b;
@@ -379,6 +386,22 @@ std::string page_query(int start) {
 }
 
 }  // namespace
+
+std::string stream_title(const std::string& display_title, const std::string& title) {
+    if (display_title.empty()) return title;
+    // Jellyfin's DisplayTitle is the stream's own title, then "English - AAC -
+    // Stereo". A title that is a file or release name ("GalaxyRG265 -
+    // 28.Days.Later.2002.1080p.BluRay...") fills the line before the language
+    // shows: leave it out. A real one ("Commentary") stays.
+    if (title.empty() || display_title.compare(0, title.size() + 3, title + " - ") != 0) return display_title;
+    std::string t;
+    for (char ch : title) t += char(std::tolower((unsigned char)ch));
+    static const char* const kRelease[] = {"480p", "576p", "720p", "1080p", "2160p", "x264", "x265", "h264", "h265",
+                                           "hevc", "bluray", "blu-ray", "web-dl", "webrip", "hdtv", "remux", "dvdrip"};
+    bool release = std::count(t.begin(), t.end(), '.') >= 3;
+    for (const char* k : kRelease) release = release || t.find(k) != std::string::npos;
+    return release ? display_title.substr(title.size() + 3) : display_title;
+}
 
 std::string Item::episode_code() const {
     if (kind != Kind::Episode || number < 0) return "";
@@ -744,7 +767,7 @@ std::vector<std::string> server_candidates(const std::string& typed) {
 bool parse_public_info(const std::string& json, std::string& name) {
     Json j;
     if (!Parser(json).parse(j) || j.type != Json::Object || j["Id"].text().empty()) return false;
-    name = j["ServerName"].text();
+    name = kit::fold(j["ServerName"].text());
     if (name.size() > 60) name.resize(60);
     return true;
 }
@@ -773,7 +796,7 @@ bool parse_auth(const std::string& json, std::string& token, std::string& user_i
     if (!safe_token(t) || !safe_token(id)) return false;
     token = t;
     user_id = id;
-    user = j["User"]["Name"].text();
+    user = kit::fold(j["User"]["Name"].text());
     if (user.size() > 60) user.resize(60);
     return true;
 }

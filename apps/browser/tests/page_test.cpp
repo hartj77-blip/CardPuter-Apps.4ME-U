@@ -108,7 +108,252 @@ static Metrics mono() {
     return m;
 }
 
+// Every block's text, one per line.
+static std::string all_text(const Doc& d) {
+    std::string s;
+    for (auto& b : d.blocks) s += text_of(b) + "\n";
+    return s;
+}
+static bool has(const Doc& d, const char* part) { return all_text(d).find(part) != std::string::npos; }
+
+// What a browser without JavaScript and CSS still has to get right.
+static void web_tests() {
+    // <noscript> is for us; what is hidden stays hidden.
+    Doc d = parse_html("<html><head><title>T</title><style>.gone{display:none} #x{visibility:hidden} "
+                       "@media (min-width:600px){.wide{display:none}} @media (max-width:600px){.narrow{display:none}}"
+                       " .back{display:none} .back{display:block}</style></head><body>"
+                       "<p>Seen <noscript>and the no-script text</noscript></p>"
+                       "<p hidden>attr</p><div style='display: none'>inline <p>nested</p></div>"
+                       "<p class='a gone'>by class</p><p id=x>by id</p><span aria-hidden=true>icon</span>"
+                       "<p class=wide>for small screens too</p><p class=narrow>only wide</p><p class=back>shown again</p>"
+                       "<dialog>closed dialog</dialog><template>tpl</template><p>" + std::string(300, 'z') + "</p></body></html>");
+    CHECK_EQ(d.title, "T");
+    CHECK(has(d, "Seen and the no-script text"));
+    CHECK(!has(d, "attr") && !has(d, "inline") && !has(d, "nested") && !has(d, "by class") && !has(d, "by id"));
+    CHECK(!has(d, "icon") && !has(d, "closed dialog") && !has(d, "tpl") && !has(d, "only wide"));
+    CHECK(has(d, "for small screens too") && has(d, "shown again"));
+
+    // type=hidden is not the hidden attribute; a hidden part of a form still sends its tokens.
+    d = parse_html("<form action=/login method=post><div style='display:none'><input type=hidden name=csrf value=tok>"
+                   "<input name=trap></div><input name=user value=ada><input type=hidden name=h value=1>"
+                   "<input name=off value=x disabled><input name=ro value=fixed readonly><input type=submit value=Go></form>");
+    Submission sub = submit_form(d, 0, -1, "https://example.com/a");
+    CHECK(sub.is_post && !sub.multipart);
+    CHECK_EQ(sub.post, "csrf=tok&user=ada&h=1&ro=fixed");
+    CHECK(has(d, "[fixed]"));
+
+    // A style sheet that hides everything (a menu a script would open): shown after all.
+    d = parse_html("<style>.app{display:none}</style><div class=app><p>" + std::string(400, 'w') + "</p></div>");
+    CHECK(has(d, "wwww"));
+
+    // <base>, a page that sends you on, the site's feed, frames, sound and video.
+    d = parse_html("<head><base href='https://cdn.example/dir/'><meta http-equiv=Refresh content=\"3; URL='/next page'\">"
+                   "<link rel=alternate type='application/rss+xml' href=/feed.xml></head>"
+                   "<iframe src='https://maps.example/embed' title='Map'>fallback</iframe>"
+                   "<iframe src='https://t.example/pixel' width=0 height=0></iframe>"
+                   "<video poster=p.jpg><source src='clip.mp4' type='video/mp4'>No video</video>"
+                   "<audio src=song.mp3 title='A song'></audio>");
+    CHECK_EQ(d.base, "https://cdn.example/dir/");
+    CHECK_EQ(d.refresh, "/next page");
+    CHECK_EQ(d.refresh_delay, 3);
+    CHECK_EQ(d.feed, "/feed.xml");
+    CHECK(has(d, "[Frame: Map]") && has(d, "[Video]") && has(d, "[Sound: A song]"));
+    CHECK(!has(d, "fallback") && !has(d, "No video") && !has(d, "pixel"));
+    CHECK_EQ(d.links.size(), size_t(3));
+    CHECK_EQ(d.links[1], "clip.mp4");
+
+    // Pictures a script would have loaded; the same one twice is shown once.
+    d = parse_html("<p><img data-src='real.jpg' src='data:image/gif;base64,R0lGOD' alt=one>"
+                   "<noscript><img src='real.jpg' alt=one></noscript>"
+                   "<img srcset='small.png 320w, big.png 1024w' alt=two></p>");
+    CHECK_EQ(d.images.size(), size_t(2));
+    CHECK_EQ(d.images[0].src, "real.jpg");
+    CHECK_EQ(d.images[1].src, "small.png");
+
+    // A form that sends a file.
+    d = parse_html("<form action='/up' method=post enctype='multipart/form-data'><input type=file name=doc>"
+                   "<textarea name=note>hi</textarea><button>Send</button></form>");
+    CHECK_EQ(int(d.fields[0].type), int(Field::File));
+    CHECK_EQ(field_text(d.fields[0]), "[\xC2\xA0" "Choose\xC2\xA0" "a\xC2\xA0" "file\xC2\xA0]");
+    d.fields[0].value = "/home/pi/Pictures/cat photo.jpg";
+    update_field(d, 0);
+    CHECK(has(d, "cat\xC2\xA0photo.jpg"));
+    sub = submit_form(d, 0, -1, "https://example.com/");
+    CHECK(sub.is_post && sub.multipart);
+    CHECK_EQ(sub.url, "https://example.com/up");
+    CHECK_EQ(sub.parts.size(), size_t(2));
+    CHECK(sub.parts[0].file && sub.parts[0].name == "doc" && sub.parts[0].value == "/home/pi/Pictures/cat photo.jpg");
+    CHECK(!sub.parts[1].file && sub.parts[1].value == "hi");
+
+    // The page's own content, past its menus.
+    d = parse_html("<nav><a href=/a>Menu</a><img src=logo-big.png width=200 height=80></nav><main><h1>Story</h1><p>Text</p></main>");
+    CHECK(d.main_block > 0 && d.main_block < d.blocks.size());
+    CHECK_EQ(text_of(d.blocks[d.main_block]), "Story");
+
+    // A page that is all script.
+    d = parse_html("<html><body><div id=root></div><noscript>You need to enable JavaScript to run this app.</noscript>"
+                   "<script src=app.js></script></body></html>");
+    CHECK(d.needs_js);
+    d = parse_html("<p>" + std::string(500, 'a') + "</p><script>var x;</script>");
+    CHECK(!d.needs_js);
+    d = parse_html("<form action=/s><input name=q></form><script>var x;</script>");
+    CHECK(!d.needs_js);
+    // example.com: one short paragraph and an analytics script is still a page.
+    d = parse_html("<!doctype html><html lang=en><head><title>Example Domain</title></head><body><p>This domain is "
+                   "for use in documentation examples without needing permission. This is not a service; avoid "
+                   "relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>");
+    CHECK(!d.needs_js);
+
+    // Lists of terms, numbered lists that start elsewhere, quotes.
+    d = parse_html("<dl><dt>Term</dt><dd>Meaning</dd></dl><ol start=4><li>four</ol><p>He said <q>hi</q></p>");
+    CHECK_EQ(text_of(d.blocks[0]), "Term");
+    CHECK_EQ(int(d.blocks[0].runs[0].style), int(Style::Strong));
+    CHECK_EQ(d.blocks[1].level, 1);
+    CHECK_EQ(text_of(d.blocks[2]), "4. four");
+    CHECK_EQ(text_of(d.blocks[3]), "He said \"hi\"");
+
+    // Feeds.
+    CHECK(content_kind("https://example.com/feed", "application/rss+xml", "<?xml version='1.0'?><rss>") == Kind::Feed);
+    CHECK(content_kind("https://example.com/atom.xml", "text/xml", "<feed xmlns='http://www.w3.org/2005/Atom'>") == Kind::Feed);
+    CHECK(content_kind("https://example.com/x.xml", "text/xml", "<config/>") == Kind::Text);
+    CHECK(content_kind("https://example.com/", "text/html", "<html><p>about <feed> tags") == Kind::Html);
+    d = parse_feed("<?xml version='1.0'?><rss><channel><title>News &amp; more</title><description>All of it</description>"
+                   "<item><title><![CDATA[First <b>story</b>]]></title><link>https://example.com/1</link>"
+                   "<pubDate>Tue, 03 Jun 2025 09:00:00 +0000</pubDate>"
+                   "<description>&lt;p&gt;It &lt;i&gt;happened&lt;/i&gt;.&lt;/p&gt;&lt;img src='x.png'&gt;</description></item>"
+                   "<item><title>Second</title><guid>https://example.com/2</guid></item></channel></rss>");
+    CHECK_EQ(d.title, "News & more");
+    CHECK(has(d, "First story") && has(d, "Tue, 03 Jun 2025\n") && has(d, "It happened.") && has(d, "Second"));
+    CHECK_EQ(d.links.size(), size_t(2));
+    CHECK_EQ(d.links[0], "https://example.com/1");
+    CHECK_EQ(d.links[1], "https://example.com/2");
+    d = parse_feed("<feed xmlns='http://www.w3.org/2005/Atom'><title>Blog</title>"
+                   "<link rel='self' href='https://example.com/atom.xml'/>"
+                   "<entry><title>Post</title><link rel='replies' href='https://example.com/c'/>"
+                   "<link rel='alternate' href='https://example.com/post'/><updated>2025-06-03T09:00:00Z</updated>"
+                   "<summary>Short.</summary></entry></feed>");
+    CHECK_EQ(d.title, "Blog");
+    CHECK_EQ(d.links.size(), size_t(1));
+    CHECK_EQ(d.links[0], "https://example.com/post");
+    CHECK(has(d, "2025-06-03\n") && has(d, "Short."));
+
+    // Text the font can't draw, written with what it can.
+    CHECK_EQ(fold("Łódź, Čeština, Türkçe ş, Œuvre"), "Lódz, Cestina, Türkçe s, OEuvre");
+    CHECK_EQ(fold("Привет, мир"), "Privet, mir");
+    CHECK_EQ(fold("Ελλάδα"), "Ellada");
+    CHECK_EQ(fold("5 € · 10 ₽ → ★ ½ ２０２５"), "5 EUR · 10 RUB -> * ½ 2025");
+    CHECK_EQ(fold("日本語 のページ ok"), "[Japanese] ok");
+    CHECK_EQ(fold("中文 x"), "[Chinese characters] x");
+    CHECK_EQ(fold("Tokyo (Japanese: 東京, Tōkyō)"), "Tokyo (Japanese: [Chinese characters], Tokyo)");
+    CHECK_EQ(fold("العربية"), "[Arabic]");
+    CHECK_EQ(fold("한국어, עברית"), "[Korean], [Hebrew]");
+    CHECK_EQ(fold("Tiếng Việt, Ǎ ǒ"), "Tieng Viet, A o");
+    CHECK_EQ(fold("a \xE1\x9A\xA0 b"), "a ? b");   // Runic: no name, still "?"
+    CHECK_EQ(fold("co\xC2\xADoperate e\xCC\x81"), "cooperate e");
+
+    // Names for saved files.
+    CHECK_EQ(download_name("https://example.com/files/My%20Report.pdf?dl=1#p2", ""), "My Report.pdf");
+    CHECK_EQ(download_name("https://example.com/", "application/pdf"), "download.pdf");
+    CHECK_EQ(download_name("https://example.com/get/..%2F..%2F.bashrc", ""), "_.._.bashrc");
+    CHECK_EQ(download_name("https://example.com/report", "text/html; charset=utf-8"), "report.html");
+    CHECK(media_by_name("https://example.com/a/song.MP3?x=1") && !media_by_name("https://example.com/song.txt"));
+    CHECK(unsupported_by_name("https://example.com/a.zip") && !unsupported_by_name("https://example.com/a.html"));
+}
+
+
+// Reddit, from the page as Chromium builds it (made-up posts in Reddit's own markup).
+static void reddit_tests() {
+    CHECK(reddit_url("https://www.reddit.com/r/x/") && reddit_url("http://old.reddit.com") && reddit_url("https://reddit.com/"));
+    CHECK(!reddit_url("https://notreddit.com/") && !reddit_url("https://reddit.com.evil.example/") && !reddit_url("file:///reddit.com"));
+    CHECK_EQ(reddit_on("http://old.reddit.com/r/x/?sort=new#top", "www"), "https://www.reddit.com/r/x/?sort=new#top");
+    CHECK_EQ(reddit_on("https://reddit.com/r/x", "old"), "https://old.reddit.com/r/x");
+    CHECK_EQ(reddit_on("https://example.com/r/x", "old"), "https://example.com/r/x");
+
+    const std::string list =
+        "<html><head><title>Tiny computers</title></head><body><nav><a href='/login'>Log In</a></nav>"
+        "<shreddit-post permalink=\"/r/tiny/comments/abc/a_question/\" content-href=\"https://www.reddit.com/r/tiny/comments/abc/a_question/\""
+        " post-title=\"A question &amp; a half\" author=\"ada\" subreddit-prefixed-name=\"r/tiny\" score=\"14\" comment-count=\"1\""
+        " created-timestamp=\"2026-12-05T01:30:30.210000+0000\" post-type=\"text\" domain=\"self.tiny\">"
+        "<a slot=\"title\" href=\"/r/tiny/comments/abc/a_question/\">A question &amp; a half</a>"
+        "<shreddit-post-text-body slot=\"text-body\"><div><p>Which one <b>should</b> I buy?</p><p>Second paragraph.</p></div>"
+        "<button>Read more</button></shreddit-post-text-body></shreddit-post>"
+        "<shreddit-ad-post post-title=\"Buy things\"></shreddit-ad-post>"
+        "<shreddit-post permalink=\"/r/tiny/comments/def/look/\" content-href=\"https://i.redd.it/photo.jpg\" post-title=\"Look\""
+        " author=\"bob\" subreddit-prefixed-name=\"r/tiny\" score=\"1\" comment-count=\"0\" post-type=\"image\" domain=\"i.redd.it\"></shreddit-post>"
+        "<shreddit-post permalink=\"/r/tiny/comments/ghi/news/\" content-href=\"https://news.example/story\" post-title=\"News\""
+        " author=\"cy\" score=\"7\" comment-count=\"3\" post-type=\"link\" domain=\"news.example\"></shreddit-post>"
+        "<faceplate-partial src=\"/svc/shreddit/community-more-posts/best/?after=x\"></faceplate-partial></body></html>";
+    CHECK(parse_reddit(list).links.back() != "zs-more:");   // only when the browser says there is more
+    Doc d = parse_reddit("<zs-more></zs-more>" + list);
+    CHECK_EQ(d.title, "Tiny computers");
+    CHECK(!has(d, "Log In") && !has(d, "Buy things") && !has(d, "Read more"));
+    CHECK_EQ(int(d.blocks[0].kind), int(Block::Heading));
+    CHECK_EQ(text_of(d.blocks[0]), "A question & a half");
+    CHECK_EQ(d.links[size_t(d.blocks[0].runs[0].link)], "/r/tiny/comments/abc/a_question/");
+    CHECK_EQ(text_of(d.blocks[1]), "r/tiny  \xC2\xB7  u/ada  \xC2\xB7  14 points  \xC2\xB7  1 comment  \xC2\xB7  2026-12-05");
+    CHECK_EQ(text_of(d.blocks[2]), "Which one should I buy? Second paragraph.");   // a list shows the start of the text
+    CHECK_EQ(d.images.size(), size_t(1));
+    CHECK_EQ(d.images[0].src, "https://i.redd.it/photo.jpg");
+    CHECK(has(d, "news.example\n") && has(d, "7 points"));
+    CHECK_EQ(d.links.back(), "zs-more:");
+    CHECK_EQ(text_of(d.blocks.back()), "More posts");
+
+    const std::string thread =
+        "<title>A question : r/tiny</title>"
+        "<shreddit-post permalink=\"/r/tiny/comments/abc/a_question/\" content-href=\"https://www.reddit.com/r/tiny/comments/abc/a_question/\""
+        " post-title=\"A question\" author=\"ada\" subreddit-prefixed-name=\"r/tiny\" score=\"14\" comment-count=\"3\">"
+        "<shreddit-post-text-body><div><p>Which one?</p><p>The <a href=\"https://example.com/a\">small one</a>?</p></div></shreddit-post-text-body>"
+        "</shreddit-post>"
+        "<shreddit-comment author=\"bob\" depth=\"0\" score=\"5\" created=\"2026-12-05T02:00:00.000000+0000\">"
+        "<div slot=\"commentAvatar\"><img src=\"a.png\"></div>"
+        "<div class=\"md\" slot=\"comment\"><div><p>The small one.</p><h1>Really</h1></div></div>"
+        "<div slot=\"actionRow\"><button>Reply</button><button>Share</button></div>"
+        "<shreddit-comment author=\"ada\" depth=\"1\" score=\"1\" created=\"2026-12-05T03:00:00.000000+0000\">"
+        "<div slot=\"comment\"><p>Thanks!</p></div></shreddit-comment></shreddit-comment>"
+        "<shreddit-comment author=\"\" depth=\"9\" score=\"0\"></shreddit-comment>";
+    d = parse_reddit(thread);
+    CHECK_EQ(d.title, "A question : r/tiny");
+    CHECK_EQ(d.blocks[0].level, 1);
+    CHECK_EQ(d.blocks[0].runs[0].link, -1);   // the post you are on is not a link to itself
+    CHECK(has(d, "Which one?\n") && has(d, "The small one?\n"));
+    CHECK_EQ(d.links[0], "https://example.com/a");
+    CHECK(!has(d, "Reply") && !has(d, "Share"));
+    size_t c = 0;
+    while (c < d.blocks.size() && text_of(d.blocks[c]) != "Comments") ++c;
+    CHECK(c + 6 < d.blocks.size());
+    CHECK_EQ(text_of(d.blocks[c + 1]), "u/bob  \xC2\xB7  5 points  \xC2\xB7  2026-12-05");
+    CHECK_EQ(text_of(d.blocks[c + 2]), "The small one.");
+    CHECK_EQ(int(d.blocks[c + 3].kind), int(Block::Para));   // a heading in a comment isn't one of the page's
+    CHECK_EQ(text_of(d.blocks[c + 4]), "u/ada  \xC2\xB7  1 point  \xC2\xB7  2026-12-05");
+    CHECK_EQ(d.blocks[c + 4].level, 1);
+    CHECK_EQ(text_of(d.blocks[c + 5]), "Thanks!");
+    CHECK_EQ(d.blocks[c + 5].level, 1);
+    CHECK_EQ(text_of(d.blocks[c + 6]), "[deleted]  \xC2\xB7  0 points");
+    CHECK_EQ(d.blocks[c + 6].level, 5);   // no deeper than the screen has room for
+    CHECK(d.links.empty() || d.links.back() != "zs-more:");
+
+    // Loaded without Reddit's scripts every page has the site's name for a title: the subreddit or the post is better.
+    std::string bare = list;
+    bare.replace(bare.find("Tiny computers"), 14, "Reddit - The heart of the internet");
+    CHECK_EQ(parse_reddit(bare).title, "Reddit");   // posts from more than one place (one has no subreddit)
+    std::string bare_thread = thread;
+    bare_thread.replace(bare_thread.find("A question : r/tiny"), 19, "Reddit - The heart of the internet");
+    CHECK_EQ(parse_reddit(bare_thread).title, "A question : r/tiny");
+    CHECK(has(parse_reddit("<zs-more></zs-more>" + thread), "More comments"));
+    CHECK_EQ(reddit_plain("https://www.reddit.com/r/x/?solution=ab&js_challenge=1&sort=new&jsc_token=cd&jsc_orig_r="),
+             "https://www.reddit.com/r/x/?sort=new");
+    CHECK_EQ(reddit_plain("https://www.reddit.com/r/x/?solution=ab"), "https://www.reddit.com/r/x/");
+
+    // Not Reddit's markup: read as any page.
+    d = parse_reddit("<title>Plain</title><h1>Hello</h1><p>World</p>");
+    CHECK_EQ(d.title, "Plain");
+    CHECK(has(d, "Hello") && has(d, "World"));
+}
+
+
 int main() {
+    reddit_tests();
+    web_tests();
     // ---- Markdown blocks
     {
         Doc d = parse_markdown(
@@ -253,6 +498,37 @@ int main() {
              "https://raw.githubusercontent.com/o/r/main/apps/x/README.md");
     CHECK_EQ(rewrite_url("https://github.com/o/r/releases/latest"), "https://github.com/o/r/releases/latest");
     CHECK_EQ(rewrite_url("https://example.com/"), "https://example.com/");
+    // Wikipedia: the mobile layout, once, fragment and query kept.
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Raspberry_Pi#History"),
+             "https://en.wikipedia.org/wiki/Raspberry_Pi?useformat=mobile#History");
+    CHECK_EQ(rewrite_url("http://de.m.wikipedia.org/wiki/Pi?oldid=5"),
+             "https://de.wikipedia.org/wiki/Pi?oldid=5&useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/wiki/Pi?useformat=mobile"),
+             "https://en.wikipedia.org/wiki/Pi?useformat=mobile");
+    CHECK_EQ(rewrite_url("https://en.wikipedia.org/w/index.php?search=pi"), "https://en.wikipedia.org/w/index.php?search=pi");
+    CHECK_EQ(rewrite_url("https://wikipedia.org/"), "https://wikipedia.org/");
+
+    // DuckDuckGo Lite: the page opens at the results, past its form.
+    {
+        const std::string lite =
+            "<html><body><form action=/lite/ method=post><table><tr><td>"
+            "<input name=q value='raspberry pi'><input type=submit value=Search></td></tr></table></form>"
+            "<p class='extra'>&nbsp;</p><table border=0><tr><td>[ Next Page &gt; ]</td></tr></table>"
+            "<table border=0><tr><td>Zero-click info: <a href='https://en.wikipedia.org/wiki/Raspberry_Pi'>Raspberry Pi</a>"
+            "</td></tr></table><table border=0><tr><td>1.&nbsp;</td><td><a href='https://www.raspberrypi.com/'>"
+            "Official site</a></td></tr></table></body></html>";
+        Doc d = parse_html(lite);
+        size_t at = search_results_start(d, "https://lite.duckduckgo.com/lite/?q=raspberry+pi");
+        CHECK(at > 0 && at < d.blocks.size());
+        std::string t;
+        for (auto& r : d.blocks[at].runs) t += r.text;
+        CHECK(t.find("Zero-click info") != std::string::npos);
+        CHECK_EQ(search_results_start(d, "https://example.com/"), size_t(0));
+        Doc none = parse_html("<form><input name=q></form><p>No results.</p>");
+        CHECK_EQ(search_results_start(none, "https://lite.duckduckgo.com/lite/?q=zzz"), size_t(0));
+    }
     CHECK_EQ(typed_url("example.com", "/home/pi"), "https://example.com");
     CHECK_EQ(typed_url("o/r", "/home/pi"), "https://github.com/o/r");
     CHECK_EQ(typed_url("~/Notes", "/home/pi"), "file:///home/pi/Notes");

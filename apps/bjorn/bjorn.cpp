@@ -2,17 +2,17 @@
 // on ZeroOS. The real work is a background service (Bjorn.py) and its web
 // dashboard on port 8000; this screen is a control panel over it.
 //
-//   Off       -> Turn on Bjorn (asks first: it actively scans the network)
+//   Off       -> Turn on (asks first: it actively scans the network)
 //   Starting  -> the service is coming up
-//   Running   -> Open dashboard (in the Browser app, on this device),
-//                Open on monitor (Dock), Allow on this network / Block,
-//                Turn off Bjorn. When the dashboard is allowed on the LAN, the
+//   Running   -> Dashboard (in the Browser app, on this device),
+//                On monitor (Dock), Allow network / Block network,
+//                Turn off. When the dashboard is allowed on the LAN, the
 //                left panel shows a QR code and link to it.
 //
 // Bjorn runs with a mock e-paper driver, so the web dashboard (its Bjorn face,
 // network view, loot and credentials) is the whole UI; the Cardputer screen is
 // just this control panel. The dashboard answers this device and your Tailscale
-// network as soon as Bjorn is on; "Allow on this network" opens it to the LAN
+// network as soon as Bjorn is on; "Allow network" opens it to the LAN
 // (it is otherwise firewalled, files/zeroos-bjorn-firewall, because Bjorn's UI
 // has no login). Bjorn and Ragnar share port 8000, so only one runs at a time.
 // Only use Bjorn on networks you own or are allowed to test. See README.md.
@@ -41,7 +41,11 @@ bool simulated() {
     return s == 1;
 }
 
-// systemctl on a real device; true on exit 0.
+// systemctl on a real device; true on exit 0. Start and stop go in with
+// --no-block: systemctl then only queues the job and returns at once, and the
+// once-a-second poll() shows the result. Waiting for it here held up the whole
+// screen: the service's Python takes more than 10 s to stop, ZeroShell missed
+// its watchdog and systemd restarted it.
 bool sysctl(const char* verb, const char* unit) {
     std::string cmd = std::string("systemctl ") + verb + " " + unit + " >/dev/null 2>&1";
     return std::system(cmd.c_str()) == 0;
@@ -110,7 +114,7 @@ private:
             starting_ = true;
             if (simulated()) {
                 sim_running_ = true;
-            } else if (!sysctl("start", "bjorn.service")) {
+            } else if (!sysctl("start --no-block", "bjorn.service")) {
                 starting_ = false;
                 shell_toast("Couldn't start. See journalctl -u bjorn");
             }
@@ -121,7 +125,7 @@ private:
 
     void stop() {
         if (simulated()) { sim_running_ = false; sim_lan_ = false; }
-        else sysctl("stop", "bjorn.service");
+        else sysctl("stop --no-block", "bjorn.service");
         starting_ = false;
         shell_toast("Bjorn off");
         dirty_ = true;
@@ -130,7 +134,7 @@ private:
     void set_lan(bool on) {
         if (simulated()) {
             sim_lan_ = on;
-        } else if (!sysctl(on ? "start" : "stop", "zeroos-bjorn-lan.service")) {
+        } else if (!sysctl(on ? "start --no-block" : "stop --no-block", "zeroos-bjorn-lan.service")) {
             shell_toast("Couldn't change it. Update ZeroOS and try again");
             return;
         }
@@ -248,7 +252,7 @@ private:
             label(panel, head, &zs_font_16, st_.failed ? kBad : st_.running ? kGood : kText);
             const char* hint =
                 st_.failed    ? "It stopped soon after starting. Check journalctl -u bjorn; some Python parts may be missing (see the app's README)."
-                : st_.running ? "The dashboard is at http://localhost:8000, and on your Tailscale network. Allow on this network to reach it from other devices here."
+                : st_.running ? "The dashboard is at http://localhost:8000, and on your Tailscale network. Allow network lets other devices here reach it."
                 : starting_   ? "Bringing up the service and the web dashboard..."
                               : "Autonomous network recon. Turn it on, then drive it from the web dashboard. Only on networks you own or may test.";
             lv_obj_t* h = label(panel, hint, &zs_font_12, kMuted);
@@ -259,18 +263,18 @@ private:
         // Right: actions.
         list_.build(root_, 162, 4, 152, kBodyH - 8);
         if (!st_.running && !starting_) {
-            list_.add(LV_SYMBOL_POWER, "Turn on Bjorn", "", [this] { start(); });
+            list_.add(LV_SYMBOL_POWER, "Turn on", "", [this] { start(); });
         } else {
-            list_.add(LV_SYMBOL_POWER, "Turn off Bjorn", "", [this] { stop(); });
+            list_.add(LV_SYMBOL_POWER, "Turn off", "", [this] { stop(); });
         }
         if (st_.running) {
             list_.add(LV_SYMBOL_EYE_OPEN, "Show on screen", "", [this] { enter_view(); });
-            list_.add(LV_SYMBOL_HOME, "Open dashboard", "", [this] { open_dashboard(); });
-            list_.add(LV_SYMBOL_IMAGE, "Open on monitor", "", [this] { open_on_monitor(); });
+            list_.add(LV_SYMBOL_HOME, "Dashboard", "", [this] { open_dashboard(); });
+            list_.add(LV_SYMBOL_IMAGE, "On monitor", "", [this] { open_on_monitor(); });
             if (st_.lan)
-                list_.add(LV_SYMBOL_CLOSE, "Block on network", "", [this] { set_lan(false); });
+                list_.add(LV_SYMBOL_CLOSE, "Block network", "", [this] { set_lan(false); });
             else
-                list_.add(LV_SYMBOL_WIFI, "Allow on this network", "", [this] { set_lan(true); });
+                list_.add(LV_SYMBOL_WIFI, "Allow network", "", [this] { set_lan(true); });
         }
         list_.finish();
     }

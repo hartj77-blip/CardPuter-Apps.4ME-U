@@ -1,13 +1,14 @@
 #!/bin/sh
-# zeroos-car-wifi: Wi-Fi off while a phone's music plays and Wi-Fi isn't
-# connected to anything (Car's README.md, "Wi-Fi and Bluetooth").
+# zeroos-car-wifi: Wi-Fi off while a phone's music plays (Car's README.md,
+# "Wi-Fi and Bluetooth").
 #
-# The Cardputer's one radio chip does both; while Wi-Fi is on but not
-# connected, NetworkManager searches for known networks every few seconds and
-# each search takes the radio away from the music, which skips. Connected
-# Wi-Fi (a phone's hotspot) is left alone. Once the music has stopped for a
-# while, or the phone has gone, Wi-Fi comes back on. If you turn Wi-Fi on
-# yourself while the music plays, it stays on until the music stops.
+# The Cardputer's one radio chip does both, and they take turns: each time
+# Wi-Fi takes the radio, pieces of the music are lost and it skips. That
+# happens while Wi-Fi searches for networks, and, as heard on a Cardputer,
+# while it is connected too (only an SSH session was open). So Wi-Fi goes
+# off, connected or not. Once the music has stopped for a while, or the
+# phone has gone, Wi-Fi comes back on. If you turn Wi-Fi on yourself while
+# the music plays, it stays on until the music stops.
 #
 # Runs as root (zeroos-car-wifi.service). "zeroos-car-wifi once" does one
 # check, for tests. State lives in $STATE (the marker survives a restart, so
@@ -61,11 +62,11 @@ check() {
             # Turned back on by hand while the music plays: keep it on.
             rm -f "$OFF"
             touch "$KEEP"
-        elif [ ! -e "$KEEP" ] && wifi_on && ! wifi_connected; then
-            # Only when it isn't connecting either: "connecting" is left alone.
-            if nmcli -t -f TYPE,STATE device 2>/dev/null | grep -qE '^wifi:(disconnected|unavailable)$'; then
-                nmcli radio wifi off 2>/dev/null && touch "$OFF" && echo "phone music, Wi-Fi not connected: Wi-Fi off"
-            fi
+        elif [ ! -e "$KEEP" ] && wifi_on; then
+            # In the journal: whether a connection was cut for it.
+            was="not connected"
+            wifi_connected && was="connected"
+            nmcli radio wifi off 2>/dev/null && touch "$OFF" && echo "phone music, Wi-Fi $was: Wi-Fi off"
         fi
         return 0
     fi

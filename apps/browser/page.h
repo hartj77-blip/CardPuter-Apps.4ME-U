@@ -59,9 +59,9 @@ struct Image {
 // A form control. It is on the page as a link whose href is
 // field_href(index), so it is focused and chosen like any link.
 struct Field {
-    enum Type : uint8_t { Text, Password, Hidden, Checkbox, Radio, Submit, Select, TextArea };
+    enum Type : uint8_t { Text, Password, Hidden, Checkbox, Radio, Submit, Select, TextArea, File };
     Type type = Text;
-    std::string name, value;   // Select: value is unused (see options/selected)
+    std::string name, value;   // Select: value is unused (see options/selected). File: the path chosen
     std::string label;         // Submit: its text; Text: the placeholder
     bool checked = false;      // Checkbox, Radio
     int form = -1;             // index into Doc::forms, or -1
@@ -74,6 +74,7 @@ struct Field {
 struct Form {
     std::string action;   // as written; empty: the page itself
     bool post = false;
+    bool multipart = false;   // enctype="multipart/form-data": how files are sent
 };
 
 struct Doc {
@@ -84,11 +85,30 @@ struct Doc {
     std::vector<Image> images;
     std::vector<Field> fields;
     std::vector<Form> forms;
+    std::string base;          // <base href>: what relative links are relative to ("" = the page)
+    std::string refresh;       // <meta http-equiv="refresh">: where the page sends you ("" = nowhere)...
+    int refresh_delay = 0;     // ...after this many seconds
+    std::string feed;          // the site's RSS or Atom feed (<link rel="alternate">), as written
+    size_t main_block = 0;     // where the page's own content starts (<main>, <article>): past the menus
+    bool needs_js = false;     // nearly nothing to read, and scripts: the page is drawn by JavaScript
 };
 
 Doc parse_markdown(const std::string& text);
 Doc parse_html(const std::string& html);
 Doc parse_text(const std::string& text);
+// An RSS or Atom feed: its stories as headings that link to them, with their dates and first lines.
+Doc parse_feed(const std::string& xml);
+// Reddit, from the page as Chromium has built it (its posts and comments are
+// elements that carry their title, author and score): posts as headings that
+// open them, a post with its text and its comments indented by depth. A page
+// with no posts or comments on it is read as any other page.
+Doc parse_reddit(const std::string& html);
+// Is this address Reddit's (reddit.com and its www., old., new., np. and m. forms)?
+bool reddit_url(const std::string& url);
+// The same Reddit page on another of its sites: "www" (the one Chromium opens), "old" (plain pages).
+std::string reddit_on(const std::string& url, const std::string& site);
+// A Reddit address without what its JavaScript check adds to it (?solution=...&js_challenge=...).
+std::string reddit_plain(const std::string& url);
 
 // ---- forms --------------------------------------------------------------
 
@@ -108,6 +128,13 @@ struct Submission {
     std::string url;    // to load: for GET with the query in it
     std::string post;   // POST: the body (application/x-www-form-urlencoded)
     bool is_post = false;
+    // multipart/form-data (a form that sends files): the fields one by one instead of `post`.
+    struct Part {
+        std::string name, value;   // file: value is the path of the file to send
+        bool file = false;
+    };
+    bool multipart = false;
+    std::vector<Part> parts;
 };
 // Submit `form` from the page at page_url. submitter: the button pressed,
 // or -1 (Enter in a text box), which sends the form's first button.
@@ -171,7 +198,9 @@ std::vector<Line> layout(const Doc& doc, int width, const Metrics& m);
 std::string resolve_url(const std::string& base, const std::string& ref);
 // What to fetch for a URL: GitHub pages become the raw file behind them
 // (github.com/o/r -> its README, .../blob/b/path -> the file), so docs come
-// as Markdown, not 300 KB of GitHub's HTML. Fragment kept.
+// as Markdown, not 300 KB of GitHub's HTML. Wikipedia articles get its mobile
+// layout (?useformat=mobile): the article starts under the title, not after
+// a hundred language links. Fragment kept.
 std::string rewrite_url(const std::string& url);
 // What was typed into the address box: "example.com" -> https://...,
 // "owner/repo" -> that GitHub repository, "/path" or "~/x" -> a local file.
@@ -183,14 +212,25 @@ std::string short_url(const std::string& url);
 
 // A search for what was typed (DuckDuckGo Lite: made for browsers without JavaScript).
 std::string search_url(const std::string& query);
+// Where the results start on a DuckDuckGo Lite page (its "Zero-click info" or
+// result 1), past the search form at the top; 0 on any other page.
+size_t search_results_start(const Doc& doc, const std::string& url);
 // Typed text that is a search, not an address ("cheap flights", "weather").
 bool looks_like_search(const std::string& typed);
 
-enum class Kind { Markdown, Html, Text, Unsupported };
+enum class Kind { Markdown, Html, Text, Feed, Unsupported };
 // From the address and the server's Content-Type (may be empty) and body.
 Kind content_kind(const std::string& url, const std::string& content_type, const std::string& body);
-// Archives, packages, media: not something this browser can show.
+// Archives, packages, media: not something the page view can show (they are saved to Downloads).
 bool unsupported_by_name(const std::string& url);
+// Sound or video by its name (.mp3, .mp4, .m3u8 ...).
+bool media_by_name(const std::string& url);
+// A file name for saving what is at `url` ("report.pdf"; "download" when the address has none),
+// safe to use in a folder: no slashes, no leading dot.
+std::string download_name(const std::string& url, const std::string& content_type);
+// Text for the screen's font: accents it lacks become plain letters, Cyrillic and Greek are
+// written in Latin letters, arrows and box drawing become ASCII, emoji go.
+std::string fold(const std::string& s);
 // A picture the browser can decode: PNG, JPEG, GIF (first frame), BMP.
 bool image_by_name(const std::string& url);
 

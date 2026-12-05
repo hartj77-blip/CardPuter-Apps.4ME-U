@@ -1,0 +1,488 @@
+#!/usr/bin/python3 -I
+"""ZeroOS Pi-hole (README.md): Pi-hole's FTL answers your network's DNS and
+drops the names of ad and tracking servers. This is the ZeroOS side of it.
+
+  zeroos-pihole setup             as root, at boot (zeroos-pihole-setup.service):
+                                  the pihole user, the first settings, and Pi-hole
+                                  started again if it was on
+  zeroos-pihole action ethernet   as root (zeroos-pihole@<what>.service): answer
+  zeroos-pihole action wifi         on the Ethernet port, or on Wi-Fi;
+  zeroos-pihole action off          stop;
+  zeroos-pihole action password     a new web admin password
+  zeroos-pihole gravity           as root: download the blocklists (pihole -g)
+  zeroos-pihole clipw             as root: FTL's CLI password for the app
+  zeroos-pihole upgrade           as root: after an update, restart FTL
+  zeroos-pihole status            as pi: key=value lines for the app
+  zeroos-pihole pause SECONDS     as pi: stop blocking for a while (0: until resumed)
+  zeroos-pihole resume            as pi: block again
+
+Pi-hole listens on one network only, so it never answers where it shouldn't
+and never takes port 53 from Router or Net Tools' Share on another port:
+FTL's listening mode is NONE and the app's two dnsmasq lines say where
+(interface=..., bind-dynamic). Everything else is Pi-hole's own settings, in
+the web admin.
+
+The state for the app is $STATE (key=value lines: mode, state, error) and
+$GRAVITY_STATE (state, at, error). Actions always exit 0 once they have
+written the state, so a failure is the error= line.
+"""
+import json
+import os
+import pwd
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ENV = os.environ.get
+ROOT = ENV("ZEROOS_PIHOLE_ROOT", "")             # tests: a folder standing in for /
+USER = ENV("ZEROOS_PIHOLE_USER", "pi")           # the home-screen user
+PIHOLE_USER = "pihole"
+ETC = ROOT + "/etc/pihole"
+LIB = ROOT + "/var/lib/zeroos"
+RUN = ROOT + "/run/zeroos"
+MODE_FILE = LIB + "/pihole.mode"                 # ethernet | wifi | off
+APPLIED = LIB + "/pihole.applied"                # the mode FTL's settings are for
+PASSWORD = LIB + "/pihole/password"              # the web admin password, for the app
+STATE = RUN + "/pihole.state"
+GRAVITY_STATE = RUN + "/pihole-gravity.state"
+CLI_PW = RUN + "/pihole-cli-pw"                  # FTL's CLI password, readable by pi
+ROUTER_STATE = RUN + "/router.state"
+VERSIONS = ROOT + "/usr/share/zeroos/pihole/versions"
+SYSUSERS = ROOT + "/usr/lib/sysusers.d/zeroos-pihole.conf"
+PIHOLE = ENV("ZEROOS_PIHOLE_CMD", "/usr/local/bin/pihole")
+FTL = ENV("ZEROOS_PIHOLE_FTL", "pihole-FTL")
+SYS = ROOT + "/sys/class/net"
+API = ENV("ZEROOS_PIHOLE_API", "")               # tests: the API's address
+UNIT = "pihole-FTL.service"
+# The first upstream servers: Cloudflare's, as Pi-hole's installer offers.
+# Changed in the web admin (Settings, DNS) like on any Pi-hole.
+UPSTREAMS = '["1.1.1.1", "1.0.0.1"]'
+DEFAULT_LIST = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+
+# The network Pi-hole answers on, for each mode.
+MODES = {
+    "ethernet": {"lines": '["interface=eth0", "bind-dynamic"]', "match": "eth0"},
+    "wifi": {"lines": '["interface=wlan*", "bind-dynamic"]', "match": "wlan"},
+}
+
+
+def run(*args, timeout=60, stdin=None):
+    """Run a command; (ok, stdout)."""
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=stdin)
+        return p.returncode == 0, p.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False, ""
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def keyvals(path):
+    out = {}
+    for line in read(path).splitlines():
+        k, sep, v = line.partition("=")
+        if sep:
+            out[k.strip()] = v.strip()
+    return out
+
+
+def write_root(path, text, mode=0o644, owner=None):
+    """Write a file in a root-owned folder, all at once."""
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner is not None and os.geteuid() == 0:
+        try:
+            pw = pwd.getpwnam(owner)
+            os.chown(tmp, pw.pw_uid, pw.pw_gid)
+        except (KeyError, OSError):
+            pass
+    os.replace(tmp, path)
+
+
+def state(**kv):
+    write_root(STATE, "".join(f"{k}={str(v).replace(chr(10), ' ')}\n" for k, v in kv.items()))
+
+
+def as_pihole(script, stdin=None):
+    """A shell command as the pihole user: in /etc/pihole, which that user
+    owns, root never opens a path that could be a planted symlink."""
+    if ROOT:   # tests: no other user to be
+        return run("sh", "-c", script, stdin=stdin)
+    return run("setpriv", "--reuid=" + PIHOLE_USER, "--regid=" + PIHOLE_USER, "--init-groups", "--",
+               "/bin/sh", "-c", script, stdin=stdin)
+
+
+def ftl_config(key, value):
+    ok, _ = run(FTL, "--config", key, value)
+    return ok
+
+
+def systemctl(*args):
+    return run("systemctl", *args, timeout=90)[0]
+
+
+def unit_state(unit):
+    """active, activating, inactive, failed..."""
+    return run("systemctl", "show", "-p", "ActiveState", "--value", unit, timeout=10)[1].strip()
+
+
+def mode():
+    m = read(MODE_FILE)
+    return m if m in MODES else "off"
+
+
+# ---- Root: setting up and turning on ------------------------------------------
+
+def ensure_user():
+    try:
+        pwd.getpwnam(PIHOLE_USER)
+        return True
+    except KeyError:
+        pass
+    run("systemd-sysusers", SYSUSERS)
+    try:
+        pwd.getpwnam(PIHOLE_USER)
+        return True
+    except KeyError:
+        return bool(ROOT)
+
+
+def new_password():
+    """A web admin password: easy to read off the small screen and type."""
+    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+    pw = "".join(secrets.choice(alphabet) for _ in range(10))
+    if not ftl_config("webserver.api.password", pw):
+        return False
+    write_root(PASSWORD, pw + "\n", mode=0o600, owner=USER)
+    return True
+
+
+def write_versions():
+    """/etc/pihole/versions, which the web admin and `pihole -v` show. Pi-hole
+    updates come from the Apps app, so GitHub's versions are the ones here:
+    the web admin never offers an update it can't do."""
+    v = keyvals(VERSIONS)
+    if not v:
+        return
+    lines = []
+    for part in ("CORE", "WEB", "FTL"):
+        ver = v.get(part + "_VERSION", "")
+        h = v.get(part + "_HASH", "")
+        lines += [f"{part}_VERSION={ver}", f"{part}_BRANCH=master"]
+        if h:
+            lines.append(f"{part}_HASH={h}")
+        lines.append(f"GITHUB_{part}_VERSION={ver}")
+        if h:
+            lines.append(f"GITHUB_{part}_HASH={h}")
+    as_pihole("cat > " + ETC + "/versions.tmp && mv -f " + ETC + "/versions.tmp " + ETC + "/versions",
+              stdin="\n".join(lines) + "\n")
+
+
+def apply_mode(m):
+    """FTL's listening settings for mode m, if they aren't already."""
+    if m not in MODES or read(APPLIED) == m:
+        return True
+    ok = ftl_config("dns.listeningMode", "NONE") and ftl_config("misc.dnsmasq_lines", MODES[m]["lines"])
+    if ok:
+        write_root(APPLIED, m + "\n")
+    return ok
+
+
+def setup():
+    if not ensure_user():
+        state(mode=mode(), state="error", error="Couldn't make the pihole user")
+        return 0
+    if not ROOT:
+        os.makedirs(ETC, mode=0o755, exist_ok=True)
+        os.makedirs(ROOT + "/var/log/pihole", mode=0o755, exist_ok=True)
+        shutil.chown(ETC, PIHOLE_USER, PIHOLE_USER)
+        shutil.chown(ROOT + "/var/log/pihole", PIHOLE_USER, PIHOLE_USER)
+    first = not os.path.exists(ETC + "/pihole.toml")
+    if first:
+        # Pi-hole's installer: the default blocklist, the upstream servers,
+        # and a password (FTL's own default is none at all).
+        as_pihole("[ -e " + ETC + "/adlists.list ] || [ -e " + ETC + "/gravity.db ] || cat > " + ETC + "/adlists.list",
+                  stdin=DEFAULT_LIST + "\n")
+        ftl_config("dns.upstreams", UPSTREAMS)
+        ftl_config("dns.listeningMode", "NONE")
+        try:
+            os.remove(APPLIED)
+        except OSError:
+            pass
+    if first or not read(PASSWORD):
+        new_password()
+    if not ROOT:
+        run("chown", "-R", PIHOLE_USER + ":" + PIHOLE_USER, ETC)
+    write_versions()
+    m = mode()
+    if m == "off":
+        state(mode="off", state="off")
+        return 0
+    apply_mode(m)
+    state(mode=m, state="starting")
+    systemctl("start", "--no-block", UNIT)
+    return 0
+
+
+def turn_on(m):
+    write_root(MODE_FILE, m + "\n")
+    state(mode=m, state="starting")
+    if not apply_mode(m):
+        state(mode=m, state="error", error="Couldn't change Pi-hole's settings (pihole-FTL --config)")
+        return 0
+    # A restart: FTL reads where to listen only when it starts.
+    systemctl("restart", UNIT)
+    for _ in range(30):
+        if unit_state(UNIT) == "active":
+            break
+        time.sleep(1)
+    else:
+        state(mode=m, state="error", error="Pi-hole didn't start: journalctl -u pihole-FTL")
+        return 0
+    state(mode=m, state="on")
+    # FTL writes its CLI password as it starts; the path unit hands it on,
+    # and this does too, in case that was before the watch.
+    for _ in range(10):
+        if os.path.exists(ETC + "/cli_pw"):
+            clipw()
+            break
+        time.sleep(1)
+    # The first time: the blocklists, in the background (a minute or two).
+    if not os.path.exists(ETC + "/gravity.db"):
+        systemctl("start", "--no-block", "zeroos-pihole-gravity.service")
+    return 0
+
+
+def turn_off():
+    write_root(MODE_FILE, "off\n")
+    systemctl("stop", UNIT)
+    state(mode="off", state="off")
+    return 0
+
+
+def action(what):
+    if what in MODES:
+        return turn_on(what)
+    if what == "off":
+        return turn_off()
+    if what == "password":
+        st = keyvals(STATE)
+        if not new_password():
+            st["error"] = "Couldn't set a new password"
+        write_root(STATE, "".join(f"{k}={v}\n" for k, v in st.items()))
+        return 0
+    print("usage: zeroos-pihole action ethernet|wifi|off|password", file=sys.stderr)
+    return 2
+
+
+def gravity():
+    if mode() == "off":
+        return 0   # the weekly update, while Pi-hole is off
+    write_root(GRAVITY_STATE, f"state=running\nat={int(time.time())}\n")
+    ok, out = run(PIHOLE, "-g", timeout=1200)
+    if ok:
+        write_root(GRAVITY_STATE, f"state=done\nat={int(time.time())}\n")
+    else:
+        last = [l for l in out.splitlines() if l.strip()][-1:] or ["pihole -g failed"]
+        write_root(GRAVITY_STATE, f"state=failed\nat={int(time.time())}\nerror={last[0].strip()[:120]}\n")
+    return 0
+
+
+def clipw():
+    ok, pw = as_pihole("cat " + ETC + "/cli_pw")
+    pw = pw.strip()
+    if ok and pw:
+        write_root(CLI_PW, pw + "\n", mode=0o400, owner=USER)
+    else:
+        try:
+            os.remove(CLI_PW)
+        except OSError:
+            pass
+    return 0
+
+
+def upgrade():
+    write_versions()
+    systemctl("try-restart", UNIT)
+    return 0
+
+
+# ---- As pi: the numbers, pausing --------------------------------------------
+
+def api_base():
+    """Where FTL's API is: FTL says so itself (pihole's own api.sh asks the
+    same way), else the default port."""
+    if API:
+        return API
+    ok, out = run("dig", "+short", "+time=1", "+tries=1", "chaos", "txt", "local.api.ftl", "@127.0.0.1", timeout=5)
+    for url in out.replace('"', " ").split() if ok else []:
+        if url.startswith("http://"):
+            return url.rstrip("/") + "/"
+    return "http://127.0.0.1/api/"
+
+
+class Api:
+    def __init__(self):
+        self.base = api_base()
+        self.sid = ""
+
+    def call(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if self.sid:
+            req.add_header("X-FTL-SID", self.sid)
+        try:
+            with urllib.request.urlopen(req, timeout=4) as r:
+                text = r.read().decode() or "{}"
+        except urllib.error.HTTPError as e:
+            text = e.read().decode() or "{}"
+        return json.loads(text)
+
+    def login(self):
+        pw = read(CLI_PW)
+        if not pw:
+            return False
+        s = self.call("POST", "auth", {"password": pw}).get("session", {})
+        self.sid = s.get("sid") or ""
+        return bool(s.get("valid"))
+
+    def logout(self):
+        if self.sid:
+            try:
+                self.call("DELETE", "auth")
+            except (OSError, ValueError):
+                pass
+
+
+def iface_info(m):
+    """The interface Pi-hole answers on: name, IPv4 address, MAC, cable."""
+    want = MODES.get(m, MODES["ethernet"])["match"]
+    names = sorted(n for n in os.listdir(SYS) if n.startswith(want)) if os.path.isdir(SYS) else []
+    ok, out = run("ip", "-j", "-4", "addr", "show", timeout=5)
+    addrs = {}
+    try:
+        for i in json.loads(out) if ok else []:
+            for a in i.get("addr_info", []):
+                if a.get("family") == "inet":
+                    addrs.setdefault(i.get("ifname"), a.get("local", ""))
+    except ValueError:
+        pass
+    # The one with an address first (Wi-Fi: the adapter in use).
+    names.sort(key=lambda n: 0 if addrs.get(n) else 1)
+    name = names[0] if names else ("eth0" if m != "wifi" else "wlan0")
+    return {
+        "iface": name,
+        "address": addrs.get(name, ""),
+        "mac": read(f"{SYS}/{name}/address"),
+        "carrier": read(f"{SYS}/{name}/carrier") or "0",
+    }
+
+
+def status():
+    st = keyvals(STATE)
+    m = mode()
+    lines = {"mode": m, "state": st.get("state", "off"), "error": st.get("error", "")}
+    # FTL's unit says how it is now; the state file says what was last asked
+    # (a start at boot, or the app's) and why it failed.
+    u = unit_state(UNIT)
+    if m == "off":
+        lines["state"] = "off"
+    elif u == "active":
+        lines["state"] = "on"
+    elif u in ("activating", "reloading"):
+        lines["state"] = "starting"
+    elif u == "failed":
+        lines["state"] = "error"
+    elif u and lines["state"] != "starting":
+        lines["state"] = "error" if lines["state"] == "error" else "stopped"
+    lines.update(iface_info(m))
+    lines["password"] = read(PASSWORD)
+    g = keyvals(GRAVITY_STATE)
+    lines["gravity"] = g.get("state", "done" if os.path.exists(ETC + "/gravity.db") else "never")
+    lines["gravity_at"] = g.get("at", "")
+    lines["gravity_error"] = g.get("error", "")
+    lines["router"] = keyvals(ROUTER_STATE).get("mode", "")
+    lines["api"] = "off"
+    if lines["state"] == "on":
+        api = Api()
+        try:
+            if api.login():
+                lines["api"] = "ok"
+                s = api.call("GET", "stats/summary")
+                q = s.get("queries", {})
+                lines["queries"] = q.get("total", 0)
+                lines["blocked"] = q.get("blocked", 0)
+                lines["percent"] = "%.1f" % float(q.get("percent_blocked", 0) or 0)
+                lines["domains"] = s.get("gravity", {}).get("domains_being_blocked", 0)
+                lines["clients"] = s.get("clients", {}).get("active", 0)
+                b = api.call("GET", "dns/blocking")
+                lines["blocking"] = b.get("blocking", "unknown")
+                t = b.get("timer")
+                lines["timer"] = int(t) if isinstance(t, (int, float)) else ""
+            else:
+                lines["api"] = "noauth"
+        except (OSError, ValueError):
+            lines["api"] = "down"
+        finally:
+            api.logout()
+    for k, v in lines.items():
+        print(f"{k}={str(v).replace(chr(10), ' ')}")
+    return 0
+
+
+def blocking(on, seconds=0):
+    api = Api()
+    try:
+        if not api.login():
+            print("Pi-hole isn't answering yet", file=sys.stderr)
+            return 1
+        body = {"blocking": on}
+        if not on and seconds > 0:
+            body["timer"] = seconds
+        r = api.call("POST", "dns/blocking", body)
+        return 0 if "blocking" in r else 1
+    except (OSError, ValueError):
+        return 1
+    finally:
+        api.logout()
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "setup":
+        return setup()
+    if cmd == "action" and len(argv) == 3:
+        return action(argv[2])
+    if cmd == "gravity":
+        return gravity()
+    if cmd == "clipw":
+        return clipw()
+    if cmd == "upgrade":
+        return upgrade()
+    if cmd == "status":
+        return status()
+    if cmd == "pause" and len(argv) == 3 and argv[2].isdigit():
+        return blocking(False, int(argv[2]))
+    if cmd == "resume":
+        return blocking(True)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

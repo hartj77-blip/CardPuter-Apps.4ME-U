@@ -64,7 +64,7 @@ jobs:
     name: Build for app level ${{ matrix.abi }} (ZeroOS ${{ matrix.ref }})
     needs: [levels, ci]
     # Built on arm64 Debian trixie, what the Cardputer runs, rather than
-    # cross-compiled: Desktop's viewer links Debian's libvncclient and FreeRDP.
+    # cross-compiled: Remote Desktop's viewer links Debian's libvncclient and FreeRDP.
     runs-on: ubuntu-24.04-arm
     container: debian:trixie
     strategy:
@@ -100,6 +100,7 @@ jobs:
           grep -q "^# level abi=${{ matrix.abi }} " build/apps/zeroos-apps.index
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          retention-days: 7
           name: level-${{ matrix.abi }}
           path: build/apps/
 
@@ -172,13 +173,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="apps-$(date -u +%Y%m%d)-${{ github.run_number }}"
-          {
-            echo "Built for ZeroOS ${{ needs.levels.outputs.built_for }}."
-            echo
-            echo '| App | Version |'
-            echo '| --- | --- |'
-            awk -F= '$1 == "name" {n = $2} $1 == "version" {print "| " n " | " $2 " |"}' dist/zeroos-apps.index
-          } > notes.md
+          # What changed since the previous release first, then every app
+          # (tools/release-notes.py). previous/ is that release's files.
+          python3 tools/release-notes.py dist/zeroos-apps.index previous/zeroos-apps.index > notes.md
+          cat notes.md
           sig=()
           [ -f dist/zeroos-apps.index.sig ] && sig=(dist/zeroos-apps.index.sig)
           gh release create "$tag" dist/zeroos-app-*.deb dist/zeroos-apps.index "${sig[@]}" \

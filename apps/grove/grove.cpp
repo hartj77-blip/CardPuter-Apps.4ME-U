@@ -4,7 +4,8 @@
 //
 // LED strip page: a list of settings rows (Left / Right or Enter change
 // the one in focus), and Space turns the lights on or off. The soft-key bar
-// and the Tab menu say so.
+// and the Tab menu say so. Its last rows open the colour mixer, the paint
+// page (one LED at a time), saved scenes and the timers.
 // The strip itself is driven by zeroos-grove-ledd (shell/ledd/), a small
 // root service, because the Grove pins need SMI and DMA for the strip's
 // timing. This page tells it what to show over a socket; the lights keep
@@ -16,11 +17,15 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 
 #include "apps/common.h"
+#include "apps/kit/ui.h"
 #include "leds.h"
+#include "platform/keys.h"
 #include "ui/list_view.h"
 #include "ui/prefs.h"
 #include "ui/tracker.h"
@@ -98,6 +103,7 @@ private:
     time_t next_try_ = 0;
 };
 
+
 struct Named {
     const char* name;
     uint32_t rgb;
@@ -108,12 +114,17 @@ const Named kColors[] = {
     {"White", 0xffffff},  {"Warm white", 0xff9840},
 };
 constexpr int kNColors = int(sizeof kColors / sizeof kColors[0]);
-const leds::Effect kEffects[] = {leds::Effect::Solid, leds::Effect::Breathe, leds::Effect::Rainbow,
-                                 leds::Effect::Chase, leds::Effect::Sparkle};
-constexpr int kNEffects = int(sizeof kEffects / sizeof kEffects[0]);
+constexpr int kNEffects = int(sizeof leds::kAllEffects / sizeof leds::kAllEffects[0]);
 const int kBrightness[] = {2, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100};
 constexpr int kNBrightness = int(sizeof kBrightness / sizeof kBrightness[0]);
 constexpr int kPreviewMax = 30;   // dots drawn; a longer strip shows its first 30
+// Turn off after: minutes (0 never).
+const int kTimerMin[] = {0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720};
+constexpr int kNTimer = int(sizeof kTimerMin / sizeof kTimerMin[0]);
+constexpr int kSlotMin = 15;   // daily times in steps of 15 minutes
+
+leds::Rgb rgb(uint32_t c) { return {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; }
+uint32_t packed(leds::Rgb c) { return (uint32_t(c.r) << 16) | (uint32_t(c.g) << 8) | c.b; }
 
 const char* effect_title(leds::Effect e) {
     switch (e) {
@@ -122,11 +133,23 @@ const char* effect_title(leds::Effect e) {
     case leds::Effect::Rainbow: return "Rainbow";
     case leds::Effect::Chase: return "Chase";
     case leds::Effect::Sparkle: return "Sparkle";
-    case leds::Effect::Pixels: return "Set by a script";
+    case leds::Effect::Wipe: return "Colour wipe";
+    case leds::Effect::Theater: return "Theatre chase";
+    case leds::Effect::Fire: return "Fire";
+    case leds::Effect::Police: return "Police lights";
+    case leds::Effect::Gradient: return "Gradient";
+    case leds::Effect::Pixels: return "Painted";
     case leds::Effect::Off: break;
     }
     return "Off";
 }
+
+// A colour channel's steps on the mixer: 0, 5, ... 250, 255.
+constexpr int kNLevels = 52;
+int level_value(int i) { return i >= kNLevels - 1 ? 255 : i * 5; }
+int level_index(int v) { return v >= 253 ? kNLevels - 1 : (v + 2) / 5; }
+
+std::string scenes_path() { return home_dir() + "/.config/zeroos/grove-scenes.txt"; }
 
 class GroveApp : public App {
 public:
@@ -137,47 +160,70 @@ public:
     void build(lv_obj_t* root) override {
         root_ = root;
         load();
+        load_scenes();
         show_devices();
     }
 
     void tick() override {
-        if (!strip_page_) return;
+        if (prompt_ != Prompt::None && submitted_) {
+            submitted_ = false;
+            Prompt p = prompt_;
+            prompt_ = Prompt::None;
+            on_typed(p, typed_);
+            return;
+        }
+        if (page_kind_ == Page::Devices || page_kind_ == Page::Prompt) return;
         if (client_.ensure()) {
             client_.send_line("status");
             adopt_ = true;   // take on what the strip is already doing
+            last_poll_ = lv_tick_get();
+        } else if (client_.connected() && lv_tick_elaps(last_poll_) > 5000) {
+            client_.send_line("status");   // the timers count down, and may turn it off
+            last_poll_ = lv_tick_get();
         }
         for (auto& r : client_.replies()) on_reply(r);
         update_status();
     }
 
     bool on_key(uint32_t key) override {
-        if (strip_page_) {
-            // Space is the lights' switch (a Control key, in the bar), unless
-            // it is part of a filter being typed.
-            if (key == ' ' && list_.filter().empty()) {
-                set_on(!on_);
-                return true;
-            }
-            // The Lights row is a switch: Left / Right flip it too.
-            if ((key == LV_KEY_LEFT || key == LV_KEY_RIGHT) && list_.focused() == lights_row_) {
-                set_on(!on_);
-                return true;
-            }
+        if (page_kind_ == Page::Prompt) return false;   // the text box has the keys
+        if (page_kind_ == Page::Paint) return paint_key(key);
+        if (page_kind_ != Page::Devices && key == ' ' && list_.filter().empty()) {
+            set_on(!on_);
+            return true;
+        }
+        if (page_kind_ == Page::Strip && (key == LV_KEY_LEFT || key == LV_KEY_RIGHT) &&
+            list_.focused() == lights_row_) {
+            set_on(!on_);
+            return true;
+        }
+        if (page_kind_ == Page::Scenes && (key == LV_KEY_DEL || key == kKeyDel) && list_.filter().empty()) {
+            ask_delete_scene();
+            return true;
         }
         return list_.key(key);
     }
 
     bool on_back() override {
-        if (!strip_page_) return false;
-        show_devices();
-        return true;
+        switch (page_kind_) {
+        case Page::Devices: return false;
+        case Page::Strip: show_devices(); return true;
+        case Page::Prompt:
+            prompt_ = Prompt::None;
+            back_from_prompt();
+            return true;
+        default: show_strip(); return true;
+        }
     }
 
 private:
+    enum class Page { Devices, Strip, Mix, Paint, Scenes, Timers, Prompt };
+    enum class Prompt { None, Hex1, Hex2, SceneName };
+
     // ---- First page: what's on the port --------------------------------
     void show_devices() {
         clear();
-        strip_page_ = false;
+        page_kind_ = Page::Devices;
         shell_set_actions({{"Open", 0, "Enter", nullptr}});
         page_ = make_page();
         list_.build(page_, 4, 4, kScreenW - 8, 48);
@@ -199,40 +245,68 @@ private:
         return p;
     }
 
-    // ---- LED strip page --------------------------------------------------
-    // The settings are value rows (ListView): Left / Right step them, Enter
-    // steps forward. Rebuilt whole when the strip's state comes from outside
-    // (the service had it lit already), keeping the row in focus.
-    void show_strip() {
-        int keep = strip_page_ ? list_.focused() : -1;
+    // A page with the preview dots on top, a list under them and a status
+    // line at the bottom (the strip, mixer, scenes and timers pages).
+    void list_page(Page kind, std::vector<Action> actions) {
         clear();
-        strip_page_ = true;
-        shell_set_actions({{"Change", 0, "Enter", nullptr},
-                           {"Lights on/off", 'l', "Space", [this] { set_on(!on_); }}});
+        page_kind_ = kind;
+        actions.push_back({"Lights on/off", 'l', "Space", [this] { set_on(!on_); }});
+        shell_set_actions(std::move(actions));
         page_ = make_page();
         dots_box_ = lv_obj_create(page_);
         lv_obj_remove_style_all(dots_box_);
         lv_obj_set_size(dots_box_, kScreenW, 18);
         lv_obj_remove_flag(dots_box_, LV_OBJ_FLAG_SCROLLABLE);
         draw_dots();
-
         list_.build(page_, 4, 20, kScreenW - 8, kBodyH - 20 - 18);
+    }
+
+    void finish_list_page(int focus) {
+        list_.finish();
+        if (focus >= 0) list_.focus(focus);
+        status_text_.clear();
+        status_ = label(page_, "", &zs_font_12, kMuted);
+        lv_obj_set_width(status_, kScreenW - 16);
+        lv_label_set_long_mode(status_, LV_LABEL_LONG_DOT);
+        lv_obj_set_pos(status_, 8, kBodyH - 16);
+        timer_ = lv_timer_create([](lv_timer_t* t) {
+            static_cast<GroveApp*>(lv_timer_get_user_data(t))->animate();
+        }, 40, this);
+        animate();
+        tick();
+    }
+
+    // ---- LED strip page --------------------------------------------------
+    // The settings are value rows (ListView): Left / Right step them, Enter
+    // steps forward. The last rows open the other pages. Rebuilt whole when
+    // the strip's state comes from outside, keeping the row in focus.
+    void show_strip() {
+        int keep = page_kind_ == Page::Strip ? list_.focused() : strip_focus_;
+        list_page(Page::Strip, {{"Change", 0, "Enter", nullptr}});
+
         lights_row_ = list_.add(LV_SYMBOL_POWER, "Lights", "", [this] { set_on(!on_); });
         std::vector<std::string> names;
-        int at = kNEffects;
+        int at = 0;
         for (int i = 0; i < kNEffects; ++i) {
-            names.push_back(effect_title(kEffects[i]));
-            if (kEffects[i] == effect_) at = i;
+            names.push_back(effect_title(leds::kAllEffects[i]));
+            if (leds::kAllEffects[i] == effect_) at = i;
         }
-        if (at == kNEffects) names.push_back(effect_title(effect_));   // "Set by a script"
-        effect_row_ = list_.add_choice(LV_SYMBOL_SHUFFLE, "Effect", names, at, [this](int i) {
-            effect_ = i < kNEffects ? kEffects[i] : leds::Effect::Pixels;
-            changed();
+        int effect_row = list_.add_choice(LV_SYMBOL_SHUFFLE, "Effect", names, at, [this](int i) {
+            set_effect(leds::kAllEffects[i]);
         });
         names.clear();
         for (auto& col : kColors) names.push_back(col.name);
+        names.push_back("Your colour");
         list_.add_choice(LV_SYMBOL_IMAGE, "Colour", names, color_, [this](int i) {
             color_ = i;
+            changed();
+        });
+        names.clear();
+        names.push_back("Off");
+        for (auto& col : kColors) names.push_back(col.name);
+        names.push_back("Your colour 2");
+        list_.add_choice(LV_SYMBOL_IMAGE, "Second colour", names, color2_, [this](int i) {
+            color2_ = i;
             changed();
         });
         names.clear();
@@ -259,23 +333,353 @@ private:
             draw_dots();   // the new length
             push();
         });
-        list_.finish();
-        list_.focus(keep >= 0 ? keep : effect_row_);
+        mix_row_ = list_.add(LV_SYMBOL_EDIT, "Mix your colours", "", [this] { show_mix(); });
+        list_.add(LV_SYMBOL_EDIT, "Paint the LEDs", "", [this] { show_paint(); });
+        list_.add(LV_SYMBOL_DIRECTORY, "Scenes", fmt("%d", int(scenes_.size())), [this] { show_scenes(); });
+        timers_row_ = list_.add(LV_SYMBOL_BELL, "Timers", timers_summary(), [this] { show_timers(); });
+        finish_list_page(keep >= 0 ? keep : effect_row);
+        show_lights();
+        show_mix_value();
+    }
 
+    // ---- Your colours: red, green and blue, or a code typed in ----------
+    void show_mix() {
+        list_page(Page::Mix, {{"Change", 0, "Enter", nullptr}});
+        for (int k = 0; k < 2; ++k) {
+            std::vector<std::string> names;
+            for (int i = 0; i < kNLevels; ++i) names.push_back(std::to_string(level_value(i)));
+            const char* who = k == 0 ? "Colour" : "Colour 2";
+            uint8_t leds::Rgb::*ch[3] = {&leds::Rgb::r, &leds::Rgb::g, &leds::Rgb::b};
+            const char* chname[3] = {"red", "green", "blue"};
+            for (int c = 0; c < 3; ++c) {
+                auto m = ch[c];
+                list_.add_choice(LV_SYMBOL_IMAGE, fmt("%s: %s", who, chname[c]), names,
+                                 level_index(custom_[k].*m), [this, k, m](int i) {
+                                     custom_[k].*m = uint8_t(level_value(i));
+                                     use_custom(k);
+                                 });
+            }
+            hex_row_[k] = list_.add(LV_SYMBOL_KEYBOARD, fmt("%s: type a code", who), "#" + leds::hex(custom_[k]),
+                                    [this, k] { ask_hex(k); });
+        }
+        finish_list_page(mix_focus_);
+    }
+
+    // A mixed colour was changed: the strip uses it.
+    void use_custom(int k) {
+        if (k == 0) color_ = kNColors;
+        else color2_ = kNColors + 1;
+        if (page_kind_ == Page::Mix) list_.set_value(hex_row_[k], "#" + leds::hex(custom_[k]));
+        changed();
+    }
+
+    void ask_hex(int k) {
+        mix_focus_ = list_.focused();
+        prompt(k == 0 ? Prompt::Hex1 : Prompt::Hex2, k == 0 ? "Your colour" : "Your colour 2", "ff8000",
+               leds::hex(custom_[k]), "6 hex digits: red, green, blue (ff0000 is red)", "Use");
+    }
+
+    // ---- Paint: one LED at a time ----------------------------------------
+    // Left / Right pick the LED, 1 to 9 and 0 paint it a colour from the
+    // list, C your colour, X off, F fills the strip with the LED's colour.
+    void show_paint() {
+        clear();
+        page_kind_ = Page::Paint;
+        shell_set_actions({{"Move", 0, "Left/Right", nullptr},
+                           {"Colour", 0, "1-0, C", nullptr},
+                           {"Off", 'x', "X", [this] { paint(leds::Rgb{}); }},
+                           {"Fill all", 'f', "F", [this] { fill(); }},
+                           {"Lights on/off", 'l', "Space", [this] { set_on(!on_); }}});
+        page_ = make_page();
+        if (effect_ != leds::Effect::Pixels) {
+            // Start from what the strip shows now.
+            leds::Settings w = wanted();
+            w.effect = on_ ? effect_ : leds::Effect::Solid;
+            leds::render_full(w, lv_tick_get(), &s_.pixels);
+            effect_ = leds::Effect::Pixels;
+        }
+        s_.pixels.resize(size_t(s_.count));
+        cursor_ = std::clamp(cursor_, 0, s_.count - 1);
+
+        cells_box_ = lv_obj_create(page_);
+        lv_obj_remove_style_all(cells_box_);
+        lv_obj_set_size(cells_box_, kScreenW, 34);
+        lv_obj_set_pos(cells_box_, 0, 4);
+        lv_obj_remove_flag(cells_box_, LV_OBJ_FLAG_SCROLLABLE);
+        paint_info_ = label(page_, "", &zs_font_14, kText);
+        lv_obj_set_pos(paint_info_, 8, 42);
+
+        // The colour keys: a numbered swatch for each.
+        for (int i = 0; i <= kNColors; ++i) {
+            int x = 8 + i * 28, y = 66;
+            lv_obj_t* sw = lv_obj_create(page_);
+            lv_obj_remove_style_all(sw);
+            lv_obj_set_size(sw, 22, 14);
+            lv_obj_set_pos(sw, x, y);
+            lv_obj_set_style_radius(sw, 3, 0);
+            lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+            leds::Rgb c = i < kNColors ? rgb(kColors[i].rgb) : custom_[0];
+            lv_obj_set_style_bg_color(sw, lv_color_make(c.r, c.g, c.b), 0);
+            lv_obj_t* k = label(page_, i < kNColors ? fmt("%d", (i + 1) % 10).c_str() : "C", &zs_font_12, kMuted);
+            lv_obj_set_pos(k, x + 7, y + 16);
+        }
+        lv_obj_t* help = label(page_, "X off   F fill the strip with this LED's colour", &zs_font_12, kMuted);
+        lv_obj_set_pos(help, 8, 100);
         status_text_.clear();
         status_ = label(page_, "", &zs_font_12, kMuted);
         lv_obj_set_width(status_, kScreenW - 16);
         lv_label_set_long_mode(status_, LV_LABEL_LONG_DOT);
         lv_obj_set_pos(status_, 8, kBodyH - 16);
-
-        show_lights();
-        timer_ = lv_timer_create([](lv_timer_t* t) {
-            static_cast<GroveApp*>(lv_timer_get_user_data(t))->animate();
-        }, 40, this);
-        animate();
+        if (!on_) set_on(true);
+        else push();
+        save();
+        draw_cells();
         tick();
     }
 
+    bool paint_key(uint32_t key) {
+        if (key == LV_KEY_LEFT || key == ',') {
+            cursor_ = (cursor_ + s_.count - 1) % s_.count;
+        } else if (key == LV_KEY_RIGHT || key == '.' || key == LV_KEY_ENTER) {
+            cursor_ = (cursor_ + 1) % s_.count;
+        } else if (key >= '0' && key <= '9') {
+            paint(rgb(kColors[key == '0' ? 9 : int(key - '1')].rgb));
+            return true;
+        } else if (key == 'c' || key == 'C') {
+            paint(custom_[0]);
+            return true;
+        } else if (key == 'x' || key == 'X' || key == LV_KEY_BACKSPACE || key == kKeyBackspace ||
+                   key == LV_KEY_DEL || key == kKeyDel) {
+            paint(leds::Rgb{});
+            return true;
+        } else if (key == 'f' || key == 'F') {
+            fill();
+            return true;
+        } else if (key == ' ') {
+            set_on(!on_);
+            return true;
+        } else {
+            return false;
+        }
+        draw_cells();
+        return true;
+    }
+
+    // Paint the LED under the cursor, then move on to the next one.
+    void paint(leds::Rgb c) {
+        if (page_kind_ != Page::Paint) return;
+        s_.pixels[size_t(cursor_)] = c;
+        if (cursor_ < s_.count - 1) ++cursor_;
+        painted();
+    }
+
+    void fill() {
+        if (page_kind_ != Page::Paint) return;
+        leds::Rgb c = s_.pixels[size_t(cursor_)];
+        for (auto& p : s_.pixels) p = c;
+        painted();
+    }
+
+    void painted() {
+        effect_ = leds::Effect::Pixels;
+        changed();
+        draw_cells();
+    }
+
+    // The LEDs as squares, scrolled so the cursor shows, with its number.
+    void draw_cells() {
+        lv_obj_clean(cells_box_);
+        constexpr int kCell = 22, kPitch = 26;
+        int fit = (kScreenW - 16) / kPitch;
+        int first = std::clamp(cursor_ - fit / 2, 0, std::max(0, s_.count - fit));
+        int shown = std::min(fit, s_.count - first);
+        int x0 = (kScreenW - shown * kPitch) / 2;
+        for (int i = 0; i < shown; ++i) {
+            int led = first + i;
+            leds::Rgb px = s_.pixels[size_t(led)];
+            lv_obj_t* d = lv_obj_create(cells_box_);
+            lv_obj_remove_style_all(d);
+            lv_obj_set_size(d, kCell, kCell);
+            lv_obj_set_pos(d, x0 + i * kPitch + 2, 4);
+            lv_obj_set_style_radius(d, 4, 0);
+            lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(d, lv_color_make(px.r, px.g, px.b), 0);
+            bool here = led == cursor_;
+            lv_obj_set_style_border_width(d, here ? 3 : 1, 0);
+            lv_obj_set_style_border_color(d, c(here ? kText : kSurface2), 0);
+        }
+        leds::Rgb at = s_.pixels[size_t(cursor_)];
+        std::string info = fmt("LED %d of %d   ", cursor_ + 1, s_.count) +
+                           (at == leds::Rgb{} ? std::string("off") : "#" + leds::hex(at));
+        if (first > 0) info = "< " + info;
+        if (first + shown < s_.count) info += "   >";
+        lv_label_set_text(paint_info_, info.c_str());
+    }
+
+    // ---- Scenes: whole looks saved by name ---------------------------------
+    void show_scenes() {
+        list_page(Page::Scenes, {{"Use", 0, "Enter", nullptr},
+                                 {"Delete", 'd', "Del", [this] { ask_delete_scene(); }, !scenes_.empty()}});
+        list_.add(LV_SYMBOL_SAVE, "Save this look as a scene", "", [this] {
+            prompt(Prompt::SceneName, "Name the scene", "Evening", "", "Saving one with the same name replaces it",
+                   "Save");
+        });
+        for (size_t i = 0; i < scenes_.size(); ++i) {
+            leds::Settings t;
+            leds::apply_line(scenes_[i].second, &t);
+            list_.add(LV_SYMBOL_IMAGE, scenes_[i].first, effect_title(t.effect), [this, i] { use_scene(i); });
+        }
+        list_.set_empty_text("No scenes match");
+        finish_list_page(scenes_.empty() ? 0 : 1);
+    }
+
+    void use_scene(size_t i) {
+        if (i >= scenes_.size()) return;
+        leds::Settings t = wanted();
+        if (!leds::apply_line(scenes_[i].second, &t).empty()) return;
+        take_look(t);
+        on_ = true;
+        save();
+        push();
+        shell_toast("Scene: " + scenes_[i].first);
+        show_strip();
+    }
+
+    void ask_delete_scene() {
+        int row = list_.focused();   // row 0 is "Save..."
+        if (row < 1 || size_t(row - 1) >= scenes_.size()) return;
+        std::string name = scenes_[size_t(row - 1)].first;
+        shell_confirm("Delete " + name + "?", "The strip keeps what it's showing.", "Delete", [this, name] {
+            scenes_.erase(std::remove_if(scenes_.begin(), scenes_.end(),
+                                         [&](auto& s) { return s.first == name; }),
+                          scenes_.end());
+            save_scenes();
+            show_scenes();
+        });
+    }
+
+    void load_scenes() {
+        scenes_.clear();
+        std::ifstream f(scenes_path());
+        std::string l;
+        while (std::getline(f, l)) {
+            size_t tab = l.find('\t');
+            if (tab == std::string::npos || tab == 0) continue;
+            scenes_.push_back({l.substr(0, tab), l.substr(tab + 1)});
+        }
+    }
+
+    void save_scenes() {
+        std::string p = scenes_path();
+        std::ofstream f(p + ".new");
+        for (auto& s : scenes_) f << s.first << '\t' << s.second << '\n';
+        f.close();
+        if (f) std::rename((p + ".new").c_str(), p.c_str());
+    }
+
+    // ---- Timers ------------------------------------------------------------
+    // Kept by the strip service, so they work with the app closed.
+    void show_timers() {
+        list_page(Page::Timers, {{"Change", 0, "Enter", nullptr}});
+        std::vector<std::string> names;
+        for (int m : kTimerMin) {
+            names.push_back(m == 0 ? std::string("Never") : m < 60 ? fmt("%d min", m)
+                                 : m % 60 ? fmt("%d h %d min", m / 60, m % 60) : fmt("%d h", m / 60));
+        }
+        list_.add_choice(LV_SYMBOL_BELL, "Turn off after", names, timer_choice_, [this](int i) {
+            timer_choice_ = i;
+            if (kTimerMin[i] && !on_) set_on(true);   // first: the service drops a timer for a dark strip
+            client_.send_line(kTimerMin[i] ? fmt("set timer=%dm", kTimerMin[i]) : "set timer=off");
+        });
+        names.clear();
+        names.push_back("Never");
+        for (int m = 0; m < 24 * 60; m += kSlotMin) names.push_back(leds::hhmm(m));
+        list_.add_choice(LV_SYMBOL_BELL, "Turn on every day at", names, slot_index(on_at_), [this](int i) {
+            on_at_ = i == 0 ? -1 : (i - 1) * kSlotMin;
+            client_.send_line("set on_at=" + (on_at_ < 0 ? std::string("off") : leds::hhmm(on_at_)));
+        });
+        list_.add_choice(LV_SYMBOL_BELL, "Turn off every day at", names, slot_index(off_at_), [this](int i) {
+            off_at_ = i == 0 ? -1 : (i - 1) * kSlotMin;
+            client_.send_line("set off_at=" + (off_at_ < 0 ? std::string("off") : leds::hhmm(off_at_)));
+        });
+        finish_list_page(0);
+        lv_obj_t* note = label(page_, "It turns on with the look it had last.", &zs_font_12, kMuted);
+        lv_obj_set_pos(note, 8, kBodyH - 32);
+    }
+
+    static int slot_index(int minutes) { return minutes < 0 ? 0 : minutes / kSlotMin + 1; }
+
+    std::string timers_summary() const {
+        std::string t;
+        if (timer_left_ > 0) t = fmt("off in %d min", (timer_left_ + 59) / 60);
+        auto add = [&](const std::string& w) { t += (t.empty() ? "" : ", ") + w; };
+        if (on_at_ >= 0) add("on " + leds::hhmm(on_at_));
+        if (off_at_ >= 0) add("off " + leds::hhmm(off_at_));
+        return t.empty() ? "None" : t;
+    }
+
+    // ---- A line of text typed in ------------------------------------------
+    void prompt(Prompt p, const char* title, const char* placeholder, const std::string& initial,
+                const char* help, const char* ok) {
+        prompt_back_ = page_kind_;
+        clear();
+        page_kind_ = Page::Prompt;
+        prompt_ = p;
+        submitted_ = false;
+        page_ = make_page();
+        kit::input_screen(page_, group, title, placeholder, initial, [this](const std::string& t) {
+            typed_ = t;
+            submitted_ = true;
+        }, help, ok);
+    }
+
+    void back_from_prompt() {
+        if (prompt_back_ == Page::Mix) show_mix();
+        else if (prompt_back_ == Page::Scenes) show_scenes();
+        else show_strip();
+    }
+
+    void on_typed(Prompt p, std::string t) {
+        while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
+        while (!t.empty() && std::isspace(static_cast<unsigned char>(t.front()))) t.erase(0, 1);
+        if (p == Prompt::Hex1 || p == Prompt::Hex2) {
+            int k = p == Prompt::Hex1 ? 0 : 1;
+            leds::Rgb c;
+            if (!leds::parse_hex(t, &c)) {
+                shell_toast("Type 6 hex digits, like ff8000");
+                prompt_ = p;   // stay on the box
+                prompt(p, k == 0 ? "Your colour" : "Your colour 2", "ff8000", t,
+                       "6 hex digits: red, green, blue (ff0000 is red)", "Use");
+                prompt_back_ = Page::Mix;
+                return;
+            }
+            custom_[k] = c;
+            show_mix();
+            use_custom(k);
+            return;
+        }
+        if (p == Prompt::SceneName) {
+            for (char& ch : t)
+                if (ch == '\t' || ch == '\n') ch = ' ';
+            if (!t.empty()) {
+                leds::Settings w = wanted();
+                w.effect = effect_;
+                std::string line = leds::to_line(w);   // with the painted LEDs, for Painted
+                bool found = false;
+                for (auto& s : scenes_)
+                    if (s.first == t) {
+                        s.second = line;
+                        found = true;
+                    }
+                if (!found) scenes_.push_back({t, line});
+                save_scenes();
+                shell_toast("Saved " + t);
+            }
+            show_scenes();
+        }
+    }
+
+    // ---- The preview ---------------------------------------------------------
     // The strip on screen: one dot per LED.
     void draw_dots() {
         lv_obj_clean(dots_box_);
@@ -299,53 +703,15 @@ private:
     }
 
     void clear() {
+        if (page_kind_ == Page::Strip) strip_focus_ = list_.focused();
+        if (page_kind_ == Page::Mix) mix_focus_ = list_.focused();
         if (timer_) lv_timer_delete(timer_);
         timer_ = nullptr;
         if (group) lv_group_remove_all_objs(group);
         if (page_) lv_obj_delete(page_);
         list_.reset();
-        page_ = dots_box_ = status_ = nullptr;
+        page_ = dots_box_ = status_ = cells_box_ = paint_info_ = nullptr;
         dots_.clear();
-    }
-
-    // A look was changed: that turns the lights on, so you see what you chose.
-    void changed() {
-        if (!on_) {
-            on_ = true;
-            hal().set_ext_power(true);
-        }
-        save();
-        show_lights();
-        push();
-    }
-
-    void set_on(bool on) {
-        on_ = on;
-        if (on) hal().set_ext_power(true);
-        show_lights();
-        push();
-        // The 5 V stays on for the mesh or a GPS track that also need it.
-        if (!on && !hal().mesh().running && !track_state().recording) hal().set_ext_power(false);
-    }
-
-    // What to send: the strip's settings, with the effect off while it's off.
-    leds::Settings wanted() const {
-        leds::Settings w = s_;
-        w.effect = on_ ? effect_ : leds::Effect::Off;
-        uint32_t c = kColors[color_].rgb;
-        w.color = {uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)};
-        return w;
-    }
-
-    void push() {
-        leds::Settings w = wanted();
-        client_.send_line(w.effect == leds::Effect::Off ? "off" : "set " + leds::to_line(w));
-    }
-
-    void show_lights() {
-        if (!strip_page_) return;
-        list_.set_value(lights_row_, on_ ? "On" : "Off");
-        list_.set_value_color(lights_row_, on_ ? kGood : kMuted);
     }
 
     void animate() {
@@ -358,6 +724,83 @@ private:
             auto p = px_[i];
             lv_obj_set_style_bg_color(dots_[i], lv_color_make(p.r, p.g, p.b), 0);
         }
+    }
+
+    // ---- The look --------------------------------------------------------------
+    void set_effect(leds::Effect e) {
+        effect_ = e;
+        if (e == leds::Effect::Pixels && s_.pixels.empty()) s_.pixels.assign(size_t(s_.count), custom_[0]);
+        changed();
+    }
+
+    // A look was changed: that turns the lights on, so you see what you chose.
+    void changed() {
+        on_ = true;   // the service switches the Grove port's 5 V on
+        save();
+        show_lights();
+        show_mix_value();
+        push();
+    }
+
+    void set_on(bool on) {
+        on_ = on;
+        show_lights();
+        push();
+        // The 5 V stays on for the mesh or a GPS track that also need it.
+        if (!on && !hal().mesh().running && !track_state().recording) hal().set_ext_power(false);
+    }
+
+    leds::Rgb color1() const { return color_ < kNColors ? rgb(kColors[color_].rgb) : custom_[0]; }
+    leds::Rgb color2() const {
+        if (color2_ <= 0) return {};
+        return color2_ <= kNColors ? rgb(kColors[color2_ - 1].rgb) : custom_[1];
+    }
+
+    // What to send: the strip's settings, with the effect off while it's off.
+    leds::Settings wanted() const {
+        leds::Settings w = s_;
+        w.effect = on_ ? effect_ : leds::Effect::Off;
+        w.color = color1();
+        w.color2 = color2();
+        return w;
+    }
+
+    void push() {
+        leds::Settings w = wanted();
+        client_.send_line(w.effect == leds::Effect::Off ? "off" : "set " + leds::to_line(w));
+        last_push_ = lv_tick_get();
+    }
+
+    // Take on a look from outside (a scene, or what the strip already shows).
+    void take_look(const leds::Settings& t) {
+        if (t.effect != leds::Effect::Off) effect_ = t.effect;
+        s_.brightness = t.brightness;
+        s_.speed = t.speed;
+        s_.count = t.count;
+        if (!t.pixels.empty()) s_.pixels = t.pixels;
+        color_ = kNColors;
+        for (int i = 0; i < kNColors; ++i)
+            if (kColors[i].rgb == packed(t.color)) color_ = i;
+        if (color_ == kNColors) custom_[0] = t.color;
+        if (t.color2 == leds::Rgb{}) {
+            color2_ = 0;
+        } else {
+            color2_ = kNColors + 1;
+            for (int i = 0; i < kNColors; ++i)
+                if (kColors[i].rgb == packed(t.color2)) color2_ = i + 1;
+            if (color2_ == kNColors + 1) custom_[1] = t.color2;
+        }
+    }
+
+    void show_lights() {
+        if (page_kind_ != Page::Strip) return;
+        list_.set_value(lights_row_, on_ ? "On" : "Off");
+        list_.set_value_color(lights_row_, on_ ? kGood : kMuted);
+    }
+
+    void show_mix_value() {
+        if (page_kind_ != Page::Strip) return;
+        list_.set_value(mix_row_, "#" + leds::hex(custom_[0]) + " #" + leds::hex(custom_[1]));
     }
 
     // ---- The service's replies -----------------------------------------
@@ -374,26 +817,43 @@ private:
         hardware_ = hw == std::string::npos ? "" : body.substr(hw + 10, body.find(' ', hw + 10) - hw - 10);
         size_t e = body.find(" error=");
         hw_error_ = e == std::string::npos ? "" : body.substr(e + 7);
+        leds::Settings now = s_;
+        now.pixels.clear();
+        if (!leds::apply_line(settings, &now).empty()) return;
+
+        // The timers, as the service keeps them.
+        std::string before = timers_summary();
+        timer_left_ = now.timer;
+        if (timer_left_ == 0) timer_choice_ = 0;
+        on_at_ = now.on_at;
+        off_at_ = now.off_at;
+        if (page_kind_ == Page::Strip && timers_summary() != before) list_.set_value(timers_row_, timers_summary());
+
+        bool lit = now.effect != leds::Effect::Off;
         if (adopt_) {
             adopt_ = false;
-            leds::Settings now = s_;
-            if (leds::apply_line(settings, &now).empty() && now.effect != leds::Effect::Off) {
-                // The strip is already lit (by us earlier, or a script): show that.
+            if (lit) {
+                // The strip is already lit (by us earlier, a script or a timer): show that.
                 on_ = true;
-                effect_ = now.effect;
-                s_.brightness = now.brightness;
-                s_.speed = now.speed;
-                s_.pixels = now.pixels;
-                uint32_t c = (uint32_t(now.color.r) << 16) | (uint32_t(now.color.g) << 8) | now.color.b;
-                for (int i = 0; i < kNColors; ++i)
-                    if (kColors[i].rgb == c) color_ = i;
-                s_.count = now.count;
-                show_strip();   // every row shows it
+                take_look(now);
+                if (page_kind_ == Page::Strip) show_strip();   // every row shows it
+                return;
             }
+        }
+        if (lit != on_ && settled()) {
+            // A timer (or a script) turned it on or off.
+            on_ = lit;
+            if (lit) take_look(now);
+            if (page_kind_ == Page::Strip) show_strip();
         }
     }
 
+    // No change of ours is still on its way to the service (its reply would
+    // show the old state): replies only count once the keys have been still.
+    bool settled() const { return lv_tick_elaps(last_push_) > 1500; }
+
     void update_status() {
+        if (!status_) return;
         std::string text;
         uint32_t color = kMuted;
         if (!client_.connected()) {
@@ -410,10 +870,11 @@ private:
             text = "Strip: " + hw_error_;
             color = kBad;
         } else if (hardware_ == "on" && on_) {
-            text = "Lit. It stays lit after you leave the app.";
+            text = timer_left_ > 0 ? fmt("Lit. Off in %d min.", (timer_left_ + 59) / 60)
+                                   : "Lit. It stays lit after you leave the app.";
             color = kGood;
         } else {
-            text = on_ ? "Starting the strip..." : "Off";
+            text = on_ ? "Starting the strip..." : on_at_ >= 0 ? "Off. On at " + leds::hhmm(on_at_) + "." : "Off";
         }
         if (text != status_text_) {
             status_text_ = text;
@@ -425,38 +886,64 @@ private:
     // ---- Saved between visits (~/.config/zeroos/settings.conf) -----------
     void load() {
         leds::effect_from_name(prefs::get_str("grove.effect", "rainbow"), &effect_);
-        if (effect_ == leds::Effect::Off || effect_ == leds::Effect::Pixels) effect_ = leds::Effect::Rainbow;
-        color_ = std::clamp(prefs::get_int("grove.color", 1), 0, kNColors - 1);
+        if (effect_ == leds::Effect::Off) effect_ = leds::Effect::Rainbow;
+        color_ = std::clamp(prefs::get_int("grove.color", 1), 0, kNColors);
+        color2_ = std::clamp(prefs::get_int("grove.color2", 6), 0, kNColors + 1);   // Blue
+        leds::parse_hex(prefs::get_str("grove.custom", "ff8000"), &custom_[0]);
+        leds::parse_hex(prefs::get_str("grove.custom2", "0040ff"), &custom_[1]);
         s_.brightness = std::clamp(prefs::get_int("grove.brightness", 10), 1, 100);
         s_.speed = std::clamp(prefs::get_int("grove.speed", 5), 1, leds::kMaxSpeed);
         s_.count = std::clamp(prefs::get_int("grove.count", 15), 1, leds::kMaxLeds);
+        leds::Settings t;
+        if (leds::apply_line("pixels=" + prefs::get_str("grove.pixels", ""), &t).empty()) s_.pixels = t.pixels;
+        if (effect_ == leds::Effect::Pixels && s_.pixels.empty()) effect_ = leds::Effect::Rainbow;
     }
     void save() {
-        if (effect_ != leds::Effect::Pixels) prefs::set_str("grove.effect", leds::effect_name(effect_));
+        prefs::set_str("grove.effect", leds::effect_name(effect_));
         prefs::set_int("grove.color", color_);
+        prefs::set_int("grove.color2", color2_);
+        prefs::set_str("grove.custom", leds::hex(custom_[0]));
+        prefs::set_str("grove.custom2", leds::hex(custom_[1]));
         prefs::set_int("grove.brightness", s_.brightness);
         prefs::set_int("grove.speed", s_.speed);
         prefs::set_int("grove.count", s_.count);
+        std::string px;
+        for (size_t i = 0; i < s_.pixels.size(); ++i) px += (i ? "," : "") + leds::hex(s_.pixels[i]);
+        prefs::set_str("grove.pixels", px);
     }
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* page_ = nullptr;
     lv_obj_t* status_ = nullptr;
     lv_obj_t* dots_box_ = nullptr;
+    lv_obj_t* cells_box_ = nullptr;
+    lv_obj_t* paint_info_ = nullptr;
     ListView list_;
-    int lights_row_ = 0, effect_row_ = 0;
+    Page page_kind_ = Page::Devices;
+    int lights_row_ = 0, mix_row_ = 0, timers_row_ = 0, hex_row_[2] = {0, 0};
+    int strip_focus_ = -1, mix_focus_ = 0, cursor_ = 0;
     std::vector<lv_obj_t*> dots_;
     lv_timer_t* timer_ = nullptr;
-    bool strip_page_ = false;
 
     leds::Settings s_;
     leds::Effect effect_ = leds::Effect::Rainbow;
-    int color_ = 1;
+    int color_ = 1;    // kColors, or kNColors: your colour
+    int color2_ = 6;   // 0 off, 1..kNColors kColors, kNColors + 1: your colour 2
+    leds::Rgb custom_[2] = {{255, 128, 0}, {0, 64, 255}};
     bool on_ = false;
     std::vector<leds::Rgb> px_;
+    std::vector<std::pair<std::string, std::string>> scenes_;   // name, settings line
+
+    int timer_left_ = 0, timer_choice_ = 0, on_at_ = -1, off_at_ = -1;
+
+    Prompt prompt_ = Prompt::None;
+    Page prompt_back_ = Page::Strip;
+    std::string typed_;
+    bool submitted_ = false;
 
     LeddClient client_;
     bool adopt_ = false;
+    uint32_t last_poll_ = 0, last_push_ = 0;
     std::string hardware_, hw_error_, reply_error_, status_text_;
 };
 }  // namespace

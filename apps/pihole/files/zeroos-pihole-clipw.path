@@ -1,0 +1,11 @@
+# Pi-hole (README.md): FTL writes a new CLI password each time it starts. The
+# app's helper needs it to read the numbers and pause blocking.
+[Unit]
+Description=ZeroOS Pi-hole: watch FTL's CLI password
+
+[Path]
+PathChanged=/etc/pihole/cli_pw
+Unit=zeroos-pihole-clipw.service
+
+[Install]
+WantedBy=multi-user.target

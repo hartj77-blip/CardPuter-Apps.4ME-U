@@ -1,0 +1,22 @@
+# Car v2's "Directions as text" (README.md): the spoken directions in what
+# the Cardputer plays, written down. Waits, doing nothing, until it is
+# switched on in Car v2. Installed and started with Car v2.
+[Unit]
+Description=ZeroOS Car v2: spoken directions as text
+After=user@1000.service
+
+[Service]
+# The UI user (uid 1000): the sound system is theirs.
+User=1000
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+RuntimeDirectory=zeroos-car2
+RuntimeDirectoryMode=0755
+ExecStart=/usr/lib/zeroos/car2-voice/run run
+Restart=on-failure
+RestartSec=10
+# Music comes first: the recognizer gets what the processor has left.
+Nice=15
+CPUSchedulingPolicy=batch
+
+[Install]
+WantedBy=multi-user.target

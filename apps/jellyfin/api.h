@@ -149,6 +149,9 @@ std::string clean_search(const std::string& typed);
 std::string track_query(int audio, int sub);
 // A track's name for a person: the server's title, else its language.
 std::string track_label(const Track& t);
+// A stream's DisplayTitle without its own title when that is a file or release
+// name ("GalaxyRG265 - 28.Days.Later.2002.1080p..."), so the language shows.
+std::string stream_title(const std::string& display_title, const std::string& title);
 // "eng" -> "English" (the common ones); the code itself otherwise.
 std::string language_name(const std::string& code);
 // The track of that kind in that language: the default one first, and for

@@ -2,6 +2,8 @@
 // model, and that model into lines that fit the screen. See page.h.
 #include "apps/browser/page.h"
 
+#include "apps/kit/text.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -79,67 +81,13 @@ uint32_t next_cp(const std::string& s, size_t& i) {
     return cp;
 }
 
-// The UI font has ASCII, Latin-1 and a little punctuation (shell's
-// tools/fonts.sh). Anything else would draw as nothing, so arrows and box
-// drawing become ASCII and emoji go.
-std::string fold(const std::string& s) {
-    bool plain = true;
-    for (char ch : s)
-        if (uint8_t(ch) >= 0x80) plain = false;
-    if (plain) return s;
-    std::string out;
-    for (size_t i = 0; i < s.size();) {
-        uint32_t cp = next_cp(s, i);
-        if (cp < 0x100 || cp == 0x2013 || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C ||
-            cp == 0x201D || cp == 0x2022 || cp == 0x2026) {
-            put_utf8(out, cp);
-            continue;
-        }
-        const char* r = nullptr;
-        switch (cp) {
-            case 0x2190: r = "<-"; break;
-            case 0x2192: r = "->"; break;
-            case 0x2191: r = "^"; break;
-            case 0x2193: r = "v"; break;
-            case 0x2194: r = "<->"; break;
-            case 0x21D2: r = "=>"; break;
-            case 0x23CE: case 0x21B5: r = "Enter"; break;
-            case 0x21E5: r = "Tab"; break;
-            case 0x232B: r = "Bksp"; break;
-            case 0x2264: r = "<="; break;
-            case 0x2265: r = ">="; break;
-            case 0x2260: r = "!="; break;
-            case 0x2248: r = "~"; break;
-            case 0x2212: r = "-"; break;
-            case 0x2010: case 0x2011: case 0x2012: case 0x2015: r = "-"; break;
-            case 0x2032: r = "'"; break;
-            case 0x2033: r = "\""; break;
-            case 0x2122: r = "(TM)"; break;
-            case 0x2713: case 0x2714: case 0x2705: r = "[x]"; break;
-            case 0x2717: case 0x2718: case 0x274C: r = "[ ]"; break;
-            case 0x2423: r = "Space"; break;
-            case 0x2009: case 0x200A: case 0x2002: case 0x2003: case 0x202F: r = " "; break;
-            default: break;
-        }
-        if (r) {
-            out += r;
-        } else if (cp >= 0x2500 && cp <= 0x257F) {   // box drawing
-            static const uint32_t horiz[] = {0x2500, 0x2501, 0x2504, 0x2505, 0x2508, 0x2509, 0x254C, 0x254D, 0x2550};
-            static const uint32_t vert[] = {0x2502, 0x2503, 0x2506, 0x2507, 0x250A, 0x250B, 0x254E, 0x254F, 0x2551};
-            if (std::find(std::begin(horiz), std::end(horiz), cp) != std::end(horiz)) out += '-';
-            else if (std::find(std::begin(vert), std::end(vert), cp) != std::end(vert)) out += '|';
-            else out += '+';
-        } else if (cp >= 0x2580 && cp <= 0x259F) {   // blocks
-            out += '#';
-        } else if (cp >= 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0xFE00 && cp <= 0xFE0F) ||
-                   cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0xFEFF) {
-            // emoji, symbols, variation selectors, zero-width: drop
-        } else {
-            out += '?';
-        }
-    }
-    return out;
-}
+// Latin Extended-A (U+0100..U+017F) as the plain letter under the accent.
+}  // namespace
+
+// What the screen's font can show: kit/text.h.
+std::string fold(const std::string& s) { return kit::fold(s); }
+
+namespace {
 
 void trim_runs(std::vector<Run>& runs);
 
@@ -864,9 +812,258 @@ std::string attr(const std::string& tag, const char* name) {
     return "";
 }
 
-}  // namespace
+// A tag's attributes ("a href=x class='y z' hidden"), names in lower case.
+struct Attrs {
+    std::vector<std::pair<std::string, std::string>> list;
 
-Doc parse_html(const std::string& h) {
+    explicit Attrs(const std::string& tag) {
+        size_t i = 0, n = tag.size();
+        auto sp = [&](size_t k) { return std::isspace((unsigned char)tag[k]) != 0; };
+        while (i < n && !sp(i) && tag[i] != '/') ++i;   // the tag's name
+        while (i < n) {
+            while (i < n && (sp(i) || tag[i] == '/')) ++i;
+            size_t s = i;
+            while (i < n && !sp(i) && tag[i] != '=' && tag[i] != '/') ++i;
+            if (i == s) {
+                ++i;
+                continue;
+            }
+            std::string name = lower(tag.substr(s, i - s));
+            while (i < n && sp(i)) ++i;
+            std::string value;
+            if (i < n && tag[i] == '=') {
+                ++i;
+                while (i < n && sp(i)) ++i;
+                if (i < n && (tag[i] == '"' || tag[i] == '\'')) {
+                    size_t e = tag.find(tag[i], i + 1);
+                    if (e == std::string::npos) e = n;
+                    value = tag.substr(i + 1, e - i - 1);
+                    i = std::min(n, e + 1);
+                } else {
+                    size_t e = i;
+                    while (e < n && !sp(e)) ++e;
+                    value = tag.substr(i, e - i);
+                    i = e;
+                }
+            }
+            list.push_back({name, decode_entities(value)});
+        }
+    }
+    bool has(const char* name) const {
+        for (auto& a : list)
+            if (a.first == name) return true;
+        return false;
+    }
+    std::string get(const char* name) const {
+        for (auto& a : list)
+            if (a.first == name) return a.second;
+        return "";
+    }
+    int num(const char* name) const { return std::atoi(get(name).c_str()); }
+};
+
+// What a page's own style sheet says about showing things, for the selectors
+// simple enough to check without a CSS engine: tag, .class, #id, tag.class.
+struct Shown {
+    int display = -1;      // 1: display:none, 0: something else, -1: not said
+    int visibility = -1;   // 1: hidden, 0: visible
+};
+using Css = std::map<std::string, Shown>;
+
+constexpr int kCssWidth = 320;   // the screen, for @media
+
+std::string squeeze(const std::string& s) {   // lower case, no spaces
+    std::string out;
+    for (char ch : s)
+        if (!std::isspace((unsigned char)ch)) out += char(std::tolower((unsigned char)ch));
+    return out;
+}
+
+// Does "@media <query>" apply to a 320 px screen? Queries too clever to
+// read (lists, "not") don't: their rules are left out.
+bool media_applies(const std::string& query) {
+    std::string q = squeeze(query);
+    if (q.find(',') != std::string::npos || q.find("not") != std::string::npos) return false;
+    if (q.find("print") != std::string::npos || q.find("speech") != std::string::npos) return false;
+    for (const char* key : {"max-width:", "min-width:"}) {
+        for (size_t at = q.find(key); at != std::string::npos; at = q.find(key, at + 1)) {
+            const char* v = q.c_str() + at + std::strlen(key);
+            char* end = nullptr;
+            double n = std::strtod(v, &end);
+            if (end == v) return false;
+            if (std::strncmp(end, "em", 2) == 0 || std::strncmp(end, "rem", 3) == 0) n *= 16;
+            if (key[1] == 'a' ? kCssWidth > n : kCssWidth < n) return false;
+        }
+    }
+    return true;
+}
+
+bool simple_selector(const std::string& s) {
+    if (s.empty()) return false;
+    int marks = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        char ch = s[i];
+        if (ch == '.' || ch == '#') {
+            if (++marks > 1 || i + 1 == s.size()) return false;
+        } else if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void css_rules(const std::string& css, Css& out, int depth) {
+    size_t i = 0, n = css.size();
+    while (i < n) {
+        size_t ob = css.find_first_of("{;}", i);
+        if (ob == std::string::npos) break;
+        if (css[ob] != '{') {   // "@import ...;", or a stray brace
+            i = ob + 1;
+            continue;
+        }
+        std::string prelude = trim(css.substr(i, ob - i));
+        int d = 1;
+        size_t e = ob + 1;
+        for (; e < n && d; ++e) {
+            if (css[e] == '{') ++d;
+            else if (css[e] == '}') --d;
+        }
+        std::string body = css.substr(ob + 1, (d ? e : e - 1) - ob - 1);
+        i = e;
+        if (!prelude.empty() && prelude[0] == '@') {
+            std::string lp = lower(prelude);
+            if (depth < 4 && ((starts_with(lp, "@media") && media_applies(lp.substr(6))) ||
+                              starts_with(lp, "@supports") || starts_with(lp, "@layer")))
+                css_rules(body, out, depth + 1);
+            continue;
+        }
+        Shown sh;
+        std::string b = squeeze(body);
+        for (size_t p = 0; p < b.size();) {
+            size_t semi = b.find(';', p);
+            if (semi == std::string::npos) semi = b.size();
+            std::string decl = b.substr(p, semi - p);
+            if (starts_with(decl, "display:")) sh.display = starts_with(decl.substr(8), "none") ? 1 : 0;
+            else if (starts_with(decl, "visibility:"))
+                sh.visibility = starts_with(decl.substr(11), "hidden") || starts_with(decl.substr(11), "collapse") ? 1 : 0;
+            p = semi + 1;
+        }
+        if (sh.display < 0 && sh.visibility < 0) continue;
+        for (size_t p = 0; p <= prelude.size();) {
+            size_t comma = prelude.find(',', p);
+            if (comma == std::string::npos) comma = prelude.size();
+            std::string sel = lower(trim(prelude.substr(p, comma - p)));
+            if (simple_selector(sel)) {
+                Shown& o = out[sel];
+                if (sh.display >= 0) o.display = sh.display;
+                if (sh.visibility >= 0) o.visibility = sh.visibility;
+            }
+            p = comma + 1;
+        }
+    }
+}
+
+// Every <style> on the page, read for what it hides.
+Css page_css(const std::string& h) {
+    Css css;
+    std::string all;
+    for (size_t i = 0; i + 6 < h.size();) {
+        size_t o = h.find('<', i);
+        if (o == std::string::npos) break;
+        if (lower(h.substr(o + 1, 5)) != "style") {
+            i = o + 1;
+            continue;
+        }
+        size_t s = h.find('>', o);
+        if (s == std::string::npos) break;
+        size_t e = s;
+        for (e = h.find("</", s); e != std::string::npos; e = h.find("</", e + 2))
+            if (lower(h.substr(e + 2, 5)) == "style") break;
+        if (e == std::string::npos) e = h.size();
+        if (all.size() < 512 * 1024) all += h.substr(s + 1, e - s - 1) + "\n";
+        i = e;
+    }
+    if (all.empty()) return css;
+    std::string clean;   // without comments
+    for (size_t i = 0; i < all.size();) {
+        if (all.compare(i, 2, "/*") == 0) {
+            size_t e = all.find("*/", i + 2);
+            i = e == std::string::npos ? all.size() : e + 2;
+        } else {
+            clean += all[i++];
+        }
+    }
+    css_rules(clean, css, 0);
+    return css;
+}
+
+bool void_element(const std::string& name) {
+    static const char* const v[] = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+                                    "link", "meta", "param", "source", "track", "wbr"};
+    for (auto x : v)
+        if (name == x) return true;
+    return false;
+}
+
+// From just after <name ...>: the position after its matching </name>
+// (same-named elements inside it are counted), or npos if it never closes.
+size_t element_end(const std::string& h, size_t i, const std::string& name) {
+    int depth = 1;
+    for (size_t p = h.find('<', i); p != std::string::npos; p = h.find('<', p + 1)) {
+        bool closing = p + 1 < h.size() && h[p + 1] == '/';
+        size_t s = p + (closing ? 2 : 1);
+        if (s + name.size() > h.size()) break;
+        bool same = true;
+        for (size_t k = 0; k < name.size() && same; ++k)
+            same = char(std::tolower((unsigned char)h[s + k])) == name[k];
+        if (!same) continue;
+        char after = s + name.size() < h.size() ? h[s + name.size()] : '>';
+        if (!(after == '>' || after == '/' || std::isspace((unsigned char)after))) continue;
+        size_t gt = h.find('>', s);
+        if (gt == std::string::npos) return std::string::npos;
+        if (!closing) {
+            if (h[gt - 1] != '/') ++depth;
+        } else if (--depth == 0) {
+            return gt + 1;
+        }
+    }
+    return std::string::npos;
+}
+
+// "5; url=/next" from <meta http-equiv="refresh">.
+void parse_refresh(const std::string& content, Doc& doc) {
+    if (!doc.refresh.empty()) return;
+    std::string l = lower(content);
+    size_t u = l.find("url");
+    if (u == std::string::npos) return;
+    size_t eq = content.find('=', u);
+    if (eq == std::string::npos) return;
+    std::string url = trim(content.substr(eq + 1));
+    if (url.size() >= 2 && (url.front() == '"' || url.front() == '\'')) url = url.substr(1, url.find(url.front(), 1) - 1);
+    if (url.empty()) return;
+    doc.refresh = url;
+    doc.refresh_delay = std::max(0, std::atoi(content.c_str()));
+}
+
+// The best picture address an <img> or <source> names: src, or what a
+// lazy-loading script would have put there, or the first of a srcset.
+std::string image_src(const Attrs& a) {
+    std::string src = a.get("src");
+    if (!src.empty() && !starts_with(src, "data:image/gif") && !starts_with(src, "data:image/svg") &&
+        !starts_with(src, "about:"))
+        return src;
+    for (const char* lazy : {"data-src", "data-lazy-src", "data-original", "data-lazy", "data-url"}) {
+        std::string v = a.get(lazy);
+        if (!v.empty()) return v;
+    }
+    for (const char* set : {"srcset", "data-srcset"}) {
+        std::string v = trim(a.get(set));
+        if (!v.empty()) return v.substr(0, v.find_first_of(" ,"));
+    }
+    return src;
+}
+
+Doc parse_html_as(const std::string& h, bool use_css) {
     Doc doc;
     std::vector<Run> runs;
     Block::Kind kind = Block::Para;
@@ -874,10 +1071,18 @@ Doc parse_html(const std::string& h) {
     int link = -1, strong = 0, code = 0, pre = 0, quote = 0;
     int form = -1;           // the <form> we are in
     int button_link = -2;    // inside a <button>: the link it was before (-2: not in one)
+    int noscript = 0;
     bool first_cell = true, row_header = false;
     std::vector<int> lists;   // 0: <ul>, else the next number of an <ol>
     std::string title, pre_text;
     bool space = true;   // the last thing written was a space (or nothing)
+    size_t chars = 0;    // text on the page, to tell a page that is all script
+    int scripts = 0;
+    bool wants_js = false;   // a <noscript> that asks for JavaScript
+    bool main_seen = false;
+    size_t main_at = 0;      // doc.blocks before the page's <main>
+    Css css;
+    if (use_css) css = page_css(h);
 
     auto flush = [&] {
         trim_runs(runs);
@@ -919,7 +1124,10 @@ Doc parse_html(const std::string& h) {
                 space = false;
             }
         }
-        if (!t.empty()) emit(runs, decode_entities(t), style(), link);
+        if (t.empty()) return;
+        chars += t.size();
+        if (noscript && lower(t).find("javascript") != std::string::npos) wants_js = true;
+        emit(runs, decode_entities(t), style(), link);
     };
     // A form control: in doc.fields, a link to it, and its look as a run.
     auto add_field = [&](Field f, bool show) {
@@ -933,11 +1141,20 @@ Doc parse_html(const std::string& h) {
         doc.fields.push_back(f);
         if (f.shown) {
             if (!space) emit(runs, " ", style(), link);
-            emit(runs, field_text(f), f.type == Field::Submit ? Style::Strong : Style::Code, f.link);
+            emit(runs, field_text(f), f.type == Field::Submit || f.type == Field::File ? Style::Strong : Style::Code,
+                 f.link);
             emit(runs, " ", Style::Body, -1);
             space = true;
         }
         return idx;
+    };
+    // A control that is there but can't be changed (disabled, read-only): its value, greyed.
+    auto fixed = [&](const std::string& value) {
+        if (value.empty()) return;
+        if (!space) emit(runs, " ", style(), link);
+        emit(runs, "[" + value + "]", Style::Muted, link);
+        emit(runs, " ", Style::Body, -1);
+        space = true;
     };
     // The raw text up to </name> (for <textarea> and <select>); i moves past it.
     auto raw_until = [&](const std::string& name, size_t& i) {
@@ -949,6 +1166,68 @@ Doc parse_html(const std::string& h) {
         i = c == std::string::npos ? h.size() : h.find('>', c) + 1;
         if (i == 0) i = h.size();
         return inner;
+    };
+    // Is this element hidden: the hidden attribute, its own style, or the page's style sheet?
+    auto hidden = [&](const std::string& name, const Attrs& a) {
+        if (name == "html" || name == "body" || name == "head") return false;
+        if (a.has("hidden") && lower(a.get("hidden")) != "until-found") return true;
+        if (lower(a.get("aria-hidden")) == "true" && name != "input") return true;
+        if (name == "dialog" && !a.has("open")) return true;
+        std::string st = squeeze(a.get("style"));
+        if (st.find("display:none") != std::string::npos || st.find("visibility:hidden") != std::string::npos) return true;
+        if (css.empty()) return false;
+        Shown sh;
+        auto apply = [&](const std::string& sel) {
+            auto it = css.find(sel);
+            if (it == css.end()) return;
+            if (it->second.display >= 0) sh.display = it->second.display;
+            if (it->second.visibility >= 0) sh.visibility = it->second.visibility;
+        };
+        apply(name);
+        std::string cls = lower(a.get("class"));
+        for (size_t p = 0; p < cls.size();) {
+            size_t e = cls.find_first_of(" \t\n", p);
+            if (e == std::string::npos) e = cls.size();
+            if (e > p) {
+                apply("." + cls.substr(p, e - p));
+                apply(name + "." + cls.substr(p, e - p));
+            }
+            p = e + 1;
+        }
+        std::string id = lower(a.get("id"));
+        if (!id.empty()) {
+            apply("#" + id);
+            apply(name + "#" + id);
+        }
+        // the style attribute wins over the sheet
+        if (st.find("display:") != std::string::npos) sh.display = 0;
+        if (st.find("visibility:visible") != std::string::npos) sh.visibility = 0;
+        return sh.display == 1 || sh.visibility == 1;
+    };
+    // Hidden parts of a form still send their hidden fields (sign-in tokens live there).
+    auto keep_hidden_fields = [&](const std::string& inner) {
+        if (form < 0) return;
+        std::string li = lower(inner);
+        for (size_t p = li.find("<input"); p != std::string::npos; p = li.find("<input", p + 6)) {
+            size_t e = inner.find('>', p);
+            if (e == std::string::npos) break;
+            Attrs a(inner.substr(p + 1, e - p - 1));
+            if (lower(a.get("type")) != "hidden" || a.has("disabled")) continue;
+            Field f;
+            f.type = Field::Hidden;
+            f.name = a.get("name");
+            f.value = a.get("value");
+            add_field(f, false);
+        }
+    };
+    // A line of its own that is one link: a frame, a video, a sound.
+    auto link_line = [&](const std::string& label, const std::string& href) {
+        flush();
+        int idx = int(doc.links.size());
+        doc.links.push_back(href);
+        Block b;
+        b.runs.push_back({label, Style::Body, idx, -1});
+        doc.blocks.push_back(std::move(b));
     };
 
     for (size_t i = 0; i < h.size();) {
@@ -977,7 +1256,7 @@ Doc parse_html(const std::string& h) {
             }
         }
         std::string tag = h.substr(i + 1, e - i - 1);
-        i = e + 1;
+        i = std::min(h.size(), e + 1);
         if (tag.empty() || tag[0] == '!' || tag[0] == '?') continue;
         bool closing = tag[0] == '/';
         size_t ns = closing ? 1 : 0;
@@ -987,76 +1266,143 @@ Doc parse_html(const std::string& h) {
             text("<" + tag + ">");
             continue;
         }
+        const Attrs at(closing ? std::string() : tag);
 
         // elements whose content isn't text to read
+        if (!closing && (name == "script" || name == "style" || name == "template" || name == "svg" ||
+                         name == "title" || name == "math" || name == "canvas")) {
+            if (name == "script") ++scripts;
+            std::string inner = raw_until(name, i);
+            if (name == "title" && title.empty()) title = trim(decode_entities(inner));
+            continue;
+        }
+        // hidden: skipped whole
+        if (!closing && hidden(name, at)) {
+            if (void_element(name) || (!tag.empty() && tag.back() == '/')) continue;
+            size_t end = element_end(h, i, name);
+            if (end != std::string::npos) {
+                keep_hidden_fields(h.substr(i, end - i));
+                i = end;
+                continue;
+            }
+        }
         if (!closing && name == "textarea") {
             Field f;
             f.type = Field::TextArea;
-            f.name = attr(tag, "name");
-            f.label = attr(tag, "placeholder");
+            f.name = at.get("name");
+            f.label = at.get("placeholder");
             std::string v = decode_entities(raw_until(name, i));
             if (!v.empty() && v[0] == '\n') v.erase(0, 1);
             f.value = v;
-            add_field(f, true);
+            if (at.has("disabled")) {
+                fixed(v);
+            } else if (at.has("readonly")) {
+                f.type = Field::Hidden;
+                add_field(f, false);
+                fixed(v);
+            } else {
+                add_field(f, true);
+            }
             continue;
         }
         if (!closing && name == "select") {
             Field f;
             f.type = Field::Select;
-            f.name = attr(tag, "name");
+            f.name = at.get("name");
             std::string inner = raw_until(name, i);
+            std::string li = lower(inner);
             // <option value="v" selected>Label</option>, closing tags optional
-            for (size_t o = lower(inner).find("<option"); o != std::string::npos;) {
+            for (size_t o = li.find("<option"); o != std::string::npos;) {
                 size_t te = inner.find('>', o);
                 if (te == std::string::npos) break;
-                std::string otag = inner.substr(o + 1, te - o - 1);
-                size_t next = lower(inner).find("<option", te);
+                Attrs oa(inner.substr(o + 1, te - o - 1));
+                size_t next = li.find("<option", te);
                 std::string label = inner.substr(te + 1, (next == std::string::npos ? inner.size() : next) - te - 1);
                 size_t lt = label.find('<');
                 if (lt != std::string::npos) label.erase(lt);
                 label = trim(decode_entities(label));
-                std::string v = otag.find("value") != std::string::npos ? attr(otag, "value") : label;
-                if (lower(otag).find("selected") != std::string::npos) f.selected = int(f.options.size());
+                if (label.empty()) label = oa.get("label");
+                std::string v = oa.has("value") ? oa.get("value") : label;
+                if (oa.has("selected")) f.selected = int(f.options.size());
                 f.options.push_back({label, v});
                 o = next;
             }
-            if (!f.options.empty()) add_field(f, true);
+            if (at.has("disabled")) {
+                if (!f.options.empty()) fixed(f.options[size_t(f.selected)].first);
+            } else if (!f.options.empty()) {
+                add_field(f, true);
+            }
             continue;
         }
-        if (!closing && (name == "script" || name == "style" || name == "template" || name == "svg" ||
-                         name == "noscript" || name == "title" || name == "head")) {
-            std::string end = "</" + name;
-            // case-insensitive search for the end tag
-            size_t c;
-            for (c = h.find("</", i); c != std::string::npos; c = h.find("</", c + 2))
-                if (lower(h.substr(c, end.size())) == end) break;
-            if (name == "title" && title.empty())
-                title = trim(decode_entities(h.substr(i, (c == std::string::npos ? h.size() : c) - i)));
-            if (name == "head") {
-                // <title> lives in <head>
-                std::string head = lower(h.substr(i, (c == std::string::npos ? h.size() : c) - i));
-                size_t t0 = head.find("<title");
-                if (t0 != std::string::npos && title.empty()) {
-                    size_t t1 = head.find('>', t0), t2 = head.find("</title", t0);
-                    if (t1 != std::string::npos && t2 != std::string::npos && t2 > t1)
-                        title = trim(decode_entities(h.substr(i + t1 + 1, t2 - t1 - 1)));
-                }
+        if (!closing && (name == "iframe" || name == "frame")) {
+            std::string src = at.get("src");
+            if (name == "iframe") raw_until(name, i);
+            std::string ls = lower(src);
+            bool tiny = (at.has("width") && at.num("width") <= 1) || (at.has("height") && at.num("height") <= 1);
+            if (!src.empty() && !tiny && !starts_with(ls, "about:") && !starts_with(ls, "javascript:")) {
+                std::string label = trim(at.get("title"));
+                if (label.empty()) label = trim(at.get("name"));
+                if (label.empty()) label = short_url(resolve_url("https://", src));
+                link_line("[Frame: " + label + "]", src);
             }
-            i = c == std::string::npos ? h.size() : h.find('>', c) + 1;
-            if (i == 0) i = h.size();
+            continue;
+        }
+        if (!closing && (name == "video" || name == "audio")) {
+            std::string src = at.get("src");
+            bool whole = !(tag.back() == '/');
+            std::string inner = whole ? raw_until(name, i) : "";
+            if (src.empty()) {
+                std::string li = lower(inner);
+                size_t p = li.find("<source");
+                size_t pe = p == std::string::npos ? p : inner.find('>', p);
+                if (pe != std::string::npos) src = Attrs(inner.substr(p + 1, pe - p - 1)).get("src");
+            }
+            std::string label = trim(at.get("title"));
+            if (label.empty()) label = trim(at.get("aria-label"));
+            if (!src.empty() && !starts_with(src, "blob:"))
+                link_line(std::string(name == "video" ? "[Video" : "[Sound") + (label.empty() ? "" : ": " + label) + "]", src);
+            continue;
+        }
+        if (!closing && (name == "embed" || name == "object")) {
+            std::string src = at.get(name == "embed" ? "src" : "data");
+            if (!src.empty() && !starts_with(src, "data:")) link_line("[Embedded: " + short_url(resolve_url("https://", src)) + "]", src);
+            continue;
+        }
+        if (name == "noscript") {
+            noscript = std::max(0, noscript + (closing ? -1 : 1));
+            continue;
+        }
+        if (!closing && name == "base") {
+            if (doc.base.empty()) doc.base = at.get("href");
+            continue;
+        }
+        if (!closing && name == "meta") {
+            if (lower(at.get("http-equiv")) == "refresh") parse_refresh(at.get("content"), doc);
+            continue;
+        }
+        if (!closing && name == "link") {
+            std::string type = lower(at.get("type"));
+            if (doc.feed.empty() && lower(at.get("rel")) == "alternate" &&
+                (type.find("rss") != std::string::npos || type.find("atom") != std::string::npos))
+                doc.feed = at.get("href");
             continue;
         }
 
+        if (!closing && !main_seen && (name == "main" || name == "article" || lower(at.get("role")) == "main")) {
+            main_seen = true;
+            flush();
+            main_at = doc.blocks.size();
+        }
         if (!closing) {
-            std::string id = attr(tag, "id");
-            if (id.empty() && name == "a") id = attr(tag, "name");
+            std::string id = at.get("id");
+            if (id.empty() && name == "a") id = at.get("name");
             if (!id.empty()) doc.anchors.emplace(id, doc.blocks.size() + (has_text(runs) ? 1 : 0));
         }
 
         static const char* const blocks[] = {"p", "div", "section", "article", "main", "header", "footer", "nav",
                                              "aside", "fieldset", "figure", "figcaption", "details",
-                                             "summary", "dl", "dt", "dd", "address", "center", "body", "html",
-                                             "caption", "legend", "label"};
+                                             "dl", "address", "center", "body", "html", "head",
+                                             "caption", "legend", "label", "hgroup", "search", "dialog"};
         bool is_block = std::find_if(std::begin(blocks), std::end(blocks),
                                      [&](const char* b) { return name == b; }) != std::end(blocks);
 
@@ -1069,6 +1415,12 @@ Doc parse_html(const std::string& h) {
         } else if (is_block) {
             if (kind != Block::Item || closing) flush();
             else if (has_text(runs)) flush();
+        } else if (name == "dt" || name == "summary") {
+            flush();
+            strong += closing ? -1 : 1;
+        } else if (name == "dd") {
+            flush();
+            if (!closing) level = 1;
         } else if (name == "br") {
             if (pre) pre_text += '\n';
             else {
@@ -1088,7 +1440,7 @@ Doc parse_html(const std::string& h) {
             if (closing) {
                 if (!lists.empty()) lists.pop_back();
             } else {
-                lists.push_back(name == "ol" ? 1 : 0);
+                lists.push_back(name == "ol" ? std::max(1, at.has("start") ? at.num("start") : 1) : 0);
             }
         } else if (name == "li") {
             flush();
@@ -1104,7 +1456,7 @@ Doc parse_html(const std::string& h) {
             flush();
             quote += closing ? -1 : 1;
             if (quote < 0) quote = 0;
-        } else if (name == "pre") {
+        } else if (name == "pre" || name == "listing" || name == "xmp") {
             flush();
             if (!closing) {
                 pre = 1;
@@ -1117,6 +1469,7 @@ Doc parse_html(const std::string& h) {
                 b.kind = Block::Pre;
                 b.code = true;
                 b.runs.push_back({expand_tabs(pre_text), Style::Pre, -1});
+                chars += pre_text.size();
                 if (!pre_text.empty()) doc.blocks.push_back(std::move(b));
                 pre_text.clear();
             }
@@ -1148,7 +1501,7 @@ Doc parse_html(const std::string& h) {
         } else if (name == "a") {
             if (closing) link = -1;
             else {
-                std::string href = attr(tag, "href");
+                std::string href = at.get("href");
                 // links side by side with nothing between them (CSS spaces them): a space
                 if (!space && !runs.empty() && runs.back().link >= 0) {
                     emit(runs, " ", Style::Body, -1);
@@ -1159,17 +1512,32 @@ Doc parse_html(const std::string& h) {
                     doc.links.push_back(href);
                 }
             }
-        } else if (name == "b" || name == "strong") {
+        } else if (name == "area" && !closing) {   // a picture map: its places as links
+            std::string href = at.get("href"), alt = trim(at.get("alt"));
+            if (!href.empty() && !alt.empty()) {
+                int idx = int(doc.links.size());
+                doc.links.push_back(href);
+                if (!space) emit(runs, " ", style(), -1);
+                emit(runs, alt, style(), idx);
+                emit(runs, " ", Style::Body, -1);
+                space = true;
+            }
+        } else if (name == "b" || name == "strong" || name == "mark") {
             strong += closing ? -1 : 1;
         } else if (name == "code" || name == "kbd" || name == "tt" || name == "samp") {
             if (!pre) code += closing ? -1 : 1;
+        } else if (name == "q") {
+            text("\"");
         } else if (name == "img" && !closing) {
-            std::string alt = trim(attr(tag, "alt"));
-            std::string src = attr(tag, "src");
-            if (src.empty() || starts_with(src, "data:image/gif")) src = attr(tag, "data-src");   // lazy loading
+            std::string alt = trim(at.get("alt"));
+            std::string src = image_src(at);
+            // the same picture twice (a lazy one and its <noscript> copy): once
+            bool again = false;
+            for (size_t k = doc.images.size(); k > 0 && k + 3 > doc.images.size(); --k)
+                if (doc.images[k - 1].src == src) again = true;
+            if (again) continue;
             if (!space) emit(runs, " ", style(), link);
-            emit_image(doc, runs, src, alt, std::atoi(attr(tag, "width").c_str()),
-                       std::atoi(attr(tag, "height").c_str()), link, false);
+            emit_image(doc, runs, src, alt, at.num("width"), at.num("height"), link, false);
             if (!alt.empty()) emit(runs, " ", style(), link);
             space = true;
         } else if (name == "form") {
@@ -1178,39 +1546,69 @@ Doc parse_html(const std::string& h) {
                 form = -1;
             } else {
                 Form f;
-                f.action = attr(tag, "action");
-                f.post = lower(attr(tag, "method")) == "post";
+                f.action = at.get("action");
+                f.post = lower(at.get("method")) == "post";
+                f.multipart = lower(at.get("enctype")).find("multipart") != std::string::npos;
                 form = int(doc.forms.size());
                 doc.forms.push_back(f);
             }
         } else if (name == "input" && !closing) {
-            std::string type = lower(attr(tag, "type"));
+            std::string type = lower(at.get("type"));
             Field f;
-            f.name = attr(tag, "name");
-            f.value = attr(tag, "value");
+            f.name = at.get("name");
+            f.value = at.get("value");
+            bool disabled = at.has("disabled");
             if (type == "hidden") {
+                if (disabled) continue;
                 f.type = Field::Hidden;
             } else if (type == "submit" || type == "image") {
                 f.type = Field::Submit;
-                f.label = !f.value.empty() ? f.value : type == "image" ? trim(attr(tag, "alt")) : "";
+                f.label = !f.value.empty() ? f.value : type == "image" ? trim(at.get("alt")) : "";
                 if (f.label.empty()) f.label = "Submit";
+                if (disabled) {
+                    fixed(f.label);
+                    continue;
+                }
             } else if (type == "checkbox" || type == "radio") {
                 f.type = type == "checkbox" ? Field::Checkbox : Field::Radio;
-                if (f.value.empty()) f.value = "on";
-                f.checked = lower(tag).find("checked") != std::string::npos;
+                if (f.value.empty() && !at.has("value")) f.value = "on";
+                f.checked = at.has("checked");
+                if (disabled) {
+                    if (!space) emit(runs, " ", style(), link);
+                    emit(runs, field_text(f), Style::Muted, link);
+                    emit(runs, " ", Style::Body, -1);
+                    space = true;
+                    continue;
+                }
             } else if (type == "password") {
                 f.type = Field::Password;
-            } else if (type == "button" || type == "reset" || type == "file") {
+                if (disabled) continue;
+            } else if (type == "file") {
+                if (disabled) continue;
+                f.type = Field::File;
+                f.value.clear();
+            } else if (type == "button" || type == "reset") {
                 if (!f.value.empty()) emit(runs, "[" + f.value + "] ", Style::Muted, link);
                 continue;
             } else {   // text, search, email, url, number, tel, date...
                 f.type = Field::Text;
-                f.label = attr(tag, "placeholder");
-                if (f.label.empty()) f.label = attr(tag, "aria-label");
+                f.label = at.get("placeholder");
+                if (f.label.empty()) f.label = at.get("aria-label");
+                if (f.label.empty()) f.label = at.get("title");
+                if (disabled) {
+                    fixed(f.value);
+                    continue;
+                }
+                if (at.has("readonly")) {   // sent as it is, but not yours to change
+                    f.type = Field::Hidden;
+                    add_field(f, false);
+                    fixed(f.value);
+                    continue;
+                }
             }
             add_field(f, true);
         } else if (name == "button") {
-            std::string type = lower(attr(tag, "type"));
+            std::string type = lower(at.get("type"));
             if (closing) {
                 if (button_link != -2) {
                     emit(runs, " ]", Style::Strong, link);
@@ -1218,11 +1616,11 @@ Doc parse_html(const std::string& h) {
                     link = button_link;
                     button_link = -2;
                 }
-            } else if (type.empty() || type == "submit") {
+            } else if ((type.empty() || type == "submit") && !at.has("disabled") && button_link == -2) {
                 Field f;
                 f.type = Field::Submit;
-                f.name = attr(tag, "name");
-                f.value = attr(tag, "value");
+                f.name = at.get("name");
+                f.value = at.get("value");
                 f.label = f.value.empty() ? "Submit" : f.value;
                 int idx = add_field(f, false);
                 button_link = link;
@@ -1238,8 +1636,393 @@ Doc parse_html(const std::string& h) {
     flush();
     doc.title = title;
     std::string t = doc.title;
+    // Pictures become blocks of their own in finish(): find the main block again by counting text blocks.
+    Block marker;
+    marker.kind = Block::Rule;
+    marker.level = -77;
+    if (main_seen && main_at > 0 && main_at < doc.blocks.size()) doc.blocks.insert(doc.blocks.begin() + long(main_at), marker);
+    finish(doc);
+    for (size_t bi = 0; bi < doc.blocks.size(); ++bi)
+        if (doc.blocks[bi].kind == Block::Rule && doc.blocks[bi].level == -77) {
+            doc.blocks.erase(doc.blocks.begin() + long(bi));
+            for (auto& a : doc.anchors)
+                if (a.second > bi) --a.second;
+            doc.main_block = bi;
+            break;
+        }
+    if (!t.empty()) doc.title = fold(t);
+    // Nearly nothing to read on a page with scripts: JavaScript draws it. (A
+    // page with a form or a few links is a page, however short. So is one with a
+    // sentence to read: example.com is 170 characters and an analytics script.)
+    bool thin = chars < 120 && doc.fields.empty() && doc.images.empty() && doc.links.size() < 4;
+    doc.needs_js = scripts > 0 && doc.refresh.empty() && (thin || (wants_js && chars < 1200 && doc.links.size() < 8));
+    return doc;
+}
+
+size_t text_size(const Doc& d) {
+    size_t n = 0;
+    for (auto& b : d.blocks)
+        for (auto& r : b.runs) n += r.text.size();
+    return n;
+}
+
+}  // namespace
+
+Doc parse_html(const std::string& h) {
+    Doc doc = parse_html_as(h, true);
+    // A style sheet read too simply can hide the page itself (a menu the
+    // page opens in a way this can't see). Then show everything.
+    if (text_size(doc) < 200 && doc.fields.empty()) {
+        Doc all = parse_html_as(h, false);
+        if (text_size(all) > text_size(doc) + 100) return all;
+    }
+    return doc;
+}
+
+// ---- feeds -----------------------------------------------------------------------
+
+namespace {
+
+// The inside of the first <name ...>...</name> in s from `from` (not past
+// `to`), with CDATA unwrapped and entities decoded. open: the tag itself.
+bool xml_element(const std::string& s, const std::string& name, size_t from, size_t to, std::string& inner,
+                 std::string* open = nullptr) {
+    for (size_t p = s.find("<" + name, from); p != std::string::npos && p < to; p = s.find("<" + name, p + 1)) {
+        char after = p + 1 + name.size() < s.size() ? s[p + 1 + name.size()] : '>';
+        if (!(after == '>' || after == '/' || std::isspace((unsigned char)after))) continue;
+        size_t gt = s.find('>', p);
+        if (gt == std::string::npos || gt > to) return false;
+        if (open) *open = s.substr(p + 1, gt - p - 1);
+        if (s[gt - 1] == '/') {
+            inner.clear();
+            return true;
+        }
+        size_t e = s.find("</" + name, gt);
+        if (e == std::string::npos || e > to) e = to;
+        std::string v = trim(s.substr(gt + 1, e - gt - 1));
+        if (starts_with(v, "<![CDATA[")) {
+            size_t c = v.rfind("]]>");
+            inner = v.substr(9, (c == std::string::npos ? v.size() : c) - 9);
+        } else {
+            inner = decode_entities(v);
+        }
+        return true;
+    }
+    return false;
+}
+
+// A story's HTML as a few plain lines.
+std::string plain_summary(const std::string& html, size_t max) {
+    Doc d = parse_html_as(html, false);
+    std::string out;
+    for (auto& b : d.blocks) {
+        if (b.kind == Block::Image) continue;
+        std::string t = trim(runs_text(b.runs));
+        if (t.empty()) continue;
+        if (!out.empty()) out += ' ';
+        out += t;
+        if (out.size() > max) break;
+    }
+    if (out.size() > max) {
+        size_t cut = max;
+        while (cut > 0 && (uint8_t(out[cut]) & 0xC0) == 0x80) --cut;   // not inside a character
+        size_t sp = out.rfind(' ', cut);
+        out.erase(sp == std::string::npos || sp < max / 2 ? cut : sp);
+        out += "\xE2\x80\xA6";
+    }
+    return out;
+}
+
+}  // namespace
+
+Doc parse_feed(const std::string& xml) {
+    Doc doc;
+    bool atom = xml.find("<entry") != std::string::npos && xml.find("<item") == std::string::npos;
+    const std::string item = atom ? "entry" : "item";
+    size_t first = xml.find("<" + item);
+    size_t head_end = first == std::string::npos ? xml.size() : first;
+    std::string v;
+    if (xml_element(xml, "title", 0, head_end, v)) doc.title = trim(plain_summary(v, 200));
+    {
+        Block b;
+        b.kind = Block::Heading;
+        b.level = 1;
+        b.runs.push_back({doc.title.empty() ? "Feed" : doc.title, Style::H1, -1, -1});
+        doc.blocks.push_back(std::move(b));
+    }
+    if (xml_element(xml, atom ? "subtitle" : "description", 0, head_end, v) && !trim(v).empty()) {
+        Block b;
+        b.runs.push_back({plain_summary(v, 300), Style::Muted, -1, -1});
+        if (!b.runs[0].text.empty()) doc.blocks.push_back(std::move(b));
+    }
+    int n = 0;
+    for (size_t p = first; p != std::string::npos && n < 200; ++n) {
+        size_t end = xml.find("</" + item, p);
+        if (end == std::string::npos) end = xml.size();
+        std::string title, url, date, body;
+        xml_element(xml, "title", p, end, title);
+        if (atom) {
+            // <link rel="alternate" href="..."/>: the story (other rels are the feed itself, comments...)
+            for (size_t l = xml.find("<link", p); l != std::string::npos && l < end; l = xml.find("<link", l + 1)) {
+                size_t gt = xml.find('>', l);
+                if (gt == std::string::npos) break;
+                Attrs a(xml.substr(l + 1, gt - l - 1));
+                std::string rel = lower(a.get("rel"));
+                if (rel.empty() || rel == "alternate") {
+                    url = a.get("href");
+                    break;
+                }
+                if (url.empty()) url = a.get("href");
+            }
+        } else if (!xml_element(xml, "link", p, end, url) || trim(url).empty()) {
+            xml_element(xml, "guid", p, end, url);
+            if (url.find("://") == std::string::npos) url.clear();
+        }
+        for (const char* d : {"pubDate", "updated", "published", "dc:date"})
+            if (date.empty()) xml_element(xml, d, p, end, date);
+        for (const char* d : {"description", "summary", "content:encoded", "content"})
+            if (trim(body).empty()) xml_element(xml, d, p, end, body);
+        title = trim(plain_summary(title, 200));
+        url = trim(url);
+        if (title.empty()) title = url.empty() ? "(untitled)" : short_url(url);
+        Block hb;
+        hb.kind = Block::Heading;
+        hb.level = 3;
+        int link = -1;
+        if (!url.empty()) {
+            link = int(doc.links.size());
+            doc.links.push_back(url);
+        }
+        hb.runs.push_back({title, Style::H3, link, -1});
+        doc.blocks.push_back(std::move(hb));
+        date = trim(date);
+        // "Tue, 03 Jun 2025 09:00:00 +0000" -> "Tue, 03 Jun 2025"; "2025-06-03T09:00:00Z" -> "2025-06-03"
+        size_t tcut = date.find('T');
+        if (tcut == 10) date.erase(tcut);
+        else if (date.size() > 16 && date[3] == ',') date.erase(16);
+        std::string sum = plain_summary(body, 280);
+        if (!date.empty()) {
+            Block b;
+            b.runs.push_back({trim(date), Style::Muted, -1, -1});
+            doc.blocks.push_back(std::move(b));
+        }
+        if (!sum.empty()) {
+            Block b;
+            b.runs.push_back({sum, Style::Body, -1, -1});
+            doc.blocks.push_back(std::move(b));
+        }
+        p = xml.find("<" + item, end);
+    }
+    if (n == 0) {
+        Block b;
+        b.runs.push_back({"This feed has no stories.", Style::Muted, -1, -1});
+        doc.blocks.push_back(std::move(b));
+    }
+    std::string t = doc.title;
     finish(doc);
     if (!t.empty()) doc.title = fold(t);
+    return doc;
+}
+
+// ---- Reddit ----------------------------------------------------------------------
+
+namespace {
+
+// The blocks of a piece of the page's HTML (a post's text, a comment), added
+// to doc `level` steps in.
+void append_html(Doc& doc, const std::string& html, int level) {
+    Doc part = parse_html_as(html, false);
+    int link0 = int(doc.links.size()), image0 = int(doc.images.size());
+    for (auto& l : part.links) doc.links.push_back(l);
+    for (auto im : part.images) {
+        if (im.link >= 0) im.link += link0;
+        doc.images.push_back(im);
+    }
+    for (auto& b : part.blocks) {
+        if (b.kind == Block::Heading) {   // a heading in a comment is not a heading of the page
+            b.kind = Block::Para;
+            for (auto& r : b.runs) r.style = Style::Strong;
+            b.level = 0;
+        }
+        if (b.kind != Block::Row && b.kind != Block::Rule) b.level += level;
+        if (b.image >= 0) b.image += image0;
+        for (auto& r : b.runs)
+            if (r.link >= 0) r.link += link0;
+        doc.blocks.push_back(std::move(b));
+    }
+}
+
+// "2026-12-05T01:30:30.210000+0000" -> "2026-12-05".
+std::string reddit_day(const std::string& stamp) { return stamp.size() >= 10 && stamp[4] == '-' ? stamp.substr(0, 10) : ""; }
+
+std::string counted(const std::string& n, const char* one, const char* many) {
+    if (n.empty()) return "";
+    return n + " " + (n == "1" ? one : many);
+}
+
+// "a · b · c" from the parts that aren't empty.
+std::string dotted(std::initializer_list<std::string> parts) {
+    std::string out;
+    for (auto& p : parts) {
+        if (p.empty()) continue;
+        if (!out.empty()) out += "  \xC2\xB7  ";
+        out += p;
+    }
+    return out;
+}
+
+void add_para(Doc& doc, const std::string& text, Style style, int level, const std::string& href = "") {
+    if (blank(text)) return;
+    Block b;
+    b.level = level;
+    int link = -1;
+    if (!href.empty()) {
+        link = int(doc.links.size());
+        doc.links.push_back(href);
+    }
+    b.runs.push_back({text, style, link, -1});
+    doc.blocks.push_back(std::move(b));
+}
+
+// The inside of the first <name ...> element at or after `from` (before `to`).
+bool inner_of(const std::string& h, const std::string& name, size_t from, size_t to, std::string& inner) {
+    size_t p = h.find("<" + name, from);
+    if (p == std::string::npos || p >= to) return false;
+    size_t gt = h.find('>', p);
+    if (gt == std::string::npos) return false;
+    size_t end = element_end(h, gt + 1, name);
+    if (end == std::string::npos) return false;
+    size_t close = h.rfind("</", end);
+    inner = h.substr(gt + 1, close - gt - 1);
+    return true;
+}
+
+}  // namespace
+
+Doc parse_reddit(const std::string& h) {
+    const std::string kPost = "<shreddit-post ", kComment = "<shreddit-comment ";
+    size_t first_post = h.find(kPost), first_comment = h.find(kComment);
+    if (first_post == std::string::npos && first_comment == std::string::npos) return parse_html(h);
+    Doc doc;
+    size_t t0 = h.find("<title");
+    if (t0 != std::string::npos) {
+        size_t t1 = h.find('>', t0), t2 = h.find("</title", t0);
+        if (t1 != std::string::npos && t2 != std::string::npos && t2 > t1)
+            doc.title = trim(decode_entities(h.substr(t1 + 1, t2 - t1 - 1)));
+    }
+    // Without its scripts every page is called "Reddit - The heart of the internet": the post or the
+    // subreddit says more (set below, once they are known).
+    bool own_title = !doc.title.empty() && !starts_with(doc.title, "Reddit - ");
+    if (!own_title) doc.title = "Reddit";
+    std::string title = doc.title, first_sub;
+    bool one_sub = true;
+    bool thread = first_comment != std::string::npos;   // a post with its comments, not a list of posts
+    int posts = 0;
+    for (size_t p = first_post; p != std::string::npos; p = h.find(kPost, p + 1)) {
+        size_t gt = h.find('>', p);
+        if (gt == std::string::npos) break;
+        Attrs a(h.substr(p + 1, gt - p - 1));
+        size_t end = element_end(h, gt + 1, "shreddit-post");
+        if (end == std::string::npos) end = h.find(kPost, gt);
+        if (end == std::string::npos) end = h.size();
+        std::string name = a.get("post-title"), link = a.get("permalink"), where = a.get("content-href");
+        if (name.empty()) continue;
+        bool whole = thread && posts == 0;   // the post the page is about: all of its text
+        std::string sub = a.get("subreddit-prefixed-name");
+        if (posts == 0) first_sub = sub;
+        else if (sub != first_sub) one_sub = false;
+        if (whole && !own_title) title = name + (sub.empty() ? "" : " : " + sub);
+        ++posts;
+        Block hb;
+        hb.kind = Block::Heading;
+        hb.level = whole ? 1 : 3;
+        int li = -1;
+        if (!whole && !link.empty()) {
+            li = int(doc.links.size());
+            doc.links.push_back(link);
+        }
+        hb.runs.push_back({name, whole ? Style::H1 : Style::H3, li, -1});
+        doc.blocks.push_back(std::move(hb));
+        std::string author = a.get("author");
+        add_para(doc, dotted({a.get("subreddit-prefixed-name"), author.empty() ? "" : "u/" + author,
+                              counted(a.get("score"), "point", "points"),
+                              counted(a.get("comment-count"), "comment", "comments"),
+                              reddit_day(a.get("created-timestamp"))}),
+                 Style::Muted, 0);
+        // What the post links to, when that isn't the post itself: a picture is shown, anything else is a link.
+        if (!where.empty() && where.find(link.empty() ? "\x01" : link) == std::string::npos) {
+            if (image_by_name(where)) {
+                Block ib;
+                ib.kind = Block::Image;
+                ib.image = int(doc.images.size());
+                doc.images.push_back({where, "", 0, 0, -1});
+                ib.runs.push_back({"", Style::Muted, -1, -1});
+                doc.blocks.push_back(std::move(ib));
+            } else {
+                std::string domain = a.get("domain"), kind = a.get("post-type");
+                add_para(doc, kind == "gallery" || where.find("/gallery/") != std::string::npos ? "[Pictures]"
+                              : kind == "video" ? "[Video]" : domain.empty() ? short_url(where) : domain,
+                         Style::Body, 0, where);
+            }
+        }
+        std::string body;
+        if (inner_of(h, "shreddit-post-text-body", gt, end, body)) {
+            // Buttons are the site's own (unfold, share): nothing to press here.
+            std::string lb = lower(body);
+            for (size_t bt = lb.find("<button"); bt != std::string::npos; bt = lb.find("<button", bt)) {
+                size_t be = lb.find("</button", bt);
+                be = be == std::string::npos ? body.size() : std::min(body.size(), lb.find('>', be) + 1);
+                body.erase(bt, be - bt);
+                lb.erase(bt, be - bt);
+            }
+            // "Read more" is the button that unfolds a long post: here it is all there already
+            for (size_t rm = body.find("Read more"); rm != std::string::npos; rm = body.find("Read more", rm)) body.erase(rm, 9);
+            if (whole) append_html(doc, body, 0);
+            else add_para(doc, plain_summary(body, 240), Style::Body, 0);
+        }
+    }
+    if (thread) {
+        Block hb;
+        hb.kind = Block::Heading;
+        hb.level = 2;
+        hb.runs.push_back({"Comments", Style::H2, -1, -1});
+        doc.blocks.push_back(std::move(hb));
+        for (size_t p = first_comment; p != std::string::npos;) {
+            size_t gt = h.find('>', p);
+            if (gt == std::string::npos) break;
+            size_t next = h.find(kComment, gt);
+            size_t to = next == std::string::npos ? h.size() : next;
+            Attrs a(h.substr(p + 1, gt - p - 1));
+            int depth = std::min(5, std::max(0, a.num("depth")));
+            std::string author = a.get("author");
+            add_para(doc, dotted({author.empty() ? "[deleted]" : "u/" + author, counted(a.get("score"), "point", "points"),
+                                  reddit_day(a.get("created"))}),
+                     Style::Muted, depth);
+            // its text: the element put in the comment's "comment" slot
+            size_t slot = h.find("slot=\"comment\"", gt);
+            if (slot != std::string::npos && slot < to) {
+                size_t open = h.rfind('<', slot), ogt = h.find('>', slot);
+                size_t ne = open == std::string::npos ? open : h.find_first_of(" \t\r\n>", open);
+                if (open != std::string::npos && ogt != std::string::npos && ne != std::string::npos) {
+                    std::string tag = lower(h.substr(open + 1, ne - open - 1));
+                    size_t end = element_end(h, ogt + 1, tag);
+                    if (end == std::string::npos || end > to) end = to;
+                    append_html(doc, h.substr(ogt + 1, end - ogt - 1), depth);
+                }
+            }
+            p = next;
+        }
+    }
+    // The browser fetched the first parts of the list with the page, and marks that there is more.
+    if (h.find("<zs-more>") != std::string::npos && (posts > 0 || thread)) {
+        Block rule;
+        rule.kind = Block::Rule;
+        doc.blocks.push_back(rule);
+        add_para(doc, thread ? "More comments" : "More posts", Style::Strong, 0, "zs-more:");
+    }
+    if (!own_title && !thread && posts > 0 && one_sub && !first_sub.empty()) title = first_sub;
+    finish(doc);
+    doc.title = fold(title);
     return doc;
 }
 
@@ -1275,6 +2058,19 @@ std::string decode_entities(const std::string& s) {
         {"bdquo", 0x201E}, {"dagger", 0x2020}, {"permil", 0x2030}, {"lsaquo", 0x2039}, {"rsaquo", 0x203A},
         {"ensp", 0x2002}, {"emsp", 0x2003}, {"thinsp", 0x2009}, {"zwnj", 0x200C}, {"zwj", 0x200D},
         {"uarr", 0x2191}, {"darr", 0x2193}, {"harr", 0x2194}, {"minus", 0x2212}, {"check", 0x2713},
+        {"rArr", 0x21D2}, {"lArr", 0x21D0}, {"hArr", 0x21D4}, {"le", 0x2264}, {"ge", 0x2265}, {"ne", 0x2260},
+        {"asymp", 0x2248}, {"infin", 0x221E}, {"radic", 0x221A}, {"prime", 0x2032}, {"Prime", 0x2033},
+        {"frasl", 0x2044}, {"sdot", 0x22C5}, {"lowast", 0x2217}, {"Dagger", 0x2021}, {"circ", 0x2C6},
+        {"tilde", 0x2DC}, {"OElig", 0x152}, {"oelig", 0x153}, {"Scaron", 0x160}, {"scaron", 0x161},
+        {"Yuml", 0x178}, {"fnof", 0x192}, {"lrm", 0x200E}, {"rlm", 0x200F}, {"star", 0x2606}, {"starf", 0x2605},
+        {"hyphen", 0x2010}, {"dash", 0x2010}, {"nbsp", 0xA0}, {"NewLine", '\n'}, {"Tab", ' '}, {"colon", ':'},
+        {"comma", ','}, {"period", '.'}, {"excl", '!'}, {"quest", '?'}, {"num", '#'}, {"percnt", '%'},
+        {"lpar", '('}, {"rpar", ')'}, {"lsqb", '['}, {"rsqb", ']'}, {"lbrace", '{'}, {"rbrace", '}'},
+        {"sol", '/'}, {"bsol", '\\'}, {"vert", '|'}, {"equals", '='}, {"plus", '+'}, {"ast", '*'},
+        {"commat", '@'}, {"dollar", '$'}, {"semi", ';'}, {"lowbar", '_'}, {"grave", '`'}, {"Hat", '^'},
+        {"alpha", 0x3B1}, {"beta", 0x3B2}, {"gamma", 0x3B3}, {"delta", 0x3B4}, {"epsilon", 0x3B5},
+        {"lambda", 0x3BB}, {"mu", 0x3BC}, {"pi", 0x3C0}, {"sigma", 0x3C3}, {"tau", 0x3C4}, {"phi", 0x3C6},
+        {"omega", 0x3C9}, {"theta", 0x3B8}, {"Delta", 0x394}, {"Omega", 0x3A9}, {"Sigma", 0x3A3}, {"Pi", 0x3A0},
         // the rest of Latin-1, which the font has
         {"iexcl", 0xA1}, {"cent", 0xA2}, {"pound", 0xA3}, {"curren", 0xA4}, {"yen", 0xA5}, {"brvbar", 0xA6},
         {"sect", 0xA7}, {"uml", 0xA8}, {"ordf", 0xAA}, {"not", 0xAC}, {"shy", 0xAD}, {"macr", 0xAF}, {"plusmn", 0xB1},
@@ -1369,6 +2165,12 @@ std::string field_text(const Field& f) {
             for (char ch : l) o += ch == ' ' ? nb : std::string(1, ch);
             return fold("[" + o + nb + "v]");
         }
+        case Field::File: {
+            std::string l = f.value.empty() ? "Choose a file" : f.value.substr(f.value.rfind('/') + 1);
+            std::string o;
+            for (char ch : l) o += ch == ' ' ? nb : std::string(1, ch);
+            return fold("[" + nb + o + nb + "]");
+        }
         case Field::Hidden: break;
     }
     return "";
@@ -1437,10 +2239,16 @@ Submission submit_form(const Doc& doc, int form, int submitter, const std::strin
                 break;
             }
     std::string q;
-    auto add = [&](const std::string& n, const std::string& v) {
+    auto add = [&](const std::string& n, const std::string& v, bool file = false) {
         if (n.empty()) return;
+        if (file && fm.post && fm.multipart) {
+            if (!v.empty()) s.parts.push_back({n, v, true});
+            return;
+        }
+        std::string value = file ? v.substr(v.rfind('/') + 1) : v;   // not multipart: only the file's name goes
+        s.parts.push_back({n, value, false});
         if (!q.empty()) q += '&';
-        q += form_encode(n) + "=" + form_encode(v);
+        q += form_encode(n) + "=" + form_encode(value);
     };
     for (size_t i = 0; i < doc.fields.size(); ++i) {
         const Field& f = doc.fields[i];
@@ -1456,6 +2264,7 @@ Submission submit_form(const Doc& doc, int form, int submitter, const std::strin
             case Field::Select:
                 if (!f.options.empty()) add(f.name, f.options[size_t(f.selected)].second);
                 break;
+            case Field::File: add(f.name, f.value, true); break;
             default: add(f.name, f.value); break;
         }
     }
@@ -1465,6 +2274,7 @@ Submission submit_form(const Doc& doc, int form, int submitter, const std::strin
     split_fragment(url);
     if (fm.post) {
         s.is_post = true;
+        s.multipart = fm.multipart;
         s.post = q;
         s.url = url;
     } else {
@@ -1888,6 +2698,21 @@ std::string resolve_url(const std::string& base, const std::string& ref_in) {
 
 std::string rewrite_url(const std::string& url) {
     Url u = parse_url(url);
+    // Wikipedia: its mobile layout. The desktop page puts about 100 language
+    // links (a drop-down its style sheet hides) between the title and the
+    // article; with useformat=mobile the article and its first picture come
+    // straight after the title. en.m.wikipedia.org now redirects to the desktop
+    // page, so the parameter goes on the main address.
+    const std::string wp = ".wikipedia.org";
+    if ((u.scheme == "https" || u.scheme == "http") && u.host.size() > wp.size() &&
+        u.host.compare(u.host.size() - wp.size(), wp.size(), wp) == 0 && u.path.compare(0, 6, "/wiki/") == 0 &&
+        u.query.find("useformat=") == std::string::npos) {
+        std::string host = u.host;
+        size_t m = host.find(".m.wikipedia.org");
+        if (m != std::string::npos) host.erase(m, 2);
+        return "https://" + host + u.path + "?" + (u.query.empty() ? "" : u.query + "&") + "useformat=mobile" +
+               (u.frag.empty() ? "" : "#" + u.frag);
+    }
     if ((u.scheme != "https" && u.scheme != "http") || (u.host != "github.com" && u.host != "www.github.com"))
         return url;
     std::vector<std::string> seg;
@@ -1952,9 +2777,66 @@ std::string short_url(const std::string& url) {
     return s;
 }
 
+bool media_by_name(const std::string& url) {
+    static const char* const exts[] = {"mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "mp4", "m4v",
+                                       "mkv", "webm", "mov", "avi", "ogv", "m3u8", "m3u", "pls"};
+    std::string e = extension(url);
+    for (auto x : exts)
+        if (e == x) return true;
+    return false;
+}
+
+std::string download_name(const std::string& url, const std::string& content_type) {
+    Url u = parse_url(url);
+    std::string raw = u.path.substr(u.path.rfind('/') == std::string::npos ? 0 : u.path.rfind('/') + 1), name;
+    for (size_t i = 0; i < raw.size(); ++i) {   // %20 and friends
+        if (raw[i] == '%' && i + 2 < raw.size() && std::isxdigit((unsigned char)raw[i + 1]) &&
+            std::isxdigit((unsigned char)raw[i + 2])) {
+            name += char(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            name += raw[i];
+        }
+    }
+    for (auto& ch : name)
+        if (ch == '/' || ch == '\\' || uint8_t(ch) < 0x20 || ch == 0x7F) ch = '_';
+    while (!name.empty() && (name[0] == '.' || name[0] == ' ' || name[0] == '-')) name.erase(0, 1);
+    if (name.size() > 120) name.erase(0, name.size() - 120);
+    if (name.empty()) name = "download";
+    if (name.find('.') == std::string::npos) {
+        std::string ct = lower(content_type);
+        static const char* const types[][2] = {
+            {"html", ".html"}, {"pdf", ".pdf"}, {"png", ".png"}, {"jpeg", ".jpg"}, {"gif", ".gif"},
+            {"webp", ".webp"}, {"svg", ".svg"}, {"zip", ".zip"}, {"json", ".json"}, {"mpeg", ".mp3"},
+            {"mp4", ".mp4"}, {"markdown", ".md"}, {"xml", ".xml"}, {"text/plain", ".txt"}};
+        for (auto& t : types)
+            if (ct.find(t[0]) != std::string::npos) {
+                name += t[1];
+                break;
+            }
+    }
+    return name;
+}
+
 bool image_by_name(const std::string& url) {
     std::string e = extension(url);
     return e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "bmp";
+}
+
+size_t search_results_start(const Doc& doc, const std::string& url) {
+    Url u = parse_url(url);
+    bool lite = u.host == "lite.duckduckgo.com" || u.host == "html.duckduckgo.com" ||
+                ((u.host == "duckduckgo.com" || u.host == "www.duckduckgo.com") &&
+                 (u.path.compare(0, 5, "/lite") == 0 || u.path.compare(0, 5, "/html") == 0));
+    if (!lite) return 0;
+    for (size_t i = 0; i < doc.blocks.size(); ++i) {
+        std::string t;
+        for (const Run& r : doc.blocks[i].runs) t += r.text;
+        t = trim(t);
+        if (t.compare(0, 11, "Zero-click ") == 0 || (t.size() > 2 && t[0] == '1' && t[1] == '.' && t[2] == ' '))
+            return i;
+    }
+    return 0;
 }
 
 std::string search_url(const std::string& query) {
@@ -1971,9 +2853,10 @@ bool looks_like_search(const std::string& typed) {
 }
 
 bool unsupported_by_name(const std::string& url) {
-    static const char* const exts[] = {"webp", "svg", "ico", "mp3",
-                                       "mp4", "mkv", "ogg", "wav", "flac", "zip", "gz", "xz", "tar",
-                                       "deb", "img", "iso", "bin", "pdf", "so", "7z", "woff", "woff2", "ttf"};
+    static const char* const exts[] = {"webp", "svg", "ico", "avif", "mp3", "m4a", "aac", "opus", "webm", "mov", "avi",
+                                       "mp4", "mkv", "ogg", "wav", "flac", "zip", "gz", "tgz", "bz2", "xz", "zst", "tar",
+                                       "rar", "deb", "rpm", "apk", "exe", "dmg", "img", "iso", "bin", "pdf", "epub",
+                                       "docx", "xlsx", "pptx", "odt", "so", "7z", "woff", "woff2", "ttf", "wsz"};
     std::string e = extension(url);
     for (auto x : exts)
         if (e == x) return true;
@@ -1984,7 +2867,14 @@ Kind content_kind(const std::string& url, const std::string& content_type, const
     std::string ext = extension(url), ct = lower(content_type);
     if (ext == "md" || ext == "markdown" || ext == "mdown" || ext == "mkd" || ct.find("markdown") != std::string::npos)
         return Kind::Markdown;
-    if (ct.find("html") != std::string::npos || ext == "html" || ext == "htm") return Kind::Html;
+    if (ct.find("html") != std::string::npos) return Kind::Html;
+    if (ct.find("xml") != std::string::npos || ct.empty() || ext == "rss" || ext == "atom" || ext == "xml") {
+        std::string start = lower(body.substr(0, 2048));
+        if (start.find("<rss") != std::string::npos || start.find("<feed") != std::string::npos ||
+            start.find("<rdf:rdf") != std::string::npos)
+            return Kind::Feed;
+    }
+    if (ext == "html" || ext == "htm" || ext == "xhtml") return Kind::Html;
     if (starts_with(ct, "image/") || starts_with(ct, "audio/") || starts_with(ct, "video/") ||
         ct.find("zip") != std::string::npos || ct.find("octet-stream") != std::string::npos ||
         ct.find("pdf") != std::string::npos)
@@ -1994,6 +2884,43 @@ Kind content_kind(const std::string& url, const std::string& content_type, const
     std::string head = lower(trim(body.substr(0, 512)));
     if (starts_with(head, "<!doctype html") || starts_with(head, "<html")) return Kind::Html;
     return Kind::Text;
+}
+
+bool reddit_url(const std::string& url) {
+    Url u = parse_url(url);
+    if (u.scheme != "https" && u.scheme != "http") return false;
+    std::string host = lower(u.host);
+    for (const char* pre : {"www.", "old.", "new.", "np.", "m.", "sh."})
+        if (starts_with(host, pre)) {
+            host = host.substr(std::strlen(pre));
+            break;
+        }
+    return host == "reddit.com";
+}
+
+std::string reddit_on(const std::string& url, const std::string& site) {
+    if (!reddit_url(url)) return url;
+    Url u = parse_url(url);
+    u.scheme = "https";
+    u.host = site + ".reddit.com";
+    return join(u);
+}
+
+std::string reddit_plain(const std::string& url) {
+    Url u = parse_url(url);
+    std::string kept;
+    for (size_t p = 0; p <= u.query.size();) {
+        size_t e = u.query.find('&', p);
+        if (e == std::string::npos) e = u.query.size();
+        std::string part = u.query.substr(p, e - p);
+        std::string name = part.substr(0, part.find('='));
+        if (!part.empty() && name != "solution" && name != "js_challenge" && name != "jsc_token" && name != "jsc_orig_r" &&
+            name != "token")
+            kept += (kept.empty() ? "" : "&") + part;
+        p = e + 1;
+    }
+    u.query = kept;
+    return join(u);
 }
 
 }  // namespace zs::web

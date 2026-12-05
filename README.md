@@ -6,8 +6,10 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 29 apps, from a clock to a software-defined radio (plus Battery,
-kept only for ZeroOS older than 0.9.1, where it isn't yet part of Settings). You install
+repository, one folder per app: 32 apps, from a clock to a software-defined radio, including a
+**Jellyfin client** for your own music, movies and shows and a **Tailscale and Headscale client**
+to reach your devices from anywhere (plus Battery, kept only for ZeroOS older than 0.9.1, where it
+isn't yet part of Settings). You install
 them from the **Apps** app on the device, and each one is versioned and released on its own, so
 updating one app never touches another.
 
@@ -33,6 +35,39 @@ apps build on.
 | This one | Every other ZeroOS app, the packages the Apps app downloads, and the index that lists them |
 | [emu-cardputer-os.4me-u](https://github.com/hartj77-blip/emu-cardputer-os.4me-u) | The browser emulator: the real home screen and apps compiled to WebAssembly, [running here](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) |
 | [M5Stack's app store](https://github.com/CardputerZero/packages) | Not ours: about 190 community apps made for M5's own launcher, which ZeroOS can install too. [Which ones work on ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/M5-APPS.md) |
+
+## A look at the apps
+
+Twelve of the 32, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
+taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
+numbers) is made up. [The apps](#the-apps) lists every one.
+
+<table>
+<tr>
+<td align="center"><a href="apps/clock/README.md"><img src="docs/screens/clock.png" width="300" alt="Clock: Watch dial, stopwatch and timer"></a><br><b>Clock</b><br>Watch dial, stopwatch and timer</td>
+<td align="center"><a href="apps/files/README.md"><img src="docs/screens/files.png" width="300" alt="Files: Browse, copy and move files"></a><br><b>Files</b><br>Browse, copy and move files</td>
+<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
+<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/compass/README.md"><img src="docs/screens/compass.png" width="300" alt="Compass: Compass and spirit level"></a><br><b>Compass</b><br>Compass and spirit level</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
+<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
+<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
+<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/recorder/README.md"><img src="docs/screens/recorder.png" width="300" alt="Recorder: Voice notes from the microphone"></a><br><b>Recorder</b><br>Voice notes from the microphone</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/car2/README.md"><img src="docs/screens/car2.png" width="300" alt="Car v2: Car, with spoken directions as text"></a><br><b>Car v2</b><br>Car, with spoken directions as text</td>
+</tr>
+</table>
 
 ## Watch the apps guide
 
@@ -153,8 +188,9 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, Car's phone player and USB live sound, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
+| Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
 | Hardware add-ons: GPS module, Cap LoRa-1262, LED strip, RTL-SDR dongle, USB stick mode in a car, USB networking to a laptop | Not checked on a device yet. Each app's README has a "to confirm" list |
@@ -219,7 +255,7 @@ ordinary Debian packages, so ZeroOS installs them too. This needs a ZeroOS newer
   `cardputer.cc`), checks
   the download against the SHA-256 it names, and installs it with apt, the same way as any app.
   Update all and Remove work the same too.
-- **Opening one** hands it the whole screen, the way Camera works: ZeroShell stops drawing and the
+- **Opening one** hands it the whole screen, the way the Terminal works: ZeroShell stops drawing and the
   app draws on the LCD and reads the keyboard itself. **Hold Esc for 3 seconds** to leave an app
   that has no way out of its own. Apps marked to run in a terminal open in the Terminal.
 - **Tested on a real device:** 181 of them were installed, opened, used briefly, left and removed
@@ -267,7 +303,7 @@ the app. It all goes again when you remove the app.
 | [Terminal](apps/terminal/README.md) | `terminal` | A Linux terminal on the built-in screen (53 x 14), in tmux, so sessions keep running when you leave | nothing (tmux is in ZeroOS) |
 | [Files](apps/files/README.md) | `files` | Browse the device's files; rename, copy, move and delete them. Opens text in Notes, plays music, plays video on a monitor, sends a file with Taildrop | nothing |
 | [Notes](apps/notes/README.md) | `notes` | Plain-text notes in `~/Notes` that save as you type: a list of notes, find in a note, share with Taildrop | nothing |
-| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen: pages with their pictures (PNG, JPEG, GIF), forms and sign-ins, DuckDuckGo search, bookmarks and history, the ZeroOS docs, Markdown and local files. Keeps pages to read offline. No JavaScript | nothing (pages are fetched with curl, which is in ZeroOS) |
+| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen. The page view shows pages as text with their pictures (PNG, JPEG, GIF), forms, file uploads and sign-ins, RSS and Atom feeds, Markdown and local files; tabs, downloads to `~/Downloads`, DuckDuckGo search, bookmarks and history, the ZeroOS docs. Keeps pages to read offline. The full view (V) shows sites that need JavaScript and CSS as Chromium draws them, with a pointer and typing into the page; Reddit is read through it as text: posts, and threads with their comments | nothing for the page view (pages are fetched with curl, which is in ZeroOS). The full view needs Chromium (about 220 MB): Browser offers to install it, or the Dock app brings it |
 | [Clock](apps/clock/README.md) | `clock` | Time and date on a watch dial, from the battery-backed clock; a stopwatch with laps and a timer that rings, both keep going when you leave the app | sox (the timer's beeps) |
 | [System](apps/sysmon/README.md) | `sysmon` | CPU, memory and what uses it, storage, temperature, versions | nothing |
 | [Compass](apps/compass/README.md) | `compass` | Compass and spirit level (standard model; the Lite has no motion sensor) | nothing |
@@ -277,22 +313,24 @@ the app. It all goes again when you remove the app.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Media](apps/media/README.md) | `media` | A music player in the style of the classic desktop MP3 players, over a file explorer, with pixel-art skins (a 1970s hi-fi, liquid chrome) and classic Winamp skins (`.wsz`): music on the SD card, USB drives and mounted server shares (SMB, NFS), and http(s) addresses | mpv |
-| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | Music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
+| [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | A Jellyfin client: music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
 | [Recorder](apps/recorder/README.md) | `recorder` | Voice notes from the microphone: record, play back, rename, delete | sox |
-| [Camera](apps/camera/README.md) | `camera` | M5Stack's camera app (viewfinder, photos, gallery), and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite, M5Stack's CameraApp |
+| [DigiCam](apps/camera/README.md) | `camera` | A 2000s point-and-shoot digital camera: photos up to 8 MP with scene modes, white balance, colour effects, self-timer and date stamp, Motion JPEG movies with sound, playback with an index and magnify, and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite |
 | [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
 | [Car](apps/car/README.md) | `car` | Music in the car: over one USB cable that also charges (the Cardputer as a USB stick of your music, as a stick of whatever it plays now, or as an iPod), Bluetooth audio with the car's buttons, or your phone's music through the Cardputer to the aux | mtools, dosfstools, fdisk, lame |
+| [Car v2](apps/car2/README.md) | `car2` | Car without USB live sound, and with **Directions as text**: what Waze or Google Maps on your phone says, written down on the now playing card and, in iPod mode, on the car stereo's screen. English, heard on the Cardputer itself, nothing sent anywhere. Installs beside Car | mtools, dosfstools, fdisk; ships [Vosk](https://alphacephei.com/vosk/) and its small English model (about 45 MB) |
 
 ### Networks and other computers
 
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
-| [Remote](apps/remote/README.md) | `remote` | Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
-| [Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
+| [Remote](apps/remote/README.md) | `remote` | A Tailscale and Headscale client, for Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
+| [Remote Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
 | [Dock](apps/dock/README.md) | `dock` | Plug into an HDMI monitor and get the Raspberry Pi desktop: Chromium, a terminal and a file manager. Needs ZeroOS 0.8.4 or newer | the Raspberry Pi desktop and Chromium (about 300 MB) |
 | [Sync](apps/sync/README.md) | `sync` | Keep Notes, Documents and Recordings the same on your PC and phone, with Syncthing | syncthing, python3 |
 | [Tether](apps/tether/README.md) | `tether` | Get online through your phone: Wi-Fi hotspot, USB or Bluetooth | usbmuxd, python3 |
 | [Router](apps/router/README.md) | `router` | Plug in a laptop (Ethernet or USB-C) and send all its traffic through a Tailscale exit node, with a kill switch. Needs Remote | python3, nftables, dnsmasq |
+| [Pi-hole](apps/pihole/README.md) | `pihole` | Ad blocking for your whole network: plug the Cardputer into your router (Ethernet or Wi-Fi), set the router's DNS to it, and ads and trackers stop loading on every device. The real Pi-hole, with its web admin; the app shows today's numbers, pauses blocking, and shows the web admin's address and password | Pi-hole's FTL, scripts and web admin (in the package), curl, jq, dig, logrotate |
 | [Net Tools](apps/net/README.md) | `net` | Seven tools: Discover devices, scan Ports, Trace routes, DNS, packet Capture, Netinfo, and Share the Ethernet port with a laptop | arp-scan, nmap, mtr, dig, tcpdump, iproute2, dnsmasq, nftables |
 | [Bjorn](apps/bjorn/README.md) | `bjorn` | The original Bjorn: autonomous network recon with its own web dashboard on port 8000, run headless (no e-paper HAT). The on-device screen is a control panel. Only on networks you own or may test | python3, pillow, nmap, arp-scan |
 | [Ragnar](apps/ragnar/README.md) | `ragnar` | A large Bjorn fork with more features and its own UI, run headless with a web dashboard on port 8000. Shares port 8000 with Bjorn, so only one runs at a time. Only on networks you own or may test | python3, flask, scapy, nmap, arp-scan, tcpdump |
@@ -304,7 +342,7 @@ the app. It all goes again when you remove the app.
 | [IR Remote](apps/ir/README.md) | `ir` | A universal remote with about 4,500 remotes for AV and home: TVs, projectors, displays, screens, receivers, players, cable boxes, video conferencing, switchers, lighting and more, a remote per kind, Universal or per brand (pick TVs, then Sony: it finds the code once, then every button just works) and remotes you teach it | nothing (the IR LED and receiver are built in) | v4l-utils, ir-keytable, the code database |
 | [Maps](apps/maps/README.md) | `maps` | An offline map of New York, New Jersey and Connecticut (one map: routes cross the state lines) with spoken turn-by-turn directions: find an address, a street, a town, gas, food or parking (or Home), see the route first, then it follows your position with the next turn, your speed, the road's speed limit and when you'll get there. Also your position, satellites, saved spots and GPX track recording (what was the GPS app). Made from OpenStreetMap data; Navit plans the routes | the Cap LoRa-1262 (it has GPS), a Grove GPS unit, or a USB GPS | gpsd, Navit, Xvfb, espeak-ng, the map, search, house numbers and routing data (about 600 MB) |
 | [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic over LoRa, with no phone signal or internet: channel and private chats with delivery marks, replies and reactions, every message kept and searchable, nodes with traceroute (and, with Wi-Fi, nodes from across your region through Meshtastic's server), a map of who is where, channels shared and joined by QR code. Phones can use the radio at the same time | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
-| [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port, with effects | an LED strip on the Grove port | its own LED service |
+| [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port: 10 effects (rainbow, fire, police lights, colour wipe and more), any colour you mix, LEDs painted one by one, saved scenes, and timers to turn it off after a while or on and off every day | an LED strip on the Grove port | its own LED service |
 | [RF Tools](apps/rf/README.md) | `rf` | Nine tools for a USB software-defined radio: Spectrum, Scanner, Sensors (433 MHz weather stations), Aircraft (ADS-B), APRS, FT8, Logbook, SDR Server and Station | an RTL-SDR dongle (RTL-SDR Blog V4 first) | rtl-sdr, rtl-433, multimon-ng, Hamlib, sox |
 
 Power the Cardputer off before you plug anything into the Grove or expansion port: neither is
@@ -316,6 +354,7 @@ covers the Cap LoRa-1262 and Grove GPS units.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Dev Tools](apps/dev/README.md) | `dev` | One package, four icons: **Code** (projects in `~/Code`, run with one key), **REPL** (Python, Lua, Node.js, bc, SQLite, a shell), **Git** (status, commit, pull, push, clone) and **Serial** (a serial monitor for Arduino, ESP32 and Pico boards) | git, micro, make, gcc, Lua 5.4, bc, sqlite3 |
+| [ESP Flasher](apps/flasher/README.md) | `flasher` | Flash ESP32 boards on the USB port (Cardputer, Cardputer ADV, StickC, Core, CYD and more): your own `.bin` files, about 400 firmwares for the Cardputer alone from LauncherHub (the catalog M5Launcher uses), or M5Launcher from its GitHub releases. Shows what a file is for and where it goes; board info, back-up and erase | esptool 4.7.0 from upstream (in the package), python3-serial, python3-intelhex |
 | [AI](apps/ai/README.md) | `ai` | Chat with Claude, ChatGPT, Gemini, OpenRouter, Groq, Mistral, a local Ollama server or any OpenAI-compatible server, using your own API key | nothing (requests go through curl, which is in ZeroOS) |
 
 ## Where your files go
@@ -325,7 +364,7 @@ Terminal, SSH, or another computer.
 
 | Folder or file | What's in it | Written by |
 | --- | --- | --- |
-| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what Camera's QR reader saved | Notes, Camera |
+| `~/Notes/` | Your notes (`notes.txt` and any more you make), and `scans.txt`, what DigiCam's QR reader saved | Notes, DigiCam |
 | `~/Documents/waypoints.txt` | Spots you saved, one per line | Maps |
 | `~/Documents/Tracks/` | Recorded tracks, as GPX | Maps |
 | `~/Maps/` | Maps you add (a `.zmap`, `.search`, `.addr` and `.navit` file each), used before the one Maps comes with | you; Maps reads it |
@@ -333,27 +372,33 @@ Terminal, SSH, or another computer.
 | `~/Recordings/` | Voice notes (16 kHz WAV), packet captures (`.pcap`) and raw radio recordings from the spectrum | Recorder, Net Tools (Capture), RF Tools (Spectrum) |
 | `~/Music/` | Music to play, and what Car's USB stick mode copies | you; Media and Car read it |
 | `~/Skins/` | Classic Winamp skins (`.wsz`) for Media | you; Media reads it |
-| `~/Pictures/DCIM/Camera/` | Photos | Camera |
-| `~/Downloads/` | Files sent to the Cardputer with Taildrop | Remote |
+| `~/Pictures/DCIM/100DIGIC/` | Photos and movies (`IMG_0001.JPG`, `MVI_0002.AVI`; `101DIGIC` after 9999). Playback also shows `DCIM/Camera/`, where M5's camera app saved | DigiCam |
+| `~/.config/zeroos/digicam.conf` | DigiCam's settings | DigiCam |
+| `~/Downloads/` | Files sent to the Cardputer with Taildrop, and files saved from the web | Remote, Browser |
 | `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Libretro |
 | `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Libretro |
 | `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Libretro reads it |
 | `~/Games/settings` | Libretro's border, picture, carry-on and TV settings | Libretro |
 | `~/Code/` | Your projects | Dev Tools |
+| `~/Firmware/` | ESP32 firmware you downloaded, and back-ups of boards' flash | ESP Flasher |
+| `~/.config/zeroos/flasher` | ESP Flasher's kind of board and speed | ESP Flasher |
 | `~/IR/` | Remotes you taught or saved | IR Remote |
 | `~/.cache/zeroos/browser/` | Pages and pictures you opened, to read offline. Safe to delete | Browser |
+| `~/.cache/zeroos/flasher/` | LauncherHub's last answers. Safe to delete | ESP Flasher |
 | `~/.cache/zeroos/jellyfin/` | Cover art from your Jellyfin server, at the size of the screen's cards (mode 700). Emptied when you sign out. Safe to delete | Jellyfin |
-| `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600) | Browser |
+| `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600), and in `chromium/` the full view's own cookies and cache | Browser |
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
-| `~/.config/zeroos/desktop-hosts` | Computers you saved in Desktop | Desktop |
+| `~/.config/zeroos/desktop-hosts` | Computers you saved in Remote Desktop | Remote Desktop |
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
 | `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
 | `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
 | `~/.config/zeroos/mesh.conf` | Mesh's settings (mode 600) | Mesh |
 | `~/.config/zeroos/car-usb` | Which USB mode Car has on | Car |
+| `~/.config/zeroos/car2-usb`, `~/.config/zeroos/car2-directions` | Which USB mode Car v2 has on, and whether Directions as text is on | Car v2 |
 | `~/Documents/Mesh/` | Chats you saved as text | Mesh |
+| `~/.config/zeroos/grove-scenes.txt` | Your saved LED strip scenes, one per line | Grove |
 | `~/.config/zeroos/jellyfin-mpv.conf` | The sign-in header and start point for a video on a TV or Dock's monitor (mode 600) | Jellyfin |
-| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches, Play on TV and audio and subtitle languages, Maps' last view, destination, units and colours, Grove's last effect, your callsign, Router's mode | several apps, through ZeroOS |
+| `~/.config/zeroos/settings.conf` | Small settings: Jellyfin server, sign-in token, recent searches, Play on TV and audio and subtitle languages, Maps' last view, destination, units and colours, Grove's last look (effect, colours, painted LEDs), your callsign, Router's mode | several apps, through ZeroOS |
 
 Removing an app never deletes these. Sync shares **Notes**, **Documents** and **Recordings** with
 your other devices, so if Sync is on, packet captures and your logbook travel too.
@@ -369,12 +414,15 @@ ones to know about for battery life.
 | Media, Jellyfin, Recorder | The track or note that's playing | Stop in the app, or the media keys |
 | Maps | A track you're recording (and the expansion port's power, for the GPS) | **R** in Maps |
 | Mesh | The radio (`meshtasticd`, and `zeroos-meshd`, which keeps messages that arrive meanwhile and shares your position if you asked it to) and the expansion port's power | **Turn off mesh** in Mesh |
-| Grove | The LED strip stays lit | Open Grove, press **Space** |
+| Grove | The LED strip stays lit. With a daily on time set, its service runs all the time to keep it | Open Grove, press **Space**; **Timers** for the daily times |
 | Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Remote & sync > Tailscale |
 | Sync | Syncthing, by default only while charging | Settings > Remote & sync > Sync |
 | Router | Routing for the laptop, until you turn it off | Turn it off in Router |
+| Pi-hole | Pi-hole (`pihole-FTL`), answering your network's DNS, until you turn it off; again after a restart if it was on. Once a week it downloads the blocklists | Turn it off in Pi-hole (**Tab**, **O**). Point your router's DNS elsewhere first |
 | Car | USB stick mode, USB live sound or iPod mode, until you turn it off | Enter on the row again in Car |
 | Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
+| Car v2 | USB stick mode or iPod mode, until you turn it off | Enter on the row again in Car v2 |
+| Car v2 (always, once installed) | `zeroos-car2-wifi`, as Car's (it stands aside while Car's runs); and `zeroos-car2-voice`, which does nothing until Directions is on, then listens to what the Cardputer plays, at low priority | `sudo systemctl disable --now zeroos-car2-wifi zeroos-car2-voice`, or remove Car v2 (Directions off is enough for the second) |
 | Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off | **Turn off** in the app |
 
 ## Troubleshooting
@@ -537,14 +585,14 @@ Everything it can set:
 | `DISABLE_DEPS` | Units a dependency brings that should *not* start at boot | `"tailscaled.service"` |
 | `STOP_ON_REMOVE` | Units to stop when the app is removed | `"meshtasticd.service"` |
 | `REPLACES` | Ids of apps this one takes over (a renamed app) | `"zclaw"` |
-| `EXTRA_FILE`, `EXTRA_URL`, `EXTRA_SHA256` | A second package `zeroos-apps` downloads and checks before installing the app (Camera: M5Stack's CameraApp) | |
+| `EXTRA_FILE`, `EXTRA_URL`, `EXTRA_SHA256` | A second package `zeroos-apps` downloads and checks before installing the app | |
 | `HOMEPAGE` | Link in the package's control file | |
 | `payload()` | A bash function that copies extra files into the package. `$D` is the package root, `$F` the app's `files/` folder, `$WORK` what `prepare.sh` made, `$ZEROOS_BUILD` the build folder | see `apps/router/router.pkg` |
 
 An app's optional `prepare.sh` runs before packing to fetch or build what `payload()` needs:
 IR Remote builds its code database from Flipper-IRDB, Remote fetches Tailscale's signing key,
 Mesh fetches Meshtastic's key and checks it against a pinned fingerprint, Maps builds its map,
-search index and house numbers from OpenStreetMap (three states' extracts, merged with osmium), Car builds iPod mode's kernel driver and
+search index and house numbers from OpenStreetMap (three states' extracts, merged with osmium), Car and Car v2 build iPod mode's kernel driver and
 program, and Bjorn and Ragnar fetch their source at a pinned commit.
 
 A settings file that belongs to another package (Maps replaces gpsd's `/etc/default/gpsd`) goes in
@@ -616,7 +664,7 @@ pauses timed workflows after 60 days without a commit; running it by hand wakes 
 3. **Build**, once per level, on an arm64 runner in a Debian trixie container (what the Cardputer
    runs): check out the OS at that release (or `main`), build every module for the Cardputer's
    Cortex-A53, strip them, and pack them with `tools/build.sh`. Building on arm64 trixie rather
-   than cross-compiling matters: Desktop's viewer links Debian's VNC and RDP libraries, and RF
+   than cross-compiling matters: Remote Desktop's viewer links Debian's VNC and RDP libraries, and RF
    Tools' radio daemon must link Debian's `librtlsdr.so.0`, not Ubuntu's.
 4. **Publish** (`tools/assemble.sh`): put every level's packages together, carry over the level
    below from the previous release, write one index, check that every package it lists is there
@@ -659,12 +707,13 @@ repository for the packages it holds.
 **Built from other people's source.** Car's iPod mode is two outside projects,
 [ipod-gadget](https://github.com/oandrew/ipod-gadget) (a kernel driver) and
 [ipod](https://github.com/oandrew/ipod) (a Go program), fetched at one commit each and built when
-the package is made (`apps/car/prepare.sh`). The kernel's headers for the build come from Raspberry
+the package is made, the driver with one small fix of ours (`ipod/driver.patch` beside each `prepare.sh`) (`apps/car/prepare.sh`, and `apps/car2/prepare.sh` for Car v2). The kernel's headers for the build come from Raspberry
 Pi's archive, checked against SHA-256s pinned there; the Go program's own dependencies are fixed by
-its `go.sum`.
+its `go.sum`. Car v2 also ships [Vosk](https://alphacephei.com/vosk/)'s released library and small
+English model, downloaded unchanged when the package is made and checked against SHA-256s pinned in
+`apps/car2/prepare.sh`.
 
-**Downloads from elsewhere.** Camera downloads M5Stack's CameraApp package from its GitHub
-release, checked against a SHA-256 pinned in `camera.pkg`. Libretro downloads extra emulator cores
+**Downloads from elsewhere.** Libretro downloads extra emulator cores
 from libretro's nightly builds (`buildbot.libretro.com`) when you ask it to, over HTTPS, with no
 checksum to check against: they are native code that runs inside ZeroShell. The cores that come
 with Libretro are Debian's.
@@ -675,9 +724,11 @@ with Libretro are Debian's.
 | --- | --- | --- |
 | Net Tools | File capabilities on `arp-scan` (`cap_net_raw`) and `tcpdump` (`cap_net_raw,cap_net_admin`), which become `root:netdev 0750`, so members of `netdev` can scan and capture. Nothing runs as root. Removing the app puts both back to `root:root 0755` | Discover and Capture need raw sockets. Version 2.0 used a sudo rule instead, which amounted to passwordless root (`sudo tcpdump -z` runs any program); 2.1 removes it, so upgrade |
 | Router | A polkit rule letting your user start and stop `zeroos-router@ethernet` and `zeroos-router@usb` | Router turns routing on and off without asking for a password |
+| Pi-hole | A `pihole` system user, which Pi-hole's FTL runs as, with the capabilities Pi-hole's own unit gives it (ports below 1024, raw sockets, network admin, nice, chown and setting the clock). A polkit rule letting your user start `zeroos-pihole@ethernet`, `@wifi`, `@off`, `@password` and `zeroos-pihole-gravity` (start only). A copy of FTL's command-line password in `/run/zeroos/pihole-cli-pw`, readable by your user only: it reads the numbers and pauses blocking, and can't change Pi-hole's settings. The web admin listens on port 80 on the network Pi-hole answers on, behind a password | It is Pi-hole as Pi-hole installs itself. The app turns it on and off without asking for a password |
 | RF Tools | A udev rule giving your user the RTL-SDR dongle, and a modprobe rule keeping the kernel's DVB-T driver off it | So the radio daemon runs as you, not as root |
 | Car | Loads the `uinput` and `libcomposite` kernel modules at boot, and adds WirePlumber settings (Bluetooth audio without a login; no hands-free role for phones; PipeWire kept off iPod mode's sound card) | The car's buttons become key presses; the Cardputer can act as a USB stick; Bluetooth audio works from a service, and a phone's calls stay on the phone |
-| Car | While a USB mode is on, programs that run as root: one that serves the made-up stick (USB live sound), or the iPod-protocol client (iPod mode). iPod mode also loads a kernel driver that isn't part of the kernel: [ipod-gadget](https://github.com/oandrew/ipod-gadget), built from source at one named commit when the package is made. It is loaded only while iPod mode is on and taken out when you turn it off | They hold the USB device port, which only root can. A kernel driver can do anything, and this one talks to whatever is on the other end of the cable: use iPod mode with a car you trust, as you would any USB device |
+| Car v2 | The same as Car, without USB live sound; and a polkit rule that lets the UI user start and stop its USB service, and a service that runs as the UI user, listening to what the Cardputer plays while Directions as text is on. What it hears stays on the Cardputer: only the last direction is kept, in memory (`/run`), and only for a short time | Car v2 has its own USB service, so it can't use Car's permission; the directions are heard from the sound the user's own programs play |
+| Car | While a USB mode is on, programs that run as root: one that serves the made-up stick (USB live sound), or the iPod-protocol client (iPod mode). iPod mode also loads a kernel driver that isn't part of the kernel: [ipod-gadget](https://github.com/oandrew/ipod-gadget), built from source at one named commit, with one fix of ours, when the package is made. It is loaded only while iPod mode is on and taken out when you turn it off | They hold the USB device port, which only root can. A kernel driver can do anything, and this one talks to whatever is on the other end of the cable: use iPod mode with a car you trust, as you would any USB device |
 
 **Your data.** AI's API keys are in `~/.config/zeroos/ai.conf` with mode 600, and are handed to
 curl through a private temporary file so they never appear in the process list. The Jellyfin app uses your
@@ -703,11 +754,12 @@ against the pin only.
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown and HTML parsing, forms, pictures, layout and addresses; Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Desktop's host list; Grove's LED effects; Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
-| App script tests | `apps/<id>/tests/*-test.sh`: Car's USB stick, live sound, keys and Wi-Fi scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, its Reddit reader, forms, pictures, layout and addresses, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Car v2's phone player, which heard words are directions and how they are written, and its sound resampler; Remote Desktop's host list; Grove's LED effects, settings and timers, and its strip service (dry run: timers, daily on and off times, the saved state); Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| App script tests | `apps/<id>/tests/*-test.sh`: Browser's requests against a stand-in web site (pages, cookies, forms, uploads, a sign-in, downloads); Car's USB stick, live sound, keys and Wi-Fi scripts; Car v2's USB stick, keys, Wi-Fi and directions scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Pi-hole's helper against stand-ins for FTL, systemctl and Pi-hole's API; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
+| Pi-hole for real | `apps/pihole/tests/pihole-live.sh build/apps`, in the same container: installs Pi-hole, starts Pi-hole's own FTL as the `pihole` user, downloads the real blocklist, then checks DNS answers, where it listens, pausing, the helper run as the home-screen user and the web admin's password | Pi-hole that doesn't start, doesn't block, or listens where it shouldn't |
 
 The packages from that last job are attached to every pull request as the `zeroos-apps`
 artifact, so you can try a change on a device before it merges:
@@ -765,7 +817,7 @@ That opens the home screen in a window, with the OS's three apps and every app h
 simulated hardware. The PC keyboard stands in for the Cardputer's. Optional extras:
 
 ```sh
-sudo apt install libvncserver-dev freerdp3-dev   # Desktop can really connect
+sudo apt install libvncserver-dev freerdp3-dev   # Remote Desktop can really connect
 sudo apt install librtlsdr-dev                   # RF Tools can use a real dongle
 sudo apt install navit maptool xvfb               # Maps' test of a real route; ZS_MAPS_NAVIT=1 uses Navit in the simulator
 ```
@@ -810,7 +862,7 @@ from Geofabrik (about 650 MB), and building its map takes a few minutes and abou
 ...`) on a smaller machine.
 
 Cross-compiling from x86 (`-DCMAKE_TOOLCHAIN_FILE=$PWD/base/cmake/aarch64-linux-gnu.cmake`)
-still builds every module, but not Desktop's viewer or RF Tools' daemon, so those two packages
+still builds every module, but not Remote Desktop's viewer or RF Tools' daemon, so those two packages
 can't be made that way.
 
 ## Work on an app
@@ -839,10 +891,10 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
 
    | Order | Apps |
    | --- | --- |
-   | 10 to 90 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, Camera 80, Car 90 |
-   | 110 to 190 | Tether 110, Router 115, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
+   | 10 to 91 | Terminal 10, Remote 20, Remote Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90, Car v2 91 |
+   | 110 to 190 | Tether 110, Router 115, Pi-hole 118, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
    | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
-   | 300 and up | Dev Tools 300 to 330, Libretro 400, RF Tools 500 |
+   | 300 and up | Dev Tools 300 to 330, ESP Flasher 340, Libretro 400, RF Tools 500 |
 
 3. In `<id>.pkg`, set `NAME`, `SUMMARY` and `APP_VERSION="1.0.0"`, and `DEPENDS` for any Debian
    packages it needs. Everything it can set is under [The .pkg file](#the-pkg-file).
@@ -1015,19 +1067,25 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | Project | Used by | Licence |
 | --- | --- | --- |
 | [LVGL](https://github.com/lvgl/lvgl) 9.2.2 | Every app, through ZeroShell | MIT |
-| [quirc](https://github.com/dlbeer/quirc) 1.2 | Camera's QR reader | ISC |
+| [quirc](https://github.com/dlbeer/quirc) 1.2 | DigiCam's QR reader | ISC |
+| The JPEG standard, [ITU-T T.81](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (its Annex K quantisation and Huffman tables), the AAN fast DCT (Arai, Agui and Nakajima, 1988) as in the [Independent JPEG Group](https://ijg.org)'s `jfdctflt.c`, [Exif 2.3](https://www.cipa.jp/std/documents/e/DC-008-2012_E.pdf), and Microsoft's [AVI RIFF reference](https://learn.microsoft.com/en-us/windows/win32/directshow/avi-riff-file-reference) | DigiCam's own JPEG encoder and decoder and its movie files, written from these (no code copied) | Standards and references |
 | [stb_image.h](https://github.com/nothings/stb) v2.34 | Libretro's PNG border pictures (vendored), Media's `.wsz` skins (its inflate), Browser's pictures in pages and Jellyfin's cover art (fetched at build time, same commit) | Public domain or MIT, see [apps/games/third_party](apps/games/third_party/README.md) |
+| [curl](https://curl.se/) (part of ZeroOS, run as a program) | Browser's requests and downloads | curl licence (MIT-like) |
+| [Chromium](https://www.chromium.org/) (not shipped: installed from Debian if you want Browser's full view, and run as a program over its [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/)) | Browser's full view | BSD-3 and others |
 | [ft8_lib](https://github.com/kgoba/ft8_lib) by Kārlis Goba, with [KISS FFT](https://github.com/mborgerding/kissfft) by Mark Borgerding | RF Tools' FT8 | MIT and BSD-3, see [apps/rf/files/THIRD_PARTY.md](apps/rf/files/THIRD_PARTY.md) |
 | [libretro](https://github.com/libretro/libretro-common) API ([docs](https://docs.libretro.com)) | How Libretro talks to emulator cores (`apps/games/libretro_api.h`); credits in [its README](apps/games/README.md#credits) | MIT |
-| [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
-| [ipod-gadget](https://github.com/oandrew/ipod-gadget) and [ipod](https://github.com/oandrew/ipod) by Andrew Onyshchuk | Car's iPod mode: the kernel driver that makes the USB port look like an iPod, and the program that speaks the iPod's protocol. Built when the package is made (`apps/car/prepare.sh`) and shipped in it | MIT, see [apps/car/files/THIRD_PARTY.md](apps/car/files/THIRD_PARTY.md) for these and the Go code linked in |
+| [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Remote Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
+| [ipod-gadget](https://github.com/oandrew/ipod-gadget) and [ipod](https://github.com/oandrew/ipod) by Andrew Onyshchuk | Car's and Car v2's iPod mode: the kernel driver that makes the USB port look like an iPod, and the program that speaks the iPod's protocol. Built when the package is made (`apps/car/prepare.sh`, `apps/car2/prepare.sh`; the driver with one fix of ours, `ipod/driver.patch`) and shipped in it | MIT, see [apps/car/files/THIRD_PARTY.md](apps/car/files/THIRD_PARTY.md) and [apps/car2/files/THIRD_PARTY.md](apps/car2/files/THIRD_PARTY.md) for these and the Go code linked in |
+| [Vosk](https://github.com/alphacep/vosk-api) (with Kaldi and OpenFST inside) and its [small English model](https://alphacephei.com/vosk/models) `vosk-model-small-en-us-0.15`, by Alpha Cephei | Car v2's Directions as text: hears spoken directions in what the Cardputer plays, on the Cardputer. Downloaded unchanged when the package is made (`apps/car2/prepare.sh`) and shipped in it | Apache-2.0, see [apps/car2/files/THIRD_PARTY.md](apps/car2/files/THIRD_PARTY.md) |
 
 ### Programs packaged whole
 
 | Project | Used by | Licence |
 | --- | --- | --- |
+| [esptool](https://github.com/espressif/esptool) 4.7.0 by Espressif, from [PyPI](https://pypi.org/project/esptool/4.7.0/) (checked against its SHA-256), with its flasher stubs for every ESP32 chip | ESP Flasher writes, reads and erases boards with it, unchanged (`apps/flasher/prepare.sh`; only the `esptool` package is kept) | GPL-2.0-or-later (licence text in `/usr/share/doc/zeroos-app-flasher/`) |
 | [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
-| [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
+| [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
+| [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
 
 ### Data and designs
 
@@ -1035,8 +1093,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | --- | --- | --- |
 | [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (commit `d126fb1`) | IR Remote's code database | CC0-1.0, see [apps/ir/README.md](apps/ir/README.md#licence) |
 | [Webamp](https://github.com/captbaritone/webamp)'s documentation of the Winamp skin layout (`skinSprites.ts` and its CSS) | Where Media finds each sprite in a classic Winamp skin. No Winamp skins are shipped; you bring your own, for example from the [Winamp Skin Museum](https://skins.webamp.org) | MIT |
-| [M5Stack CameraApp](https://github.com/CardputerZero/CameraApp) 1.0.4 | Camera (installed as M5's own package) | MIT |
 | [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New York, New Jersey and Connecticut extracts and outlines from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
+| [StevenBlack's unified hosts](https://github.com/StevenBlack/hosts) list, downloaded by Pi-hole on the device (not shipped) | Pi-hole's default blocklist, as Pi-hole's installer sets it | MIT |
 | [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
 | [Meshtastic's protobuf definitions](https://github.com/meshtastic/protobufs) | Mesh's protocol code is written from them, and its tests' messages are made from them (`apps/mesh/tests/vectors.h`) | GPL-3.0 |
 
@@ -1058,7 +1116,7 @@ under its own licence.
 | [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [Hamlib](https://github.com/Hamlib/Hamlib), [SoX](https://sourceforge.net/projects/sox/) | RF Tools; SoX also Recorder and Clock (the timer's beeps) |
 | [nmap](https://nmap.org), [arp-scan](https://github.com/royhills/arp-scan), [mtr](https://github.com/traviscross/mtr), dig, [tcpdump](https://www.tcpdump.org), dnsmasq, nftables | Net Tools, Router |
 | [tmux](https://github.com/tmux/tmux), [micro](https://github.com/zyedidia/micro), git, gcc, Lua, SQLite | Terminal, Dev Tools |
-| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Desktop, Tether, Car, IR Remote, Camera |
+| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Remote Desktop, Tether, Car and Car v2, IR Remote, DigiCam |
 
 ### Services the apps can talk to
 
@@ -1070,14 +1128,24 @@ or key.
 | [Anthropic](https://www.anthropic.com), [OpenAI](https://openai.com), [Google Gemini](https://ai.google.dev), [OpenRouter](https://openrouter.ai), [Groq](https://groq.com), [Mistral](https://mistral.ai), [Ollama](https://ollama.com) and other OpenAI-compatible servers | AI |
 | [Jellyfin](https://jellyfin.org) (your own server, through its [API](https://api.jellyfin.org)) | Jellyfin |
 | [Tailscale](https://tailscale.com) or your own [Headscale](https://headscale.net) | Remote, Router |
+| [Cloudflare DNS](https://1.1.1.1) (`1.1.1.1`), or the upstream DNS servers you choose in Pi-hole's web admin; GitHub, for the blocklist | Pi-hole |
 | [DuckDuckGo Lite](https://lite.duckduckgo.com/lite/) | Browser's search |
+| [Reddit](https://www.reddit.com) (its own site, loaded by Chromium when you open a Reddit address) | Browser's Reddit reader |
+| [LauncherHub](https://api.launcherhub.net/firmwares?category=cardputer) (`api.launcherhub.net`), the firmware catalog of [M5Launcher](https://github.com/bmorcelli/Launcher) by bmorcelli; the firmware files themselves from [M5Stack's M5Burner](https://docs.m5stack.com/en/download) storage or their authors' GitHub releases; [M5Launcher's releases](https://github.com/bmorcelli/Launcher/releases) on GitHub | ESP Flasher. The firmware is other people's, downloaded unchanged; see [Is the firmware safe?](apps/flasher/README.md#is-the-firmware-safe) |
 
 ### References
 
 - The BCM2835 ARM Peripherals manual, the Linux kernel's `bcm2835_smi` driver and
   [Jeremy Bentham's SMI write-ups](https://iosoft.blog) for how Grove drives an LED strip, and
-  [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) for its choice of DMA channel.
+  [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) for how it takes DMA memory from the VideoCore.
+- M5Stack's [CardputerZero device tree](https://github.com/m5stack/m5stack-linux-dtoverlays/tree/main/modules/CardputerZero)
+  and [Cardputer Zero docs](https://docs.m5stack.com/en/CardputerZero), for the Grove port's wiring,
+  its UART/I2C switch (`grove_fun`) and its 5 V switch (`grove_5v_out`).
 - [libretro's overlay borders](https://github.com/libretro/overlay-borders), suggested in the
   [Libretro guide](apps/games/README.md) as borders you can add.
 - The [ADIF](https://adif.org) logbook format and the ITU Region 2 band plan, for RF Tools.
 - The [GPX 1.1](https://www.topografix.com/GPX/1/1/) format, for GPS tracks.
+- [M5Launcher](https://github.com/bmorcelli/Launcher)'s source (`src/onlineLauncher.cpp`, its boards' `OTA_TAG`s
+  and release names) for how LauncherHub's API is asked and which board names it uses, and
+  Espressif's [image format](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/firmware-image-format.html)
+  docs for what ESP Flasher reads from a `.bin` file's header.

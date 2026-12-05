@@ -1,0 +1,36 @@
+#!/bin/sh
+# zeroos-pihole-firewall close|clear (root; pihole-FTL's ZeroOS drop-in runs
+# it). Pi-hole's DNS (53) and web admin (80, 443) are for the network the
+# Cardputer is on. On a network that gives out public IPv6 addresses (many
+# home routers, a café's Wi-Fi) they would answer the whole internet too: an
+# open resolver, and the web admin's login page. So while FTL runs, only
+# these may reach them:
+#   this device (lo), private IPv4 (10/8, 172.16/12, 192.168/16), the
+#   link-local ranges, IPv6's private ULA range (fc00::/7) and the tailnet
+#   (100.64/10, fd7a:115c:a1e0::/48, inside fc00::/7).
+#   close  add the rules (before FTL starts; FTL doesn't start without them)
+#   clear  remove them (FTL stopped)
+set -u
+T="inet zeroos_pihole"
+command -v nft >/dev/null 2>&1 || { echo "zeroos-pihole-firewall: nft is missing (apt install nftables)" >&2; exit 1; }
+case ${1:-} in
+    close)
+        nft -f - <<NFT
+table $T {}
+flush table $T
+table $T {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "lo" accept
+        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } accept
+        ip6 saddr { fc00::/7, fe80::/10 } accept
+        meta l4proto { tcp, udp } th dport { 53, 80, 443 } drop
+    }
+}
+NFT
+        ;;
+    clear)
+        nft delete table $T 2>/dev/null
+        exit 0 ;;
+    *) echo "usage: zeroos-pihole-firewall close|clear" >&2; exit 2 ;;
+esac

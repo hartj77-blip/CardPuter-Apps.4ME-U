@@ -5,6 +5,7 @@
 #include "smi_ws2812.h"
 
 #include <fcntl.h>
+#include <glob.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -40,7 +41,7 @@ constexpr uint32_t CM_PASSWD = 0x5Au << 24, CM_ENAB = 1u << 4, CM_KILL = 1u << 5
 constexpr uint32_t CM_SRC_PLLD = 6;   // 500 MHz on the BCM2837
 
 // DMA channel registers (word index, channel n at n * 0x100).
-enum { DMA_CS = 0, DMA_CONBLK_AD = 1, DMA_DEBUG = 8 };
+enum { DMA_CS = 0, DMA_CONBLK_AD = 1, DMA_TI = 2, DMA_SOURCE_AD = 3, DMA_DEST_AD = 4, DMA_DEBUG = 8 };
 constexpr uint32_t DMA_ENABLE_REG = 0xff0 / 4;
 constexpr uint32_t DMA_ACTIVE = 1u << 0, DMA_END = 1u << 1, DMA_ERROR = 1u << 8, DMA_ABORT = 1u << 30,
                    DMA_RESET = 1u << 31, DMA_WAIT_WRITES = 1u << 28;
@@ -82,6 +83,22 @@ uint32_t periph_base() {
     return 0x3F000000;
 }
 
+// The DMA channels Linux may use (the device tree's brcm,dma-channel-mask).
+// The others belong to the VideoCore firmware. 0 if it can't be read.
+uint32_t kernel_dma_mask() {
+    glob_t g{};
+    uint32_t mask = 0;
+    if (glob("/proc/device-tree/soc/dma*/brcm,dma-channel-mask", 0, nullptr, &g) == 0 && g.gl_pathc > 0) {
+        unsigned char b[4] = {};
+        if (FILE* f = std::fopen(g.gl_pathv[0], "rb")) {
+            if (std::fread(b, 1, 4, f) == 4) mask = be32(b);
+            std::fclose(f);
+        }
+    }
+    globfree(&g);
+    return mask;
+}
+
 volatile uint32_t* map(int fd, uint32_t phys, size_t size) {
     void* p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, off_t(phys));
     return p == MAP_FAILED ? nullptr : static_cast<volatile uint32_t*>(p);
@@ -107,7 +124,7 @@ bool SmiStrip::open(const SmiOptions& o) {
     if (opt_.pins.empty()) return fail("no pins");
     for (int p : opt_.pins)
         if (p != 14 && p != 15) return fail("pins must be GPIO 14 and/or 15 (the Grove port)");
-    if (opt_.dma_channel < 0 || opt_.dma_channel > 14) return fail("DMA channel must be 0 to 14");
+    if (opt_.dma_channel < -1 || opt_.dma_channel > 14) return fail("DMA channel must be 0 to 14");
 
     mem_fd_ = ::open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
     if (mem_fd_ < 0) return fail(std::string("can't open /dev/mem (run as root): ") + std::strerror(errno));
@@ -118,8 +135,8 @@ bool SmiStrip::open(const SmiOptions& o) {
     dma_ = map(mem_fd_, base + kDmaOff, 4096);
     if (!gpio_ || !smi_ || !clk_ || !dma_) return fail("can't map the SoC's registers");
 
-    volatile uint32_t* ch = dma_ + opt_.dma_channel * 0x40;
-    if (ch[DMA_CS] & DMA_ACTIVE) return fail("DMA channel " + std::to_string(opt_.dma_channel) + " is busy");
+    if (!pick_channel()) return false;
+    volatile uint32_t* ch = dma_ + chan_ * 0x40;
 
     size_t bytes = kResetBytes * 2 + size_t(opt_.max_leds) * 24 * 4;
     if (!alloc_vc(32 + bytes)) return false;
@@ -138,7 +155,7 @@ bool SmiStrip::open(const SmiOptions& o) {
     smi_[SMI_DSW0] = timing(kSetup, kStrobe, kHold);
     smi_[SMI_DMC] = DMC_DMAEN | (8u << 18) | (8u << 12) | (2u << 6) | 2u;   // panic 8, request 2
 
-    dma_[DMA_ENABLE_REG] |= 1u << opt_.dma_channel;
+    dma_[DMA_ENABLE_REG] |= 1u << chan_;
     ch[DMA_CS] = DMA_RESET;
     sleep_us(10);
 
@@ -156,6 +173,31 @@ bool SmiStrip::open(const SmiOptions& o) {
         gpio_[1] = (gpio_[1] & ~(7u << shift)) | (5u << shift);   // ALT1: SMI SD6 / SD7
     }
     return true;
+}
+
+// A DMA channel nobody else is using. With --dma N, that one if it is idle.
+// Otherwise the first, from 14 down, that is idle and that no one has used
+// since boot (its transfer-information and address registers are still 0),
+// or that we used last (its destination is the SMI data register). Linux
+// shares out its channels as drivers ask (the screen's SPI takes some), so
+// a fixed one, such as rpi_ws281x's 10, can already be taken.
+bool SmiStrip::pick_channel() {
+    const uint32_t smi_d = kBusPeriph + kSmiOff + SMI_D * 4;
+    if (opt_.dma_channel >= 0) {
+        chan_ = opt_.dma_channel;
+        if (dma_[chan_ * 0x40 + DMA_CS] & DMA_ACTIVE) return fail("DMA channel " + std::to_string(chan_) + " is busy (try another with --dma)");
+        return true;
+    }
+    uint32_t mask = kernel_dma_mask();
+    if (!mask) mask = 0x7f35;   // the Raspberry Pi kernel's: not 1, 3, 6 or 7
+    // A copy of the channels' registers, read a word at a time.
+    std::vector<uint32_t> regs(15 * 0x40);
+    for (size_t i = 0; i < regs.size(); ++i) regs[i] = dma_[i];
+    std::string busy;
+    chan_ = choose_dma_channel(regs.data(), mask, smi_d, &busy);
+    if (chan_ >= 0) return true;
+    return fail("no free DMA channel (busy: " + (busy.empty() ? std::string("none") : busy) +
+                "); pick one with --dma");
 }
 
 bool SmiStrip::setup_clock() {
@@ -181,34 +223,53 @@ bool SmiStrip::show(const std::vector<uint8_t>& grb) {
     uint8_t hi = 0;
     for (int p : opt_.pins) hi |= pin_bit(p);
 
-    // [control block, 32 bytes][low][4 bytes per bit][low], padded to words.
-    auto* mem = static_cast<uint8_t*>(vc_virt_);
-    uint8_t* data = mem + 32;
-    size_t len = kResetBytes;
-    std::memset(data, 0, kResetBytes);
+    // Build the frame in ordinary memory, then copy it in a 32-bit word at a
+    // time. The VideoCore memory is mapped from /dev/mem as device memory on
+    // arm64, where memset, memcpy and unaligned stores fault (SIGBUS).
+    // [low][4 bytes per bit][low], padded to words. In 8-bit packed mode SMI
+    // may send each word's bytes swapped; every order it can use keeps the
+    // "hi" byte next to the data byte, so a 0 is still one cycle high and a
+    // 1 two.
+    frame_.assign(kResetBytes, 0);
     for (size_t i = 0; i < n; ++i) {
         for (int b = 7; b >= 0; --b) {
-            data[len++] = hi;
-            data[len++] = (grb[i] >> b) & 1 ? hi : 0;
-            data[len++] = 0;
-            data[len++] = 0;
+            frame_.push_back(hi);
+            frame_.push_back((grb[i] >> b) & 1 ? hi : 0);
+            frame_.push_back(0);
+            frame_.push_back(0);
         }
     }
-    std::memset(data + len, 0, kResetBytes);
-    len += kResetBytes;
-    len = (len + 3) & ~size_t(3);
+    frame_.resize(frame_.size() + kResetBytes, 0);
+    frame_.resize((frame_.size() + 3) & ~size_t(3), 0);
+    size_t len = frame_.size();
 
-    auto* cb = reinterpret_cast<volatile uint32_t*>(mem);
+    auto* mem = static_cast<volatile uint32_t*>(vc_virt_);
+    for (size_t w = 0; w < len / 4; ++w) {
+        uint32_t v;
+        std::memcpy(&v, frame_.data() + w * 4, 4);
+        mem[8 + w] = v;   // after the 32-byte control block
+    }
+
+    volatile uint32_t* cb = mem;
     cb[0] = TI_WAIT_RESP | TI_DEST_DREQ | TI_SRC_INC | (DREQ_SMI << 16);
     cb[1] = vc_bus_ + 32;                         // source: our bytes
     cb[2] = kBusPeriph + kSmiOff + SMI_D * 4;     // destination: the SMI data FIFO
     cb[3] = uint32_t(len);
     cb[4] = 0;
     cb[5] = 0;                                    // no next block
-    cb[6] = cb[7] = 0;
+    cb[6] = 0;
+    cb[7] = 0;
     __sync_synchronize();
 
-    volatile uint32_t* ch = dma_ + opt_.dma_channel * 0x40;
+    volatile uint32_t* ch = dma_ + chan_ * 0x40;
+    if (ch[DMA_CS] & DMA_ACTIVE) {
+        // Someone else started using our channel: let it go, and pick another
+        // on the next open.
+        std::string e = "DMA channel " + std::to_string(chan_) + " was taken by another driver";
+        close();
+        error_ = e;
+        return false;
+    }
     smi_[SMI_CS] = 0;
     smi_[SMI_CS] = CS_ENABLE | CS_CLEAR | CS_PXLDAT;
     smi_[SMI_L] = uint32_t(len);
@@ -231,7 +292,7 @@ bool SmiStrip::show(const std::vector<uint8_t>& grb) {
             sleep_us(10);
             ch[DMA_CS] = DMA_RESET;
             smi_[SMI_CS] = 0;
-            error_ = "the strip's transfer didn't finish (DMA " + std::to_string(opt_.dma_channel) + ")";
+            error_ = "the strip's transfer didn't finish (DMA " + std::to_string(chan_) + ")";
             return false;
         }
         sleep_us(200);
@@ -281,8 +342,9 @@ void SmiStrip::close() {
             int shift = (p % 10) * 3;
             gpio_[1] = (gpio_[1] & ~(7u << shift)) | (saved_fsel_[p - 14] << shift);
         }
-        volatile uint32_t* ch = dma_ + opt_.dma_channel * 0x40;
-        ch[DMA_CS] = DMA_RESET;
+        // Ours is idle between frames: a busy channel is another driver's now.
+        volatile uint32_t* ch = dma_ + chan_ * 0x40;
+        if (!(ch[DMA_CS] & DMA_ACTIVE)) ch[DMA_CS] = DMA_RESET;
         smi_[SMI_CS] = 0;
         smi_[SMI_DMC] = 0;
     }

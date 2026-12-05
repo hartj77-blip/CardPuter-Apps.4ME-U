@@ -29,10 +29,10 @@ jobs:
         if: matrix.os == 'main'
         run: git -C base fetch --depth 1 origin main && git -C base checkout FETCH_HEAD
       - name: Install dependencies
-        # libvncserver-dev and freerdp3-dev: Desktop's viewer (apps/desktop/app.cmake). librtlsdr-dev: RF Tools' zrfd.
+        # libvncserver-dev and freerdp3-dev: Remote Desktop's viewer (apps/desktop/app.cmake). librtlsdr-dev: RF Tools' zrfd.
         # zlib1g-dev: Maps' map builder (apps/maps/app.cmake). navit, maptool, xvfb, dbus: Maps' test of a real route.
-        # dosfstools and mtools: Car's car-live-test.sh checks the stick it serves.
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libsdl2-dev python3-pil pkgconf zlib1g-dev libvncserver-dev freerdp3-dev librtlsdr-dev navit maptool xvfb dbus-daemon dbus-bin dosfstools mtools
+        # dosfstools, mtools and fdisk (sfdisk): Car's car-live-test.sh checks the stick it serves; Car v2's car2-usb-test.sh builds one.
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libsdl2-dev python3-pil pkgconf zlib1g-dev libvncserver-dev freerdp3-dev librtlsdr-dev navit maptool xvfb dbus-daemon dbus-bin dosfstools mtools fdisk
       - name: Every changed app has a new version
         if: github.event_name == 'pull_request' && matrix.os == 'pinned'
         run: tools/check-versions.sh "origin/${{ github.base_ref }}"
@@ -53,6 +53,7 @@ jobs:
           base/shell/tools/modules-test.sh build/modules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          retention-days: 3
           name: screenshots-${{ matrix.os }}
           path: build/screenshots
 
@@ -97,8 +98,13 @@ jobs:
         run: apt-get purge -y -qq --auto-remove pkgconf libvncserver-dev freerdp3-dev librtlsdr-dev >/dev/null
       - name: Install, then remove, every app
         run: base/image/tests/apps-install-test.sh build/apps build/device/zeroshell
+      # Pi-hole's own FTL started for real, the real blocklist, DNS answers
+      # checked, and the helper run as the home-screen user (apps/pihole/README.md).
+      - name: Pi-hole for real
+        run: apps/pihole/tests/pihole-live.sh build/apps
       # Try one on a device with: sudo zeroos-apps install-file zeroos-app-<id>_*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
+          retention-days: 3
           name: zeroos-apps
           path: build/apps/

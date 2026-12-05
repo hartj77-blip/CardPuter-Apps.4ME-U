@@ -11,10 +11,20 @@ web-only mode, and runs it as a background service on ZeroOS.
 scanning and probing of networks you don't have permission for is likely against
 the law where you are.
 
-> **Early, and not yet run on hardware.** The ZeroOS integration here (the
-> service, the firewall, the control panel) is written and builds, but Ragnar's
-> Python dependency closure and its behaviour on a real Cardputer Zero have not
-> been confirmed. See [To confirm on hardware](#to-confirm-on-hardware).
+> **Runs on a Cardputer Zero (ZeroOS 0.9.7).** The service starts, the
+> orchestrator cycles (it self-throttles when RAM is tight — Ragnar is heavy),
+> and the web dashboard works on the device and over Tailscale. The app can
+> also mirror Ragnar's e-paper screen onto the LCD with **Show on screen** (the
+> same `kit::EinkView` as Bjorn; its screen is the same Bjorn-family layout, so
+> the regions map unchanged). Several optional action modules need Python
+> packages that aren't present and log non-fatal import errors at startup.
+>
+> **Fixed in 1.0.4:** up to 1.0.3, **Show on screen** and the dashboard's
+> e-paper panel showed a sample picture that ships with Ragnar's source (Wi-Fi
+> `skynet_5G`, made-up counts), not your device: headless Ragnar never redraws
+> its screen. 1.0.4 starts Ragnar's own screen renderer, so both show this
+> device's network and findings. Checked on a Linux PC; not yet confirmed on a
+> Cardputer Zero.
 
 ## Bjorn and Ragnar
 
@@ -38,19 +48,19 @@ does is driven from the web dashboard.
 
 ## Using it
 
-Open **Ragnar** and press **Enter** on **Turn on Ragnar**. It asks first,
+Open **Ragnar** and press **Enter** on **Turn on**. It asks first,
 because turning it on starts active scanning. Then:
 
 | Row | What it does |
 | --- | --- |
-| Turn on / off Ragnar | Start or stop the background service |
-| Open dashboard | Open the dashboard in the **Browser** app, on this device |
-| Open on monitor | Open it full size on an HDMI monitor (Dock mode) |
-| Allow on this network / Block | Let other devices on this network reach the dashboard, or not |
+| Turn on / Turn off | Start or stop the background service |
+| Dashboard | Open the dashboard in the **Browser** app, on this device |
+| On monitor | Open it full size on an HDMI monitor (Dock mode) |
+| Allow network / Block network | Let other devices on this network reach the dashboard, or not |
 
 While Ragnar is on, the dashboard is at **http://localhost:8000** on the device,
 and on your **Tailscale** network if Remote is set up. It is **not** open to the
-rest of the local network until you choose **Allow on this network** — see
+rest of the local network until you choose **Allow network** — see
 [Who can reach it](#who-can-reach-it).
 
 When you allow it on the network, the panel shows a QR code and the
@@ -80,7 +90,7 @@ no login at all). So this package firewalls it by default:
 - **Locked (default):** only this device (loopback) and your Tailscale network
   can reach port 8000. This is set every time Ragnar starts
   (`files/zeroos-ragnar-firewall lock`).
-- **Allowed on the network:** **Allow on this network** starts
+- **Allowed on the network:** **Allow network** starts
   `zeroos-ragnar-lan.service`, which removes the block so the LAN can reach it
   too. **Block**, turning Ragnar off, or removing the app closes it again.
 
@@ -99,10 +109,16 @@ others. No internet account or API key is needed for the core.
 - **The source** is vendored by `prepare.sh` from the Ragnar repository at a
   pinned commit, pruned of firmware, demos and the e-paper driver, and installed
   read-only to `/usr/lib/zeroos/ragnar`.
-- **The service** (`files/ragnar.service`) runs `headlessRagnar.py` with
-  `RAGNAR_HEADLESS=1`. It is not started at boot; the app starts it. On each
-  start it `rsync`s the code into `/var/lib/ragnar` (keeping your data) and runs
-  from there.
+- **The service** (`files/ragnar.service`) runs `files/zeroos_ragnar.py` with
+  `RAGNAR_HEADLESS=1`. That runs Ragnar's own `headlessRagnar.py` unchanged and
+  also starts Ragnar's `Display` renderer, which `headlessRagnar.py` leaves out.
+  With no panel driver the renderer only draws `web/screen.png` (it touches no
+  SPI, GPIO, LCD or keyboard), and that file is what the dashboard's e-paper
+  panel and **Show on screen** show. `prepare.sh` deletes the sample
+  `screen.png` that ships in Ragnar's source, so a frame from someone else's
+  device is never shown. The service is not started at boot; the app starts it.
+  On each start it `rsync`s the code into `/var/lib/ragnar` (keeping your data)
+  and runs from there.
 - **Not as root.** Upstream runs Ragnar as root. Here it runs as a locked-down
   systemd `DynamicUser` with only `CAP_NET_RAW` and `CAP_NET_ADMIN` — the raw
   sockets its scanners need — the same trade ZeroOS makes for Net Tools. The

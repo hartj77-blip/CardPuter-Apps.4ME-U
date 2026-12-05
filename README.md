@@ -188,7 +188,7 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
@@ -325,7 +325,7 @@ the app. It all goes again when you remove the app.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Remote](apps/remote/README.md) | `remote` | A Tailscale and Headscale client, for Tailscale or your own Headscale server: sign in with a QR code or an auth key, SSH or mosh to your devices, remote desktop, Taildrop files into `~/Downloads` | tailscale (from Tailscale's repository), mosh, FreeRDP |
-| [Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
+| [Remote Desktop](apps/desktop/README.md) | `desktop` | Remote desktop to a PC or Mac (RDP or VNC), on the built-in screen or full size on a monitor | libvncclient, FreeRDP 3, gvncviewer |
 | [Dock](apps/dock/README.md) | `dock` | Plug into an HDMI monitor and get the Raspberry Pi desktop: Chromium, a terminal and a file manager. Needs ZeroOS 0.8.4 or newer | the Raspberry Pi desktop and Chromium (about 300 MB) |
 | [Sync](apps/sync/README.md) | `sync` | Keep Notes, Documents and Recordings the same on your PC and phone, with Syncthing | syncthing, python3 |
 | [Tether](apps/tether/README.md) | `tether` | Get online through your phone: Wi-Fi hotspot, USB or Bluetooth | usbmuxd, python3 |
@@ -388,7 +388,7 @@ Terminal, SSH, or another computer.
 | `~/.cache/zeroos/jellyfin/` | Cover art from your Jellyfin server, at the size of the screen's cards (mode 700). Emptied when you sign out. Safe to delete | Jellyfin |
 | `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600), and in `chromium/` the full view's own cookies and cache | Browser |
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
-| `~/.config/zeroos/desktop-hosts` | Computers you saved in Desktop | Desktop |
+| `~/.config/zeroos/desktop-hosts` | Computers you saved in Remote Desktop | Remote Desktop |
 | `~/.config/zeroos/rf-memories.tsv` | Saved frequencies | RF Tools |
 | `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
 | `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
@@ -664,7 +664,7 @@ pauses timed workflows after 60 days without a commit; running it by hand wakes 
 3. **Build**, once per level, on an arm64 runner in a Debian trixie container (what the Cardputer
    runs): check out the OS at that release (or `main`), build every module for the Cardputer's
    Cortex-A53, strip them, and pack them with `tools/build.sh`. Building on arm64 trixie rather
-   than cross-compiling matters: Desktop's viewer links Debian's VNC and RDP libraries, and RF
+   than cross-compiling matters: Remote Desktop's viewer links Debian's VNC and RDP libraries, and RF
    Tools' radio daemon must link Debian's `librtlsdr.so.0`, not Ubuntu's.
 4. **Publish** (`tools/assemble.sh`): put every level's packages together, carry over the level
    below from the previous release, write one index, check that every package it lists is there
@@ -754,7 +754,7 @@ against the pin only.
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, its Reddit reader, forms, pictures, layout and addresses, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Car v2's phone player, which heard words are directions and how they are written, and its sound resampler; Desktop's host list; Grove's LED effects, settings and timers, and its strip service (dry run: timers, daily on and off times, the saved state); Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, its Reddit reader, forms, pictures, layout and addresses, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Car v2's phone player, which heard words are directions and how they are written, and its sound resampler; Remote Desktop's host list; Grove's LED effects, settings and timers, and its strip service (dry run: timers, daily on and off times, the saved state); Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
 | App script tests | `apps/<id>/tests/*-test.sh`: Browser's requests against a stand-in web site (pages, cookies, forms, uploads, a sign-in, downloads); Car's USB stick, live sound, keys and Wi-Fi scripts; Car v2's USB stick, keys, Wi-Fi and directions scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Pi-hole's helper against stand-ins for FTL, systemctl and Pi-hole's API; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
@@ -817,7 +817,7 @@ That opens the home screen in a window, with the OS's three apps and every app h
 simulated hardware. The PC keyboard stands in for the Cardputer's. Optional extras:
 
 ```sh
-sudo apt install libvncserver-dev freerdp3-dev   # Desktop can really connect
+sudo apt install libvncserver-dev freerdp3-dev   # Remote Desktop can really connect
 sudo apt install librtlsdr-dev                   # RF Tools can use a real dongle
 sudo apt install navit maptool xvfb               # Maps' test of a real route; ZS_MAPS_NAVIT=1 uses Navit in the simulator
 ```
@@ -862,7 +862,7 @@ from Geofabrik (about 650 MB), and building its map takes a few minutes and abou
 ...`) on a smaller machine.
 
 Cross-compiling from x86 (`-DCMAKE_TOOLCHAIN_FILE=$PWD/base/cmake/aarch64-linux-gnu.cmake`)
-still builds every module, but not Desktop's viewer or RF Tools' daemon, so those two packages
+still builds every module, but not Remote Desktop's viewer or RF Tools' daemon, so those two packages
 can't be made that way.
 
 ## Work on an app
@@ -891,7 +891,7 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
 
    | Order | Apps |
    | --- | --- |
-   | 10 to 91 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90, Car v2 91 |
+   | 10 to 91 | Terminal 10, Remote 20, Remote Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90, Car v2 91 |
    | 110 to 190 | Tether 110, Router 115, Pi-hole 118, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
    | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
    | 300 and up | Dev Tools 300 to 330, ESP Flasher 340, Libretro 400, RF Tools 500 |
@@ -1074,7 +1074,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [Chromium](https://www.chromium.org/) (not shipped: installed from Debian if you want Browser's full view, and run as a program over its [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/)) | Browser's full view | BSD-3 and others |
 | [ft8_lib](https://github.com/kgoba/ft8_lib) by Kārlis Goba, with [KISS FFT](https://github.com/mborgerding/kissfft) by Mark Borgerding | RF Tools' FT8 | MIT and BSD-3, see [apps/rf/files/THIRD_PARTY.md](apps/rf/files/THIRD_PARTY.md) |
 | [libretro](https://github.com/libretro/libretro-common) API ([docs](https://docs.libretro.com)) | How Libretro talks to emulator cores (`apps/games/libretro_api.h`); credits in [its README](apps/games/README.md#credits) | MIT |
-| [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
+| [libvncclient](https://github.com/LibVNC/libvncserver), [FreeRDP 3](https://github.com/FreeRDP/FreeRDP) | Remote Desktop's VNC and RDP | GPL-2.0+, Apache-2.0 |
 | [ipod-gadget](https://github.com/oandrew/ipod-gadget) and [ipod](https://github.com/oandrew/ipod) by Andrew Onyshchuk | Car's and Car v2's iPod mode: the kernel driver that makes the USB port look like an iPod, and the program that speaks the iPod's protocol. Built when the package is made (`apps/car/prepare.sh`, `apps/car2/prepare.sh`; the driver with one fix of ours, `ipod/driver.patch`) and shipped in it | MIT, see [apps/car/files/THIRD_PARTY.md](apps/car/files/THIRD_PARTY.md) and [apps/car2/files/THIRD_PARTY.md](apps/car2/files/THIRD_PARTY.md) for these and the Go code linked in |
 | [Vosk](https://github.com/alphacep/vosk-api) (with Kaldi and OpenFST inside) and its [small English model](https://alphacephei.com/vosk/models) `vosk-model-small-en-us-0.15`, by Alpha Cephei | Car v2's Directions as text: hears spoken directions in what the Cardputer plays, on the Cardputer. Downloaded unchanged when the package is made (`apps/car2/prepare.sh`) and shipped in it | Apache-2.0, see [apps/car2/files/THIRD_PARTY.md](apps/car2/files/THIRD_PARTY.md) |
 
@@ -1116,7 +1116,7 @@ under its own licence.
 | [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [Hamlib](https://github.com/Hamlib/Hamlib), [SoX](https://sourceforge.net/projects/sox/) | RF Tools; SoX also Recorder and Clock (the timer's beeps) |
 | [nmap](https://nmap.org), [arp-scan](https://github.com/royhills/arp-scan), [mtr](https://github.com/traviscross/mtr), dig, [tcpdump](https://www.tcpdump.org), dnsmasq, nftables | Net Tools, Router |
 | [tmux](https://github.com/tmux/tmux), [micro](https://github.com/zyedidia/micro), git, gcc, Lua, SQLite | Terminal, Dev Tools |
-| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Desktop, Tether, Car and Car v2, IR Remote, DigiCam |
+| gvncviewer, usbmuxd, mtools, v4l-utils and ir-keytable, rpicam-apps | Remote Desktop, Tether, Car and Car v2, IR Remote, DigiCam |
 
 ### Services the apps can talk to
 

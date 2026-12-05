@@ -1,4 +1,4 @@
-// Desktop's saved computers, and the small pure helpers the app and the
+// Remote Desktop's saved computers, and the small pure helpers the app and the
 // viewer share. No LVGL here: tests/hosts_test.cpp runs it on any machine.
 #pragma once
 

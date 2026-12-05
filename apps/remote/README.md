@@ -28,7 +28,7 @@ in the menu on **Tab** (Ctrl + the letter runs one straight away):
 | --- | --- |
 | Enter on a device | SSH to it in the Terminal (or mosh, if turned on) |
 | Tab > S | The same: SSH to it |
-| Tab > D | Remote desktop to it: opens it in [Desktop](../desktop/README.md) (VNC or RDP, on this screen or the monitor). Without Desktop installed, RDP on the monitor (needs Dock mode) |
+| Tab > D | Remote desktop to it: opens it in [Remote Desktop](../desktop/README.md) (VNC or RDP, on this screen or the monitor). Without Remote Desktop installed, RDP on the monitor (needs Dock mode) |
 | Tab > F | Send a file to it: the one Files handed over, or else Files opens to pick one (Tab > S there) |
 | Tab > I | Its name, address and system |
 | Connect to... | SSH to any host or address, e.g. `john@example.com` |
@@ -97,7 +97,7 @@ Tailscale's own server is still used.
 | `zeroos-taildrop.service` | `tailscale file get --loop` into `~/Downloads`, started with tailscaled. |
 | `zeroos-terminal.service` | A login session on tty3 running `/usr/lib/zeroos/terminal-session` (tmux, config in `/etc/zeroos/tmux.conf`). It switches the screen to tty3 and back to tty1 when tmux detaches or exits. ZeroShell stops drawing and ignores keys meanwhile, but still dims and wakes the screen. |
 | Console | Terminus 6x12 font. ZeroShell keeps tty1 in graphics mode with its keyboard off, so the console never draws over the UI. |
-| Remote desktop | The Desktop app when it is installed (`shell_open_app("desktop", "peer:NAME:OS")`). Otherwise `zeroos-dock open rdp HOST`: FreeRDP (Wayland) in a terminal window on the monitor, which asks for the user and password. |
+| Remote desktop | The Remote Desktop app when it is installed (`shell_open_app("desktop", "peer:NAME:OS")`). Otherwise `zeroos-dock open rdp HOST`: FreeRDP (Wayland) in a terminal window on the monitor, which asks for the user and password. |
 
 ## Still to do
 

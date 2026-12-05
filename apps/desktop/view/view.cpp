@@ -1,4 +1,4 @@
-// zeroos-desktop-view: the Desktop app's remote desktop connection, as its own
+// zeroos-desktop-view: the Remote Desktop app's connection, as its own
 // process so a protocol problem can never take ZeroShell down with it.
 //
 //   zeroos-desktop-view vnc|rdp ADDRESS

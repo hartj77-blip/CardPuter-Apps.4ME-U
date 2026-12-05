@@ -1,4 +1,4 @@
-// Desktop's saved computers, addresses and key codes (hosts.cpp).
+// Remote Desktop's saved computers, addresses and key codes (hosts.cpp).
 #include <cstdio>
 #include <cstdlib>
 #include <string>

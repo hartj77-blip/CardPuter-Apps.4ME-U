@@ -72,7 +72,7 @@ std::vector<Host> parse_hosts(const std::string& text) {
 }
 
 std::string format_hosts(const std::vector<Host>& hosts) {
-    std::string s = "# Desktop app: name, vnc|rdp, address, user, domain, size, password\n";
+    std::string s = "# Remote Desktop app: name, vnc|rdp, address, user, domain, size, password\n";
     for (const Host& h : hosts) {
         s += clean_field(h.name) + '\t' + (h.proto == Proto::Vnc ? "vnc" : "rdp") + '\t' +
              clean_field(h.address) + '\t' + clean_field(h.user) + '\t' + clean_field(h.domain) + '\t' +

@@ -25,7 +25,7 @@ ABI=$(sed -n 's/^#define ZS_APP_ABI \([0-9]*\).*/\1/p' "$BASE/shell/src/ui/app.h
 [ -n "$ABI" ] || { echo "error: no ZS_APP_ABI in $BASE/shell/src/ui/app.h (git submodule update --init base)" >&2; exit 1; }
 OS=$(git -C "$BASE" describe --tags --always 2>/dev/null || echo unknown)
 export ZEROOS_ARCH=${ZEROOS_ARCH:-arm64}
-# payload() can take programs the build made from here (Desktop's viewer).
+# payload() can take programs the build made from here (Remote Desktop's viewer).
 export ZEROOS_BUILD=$BUILD
 
 ids=("$@")

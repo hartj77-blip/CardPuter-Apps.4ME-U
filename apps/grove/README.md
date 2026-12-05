@@ -129,7 +129,9 @@ service turns the Grove port's back on within two seconds, so the strip comes ba
 
 The strip can't go in the cap's own Grove port. That port is I2C, on GPIO 2 and 3, the bus the
 keyboard, the audio chip, the clock and the 5 V switches share. Strip data there would upset
-them all, and SMI can't drive those pins anyway. Plug the strip into the Cardputer's Grove port.
+them all, and SMI can't drive those pins anyway. In that port the strip only gets power (when
+the cap is on) and the I2C traffic, which lights a few LEDs at random. Plug the strip into the
+Cardputer's own Grove port.
 
 The cap's GPS sends on GPIO 15, the same pin as the strip's data wire. The service only turns on
 the Grove port's 5 V, not the EXT header's that powers the cap. With Mesh or a GPS track
@@ -162,10 +164,12 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 
 ## To confirm on hardware
 
-Tried on a real Cardputer Zero with M5Stack's Grove RGB LED strip (December 2026): Grove 1.2.0
-stopped at "DMA channel 10 is busy", because another driver (probably the screen's) had that
-channel. Started with `--dma 14`, the strip lit. That confirms SMI and DMA, the Grove port's
-UART/I2C switch and its 5 V. 1.2.1 picks a free channel by itself.
+Tried on a real Cardputer Zero (December 2026), with M5Stack's Grove RGB LED strip in the Cap
+LoRa-1262's Grove port: Grove 1.2.0 stopped at "DMA channel 10 is busy", because another driver
+(probably the screen's) had that channel. 1.2.1 picks a free one by itself. Started with
+`--dma 14`, the service ran without errors, but the strip was in the wrong port for it (see
+"With the Cap LoRa-1262"): only a few LEDs lit, at random, from the I2C traffic on its wires. A
+strip in the Cardputer's own Grove port hasn't been tried yet.
 
 Still to check:
 
@@ -173,9 +177,8 @@ Still to check:
   `error=` part of `status`. A timeout means SMI or DMA didn't move data. A mailbox error means
   the VideoCore didn't hand out memory (`gpu_mem` is 32 MB on ZeroOS).
 - **Which Grove wire is data:** M5's docs put GPIO 14 (UART TX) on the yellow wire and GPIO 15
-  (RX) on the white one, and the service drives both. M5Stack's strip takes its data on the
-  white wire: with `--pins 14` only two LEDs lit (stray signal from the yellow wire), and with
-  both pins the whole strip lit.
+  (RX) on the white one, and the service drives both, so either works. Which one M5Stack's
+  strip uses is still to see.
 - **3.3 V data into a 5 V strip.** Most WS2812B and SK6812 strips accept it. If the first LED
   flickers, lower the strip's supply or add a level shifter.
 - **The DMA channel it picks** stays free. If the SD card or screen misbehaves while the

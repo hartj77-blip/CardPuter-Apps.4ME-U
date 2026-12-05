@@ -98,6 +98,15 @@ Doc parse_html(const std::string& html);
 Doc parse_text(const std::string& text);
 // An RSS or Atom feed: its stories as headings that link to them, with their dates and first lines.
 Doc parse_feed(const std::string& xml);
+// Reddit, from the page as Chromium has built it (its posts and comments are
+// elements that carry their title, author and score): posts as headings that
+// open them, a post with its text and its comments indented by depth. A page
+// with no posts or comments on it is read as any other page.
+Doc parse_reddit(const std::string& html);
+// Is this address Reddit's (reddit.com and its www., old., new., np. and m. forms)?
+bool reddit_url(const std::string& url);
+// The same Reddit page on another of its sites: "www" (the one Chromium opens), "old" (plain pages).
+std::string reddit_on(const std::string& url, const std::string& site);
 
 // ---- forms --------------------------------------------------------------
 

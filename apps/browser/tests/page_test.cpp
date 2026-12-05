@@ -261,7 +261,85 @@ static void web_tests() {
 }
 
 
+// Reddit, from the page as Chromium builds it (made-up posts in Reddit's own markup).
+static void reddit_tests() {
+    CHECK(reddit_url("https://www.reddit.com/r/x/") && reddit_url("http://old.reddit.com") && reddit_url("https://reddit.com/"));
+    CHECK(!reddit_url("https://notreddit.com/") && !reddit_url("https://reddit.com.evil.example/") && !reddit_url("file:///reddit.com"));
+    CHECK_EQ(reddit_on("http://old.reddit.com/r/x/?sort=new#top", "www"), "https://www.reddit.com/r/x/?sort=new#top");
+    CHECK_EQ(reddit_on("https://reddit.com/r/x", "old"), "https://old.reddit.com/r/x");
+    CHECK_EQ(reddit_on("https://example.com/r/x", "old"), "https://example.com/r/x");
+
+    const std::string list =
+        "<html><head><title>Tiny computers</title></head><body><nav><a href='/login'>Log In</a></nav>"
+        "<shreddit-post permalink=\"/r/tiny/comments/abc/a_question/\" content-href=\"https://www.reddit.com/r/tiny/comments/abc/a_question/\""
+        " post-title=\"A question &amp; a half\" author=\"ada\" subreddit-prefixed-name=\"r/tiny\" score=\"14\" comment-count=\"1\""
+        " created-timestamp=\"2026-12-05T01:30:30.210000+0000\" post-type=\"text\" domain=\"self.tiny\">"
+        "<a slot=\"title\" href=\"/r/tiny/comments/abc/a_question/\">A question &amp; a half</a>"
+        "<shreddit-post-text-body slot=\"text-body\"><div><p>Which one <b>should</b> I buy?</p><p>Second paragraph.</p></div>"
+        "<button>Read more</button></shreddit-post-text-body></shreddit-post>"
+        "<shreddit-ad-post post-title=\"Buy things\"></shreddit-ad-post>"
+        "<shreddit-post permalink=\"/r/tiny/comments/def/look/\" content-href=\"https://i.redd.it/photo.jpg\" post-title=\"Look\""
+        " author=\"bob\" subreddit-prefixed-name=\"r/tiny\" score=\"1\" comment-count=\"0\" post-type=\"image\" domain=\"i.redd.it\"></shreddit-post>"
+        "<shreddit-post permalink=\"/r/tiny/comments/ghi/news/\" content-href=\"https://news.example/story\" post-title=\"News\""
+        " author=\"cy\" score=\"7\" comment-count=\"3\" post-type=\"link\" domain=\"news.example\"></shreddit-post>"
+        "<faceplate-partial src=\"/svc/shreddit/community-more-posts/best/?after=x\"></faceplate-partial></body></html>";
+    Doc d = parse_reddit(list);
+    CHECK_EQ(d.title, "Tiny computers");
+    CHECK(!has(d, "Log In") && !has(d, "Buy things") && !has(d, "Read more"));
+    CHECK_EQ(int(d.blocks[0].kind), int(Block::Heading));
+    CHECK_EQ(text_of(d.blocks[0]), "A question & a half");
+    CHECK_EQ(d.links[size_t(d.blocks[0].runs[0].link)], "/r/tiny/comments/abc/a_question/");
+    CHECK_EQ(text_of(d.blocks[1]), "r/tiny  \xC2\xB7  u/ada  \xC2\xB7  14 points  \xC2\xB7  1 comment  \xC2\xB7  2026-12-05");
+    CHECK_EQ(text_of(d.blocks[2]), "Which one should I buy? Second paragraph.");   // a list shows the start of the text
+    CHECK_EQ(d.images.size(), size_t(1));
+    CHECK_EQ(d.images[0].src, "https://i.redd.it/photo.jpg");
+    CHECK(has(d, "news.example\n") && has(d, "7 points"));
+    CHECK_EQ(d.links.back(), "zs-more:");
+    CHECK_EQ(text_of(d.blocks.back()), "More posts");
+
+    const std::string thread =
+        "<title>A question : r/tiny</title>"
+        "<shreddit-post permalink=\"/r/tiny/comments/abc/a_question/\" content-href=\"https://www.reddit.com/r/tiny/comments/abc/a_question/\""
+        " post-title=\"A question\" author=\"ada\" subreddit-prefixed-name=\"r/tiny\" score=\"14\" comment-count=\"3\">"
+        "<shreddit-post-text-body><div><p>Which one?</p><p>The <a href=\"https://example.com/a\">small one</a>?</p></div></shreddit-post-text-body>"
+        "</shreddit-post>"
+        "<shreddit-comment author=\"bob\" depth=\"0\" score=\"5\" created=\"2026-12-05T02:00:00.000000+0000\">"
+        "<div slot=\"commentAvatar\"><img src=\"a.png\"></div>"
+        "<div class=\"md\" slot=\"comment\"><div><p>The small one.</p><h1>Really</h1></div></div>"
+        "<div slot=\"actionRow\"><button>Reply</button><button>Share</button></div>"
+        "<shreddit-comment author=\"ada\" depth=\"1\" score=\"1\" created=\"2026-12-05T03:00:00.000000+0000\">"
+        "<div slot=\"comment\"><p>Thanks!</p></div></shreddit-comment></shreddit-comment>"
+        "<shreddit-comment author=\"\" depth=\"9\" score=\"0\"></shreddit-comment>";
+    d = parse_reddit(thread);
+    CHECK_EQ(d.title, "A question : r/tiny");
+    CHECK_EQ(d.blocks[0].level, 1);
+    CHECK_EQ(d.blocks[0].runs[0].link, -1);   // the post you are on is not a link to itself
+    CHECK(has(d, "Which one?\n") && has(d, "The small one?\n"));
+    CHECK_EQ(d.links[0], "https://example.com/a");
+    CHECK(!has(d, "Reply") && !has(d, "Share"));
+    size_t c = 0;
+    while (c < d.blocks.size() && text_of(d.blocks[c]) != "Comments") ++c;
+    CHECK(c + 6 < d.blocks.size());
+    CHECK_EQ(text_of(d.blocks[c + 1]), "u/bob  \xC2\xB7  5 points  \xC2\xB7  2026-12-05");
+    CHECK_EQ(text_of(d.blocks[c + 2]), "The small one.");
+    CHECK_EQ(int(d.blocks[c + 3].kind), int(Block::Para));   // a heading in a comment isn't one of the page's
+    CHECK_EQ(text_of(d.blocks[c + 4]), "u/ada  \xC2\xB7  1 point  \xC2\xB7  2026-12-05");
+    CHECK_EQ(d.blocks[c + 4].level, 1);
+    CHECK_EQ(text_of(d.blocks[c + 5]), "Thanks!");
+    CHECK_EQ(d.blocks[c + 5].level, 1);
+    CHECK_EQ(text_of(d.blocks[c + 6]), "[deleted]  \xC2\xB7  0 points");
+    CHECK_EQ(d.blocks[c + 6].level, 5);   // no deeper than the screen has room for
+    CHECK(d.links.empty() || d.links.back() != "zs-more:");
+
+    // Not Reddit's markup: read as any page.
+    d = parse_reddit("<title>Plain</title><h1>Hello</h1><p>World</p>");
+    CHECK_EQ(d.title, "Plain");
+    CHECK(has(d, "Hello") && has(d, "World"));
+}
+
+
 int main() {
+    reddit_tests();
     web_tests();
     // ---- Markdown blocks
     {

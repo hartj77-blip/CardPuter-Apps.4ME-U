@@ -4,7 +4,9 @@
 // with it, and zeroos-grove-ledd (shell/ledd/) lights the real strip with the
 // same code, so the two always match. The settings travel between them as one
 // text line ("effect=rainbow color=ff0000 brightness=25 speed=5 count=15"),
-// which is also what scripts send to the service's socket.
+// which is also what scripts send to the service's socket. The timers
+// (timer, on_at, off_at) travel in the same words but on their own
+// (timers_line), so sending a look never restarts a countdown.
 #pragma once
 
 #include <algorithm>
@@ -21,7 +23,11 @@ namespace zs::leds {
 constexpr int kMaxLeds = 144;
 constexpr int kMaxSpeed = 10;
 
-enum class Effect { Off, Solid, Breathe, Rainbow, Chase, Sparkle, Pixels };
+enum class Effect { Off, Solid, Breathe, Rainbow, Chase, Sparkle, Wipe, Theater, Fire, Police, Gradient, Pixels };
+// Every effect, in the order the app lists them.
+constexpr Effect kAllEffects[] = {Effect::Solid, Effect::Breathe, Effect::Rainbow, Effect::Chase,
+                                  Effect::Sparkle, Effect::Wipe,  Effect::Theater, Effect::Fire,
+                                  Effect::Police,  Effect::Gradient, Effect::Pixels};
 
 struct Rgb {
     uint8_t r = 0, g = 0, b = 0;
@@ -30,11 +36,18 @@ struct Rgb {
 
 struct Settings {
     Effect effect = Effect::Off;
-    Rgb color{255, 80, 0};       // Ubuntu orange-ish: what Solid, Breathe, Chase and Sparkle use
+    Rgb color{255, 80, 0};       // orange: every effect but Rainbow, Fire and Pixels uses it
+    Rgb color2{0, 0, 255};       // second colour: Wipe, Police and Gradient (black: off)
     int brightness = 25;         // percent, 1..100
     int speed = 5;               // 1..10
     int count = 15;              // LEDs on the strip (M5's Grove strips have 10, 15 or 20)
-    std::vector<Rgb> pixels;     // Effect::Pixels: set one by one by a script
+    std::vector<Rgb> pixels;     // Effect::Pixels: painted LED by LED (the app or a script)
+    // Timers, kept by the service. timer: seconds until the strip turns off
+    // (0 none; the service reports what is left). on_at, off_at: a time of
+    // day in minutes after midnight (-1 none) to turn it on (with the last
+    // look it had) or off, every day.
+    int timer = 0;
+    int on_at = -1, off_at = -1;
 };
 
 inline const char* effect_name(Effect e) {
@@ -45,14 +58,22 @@ inline const char* effect_name(Effect e) {
     case Effect::Rainbow: return "rainbow";
     case Effect::Chase: return "chase";
     case Effect::Sparkle: return "sparkle";
+    case Effect::Wipe: return "wipe";
+    case Effect::Theater: return "theater";
+    case Effect::Fire: return "fire";
+    case Effect::Police: return "police";
+    case Effect::Gradient: return "gradient";
     case Effect::Pixels: return "pixels";
     }
     return "off";
 }
 
 inline bool effect_from_name(const std::string& s, Effect* out) {
-    for (Effect e : {Effect::Off, Effect::Solid, Effect::Breathe, Effect::Rainbow, Effect::Chase,
-                     Effect::Sparkle, Effect::Pixels}) {
+    if (s == "off") {
+        *out = Effect::Off;
+        return true;
+    }
+    for (Effect e : kAllEffects) {
         if (s == effect_name(e)) {
             *out = e;
             return true;
@@ -63,7 +84,45 @@ inline bool effect_from_name(const std::string& s, Effect* out) {
 
 // Does the strip change over time (the service redraws ~50 times a second)?
 inline bool animated(Effect e) {
-    return e == Effect::Breathe || e == Effect::Rainbow || e == Effect::Chase || e == Effect::Sparkle;
+    return e == Effect::Breathe || e == Effect::Rainbow || e == Effect::Chase || e == Effect::Sparkle ||
+           e == Effect::Wipe || e == Effect::Theater || e == Effect::Fire || e == Effect::Police;
+}
+
+// "07:30" for 450 minutes after midnight.
+inline std::string hhmm(int minutes) {
+    char b[8];
+    std::snprintf(b, sizeof b, "%02d:%02d", (minutes / 60) % 24, minutes % 60);
+    return b;
+}
+
+// "7:30" or "07:30" -> 450; "off" or "none" -> -1. False if neither.
+inline bool parse_hhmm(const std::string& s, int* out) {
+    if (s == "off" || s == "none") {
+        *out = -1;
+        return true;
+    }
+    int h = 0, m = 0;
+    char extra = 0;
+    if (std::sscanf(s.c_str(), "%d:%d%c", &h, &m, &extra) != 2 || h < 0 || h > 23 || m < 0 || m > 59)
+        return false;
+    *out = h * 60 + m;
+    return true;
+}
+
+// "90s", "15m", "15" (minutes), "2h", "0" or "off" (none) -> seconds.
+inline bool parse_duration(const std::string& s, int* out) {
+    if (s == "off" || s == "none") {
+        *out = 0;
+        return true;
+    }
+    char* end = nullptr;
+    long v = std::strtol(s.c_str(), &end, 10);
+    if (s.empty() || end == s.c_str() || v < 0) return false;
+    std::string unit = end;
+    long mul = unit == "s" ? 1 : unit.empty() || unit == "m" ? 60 : unit == "h" ? 3600 : 0;
+    if (!mul || v > 24L * 3600 / mul) return false;   // a day at most
+    *out = int(v * mul);
+    return true;
 }
 
 inline std::string hex(Rgb c) {
@@ -86,13 +145,19 @@ inline bool parse_hex(std::string s, Rgb* out) {
 // The whole state as one line of key=value words.
 inline std::string to_line(const Settings& s) {
     std::string l = std::string("effect=") + effect_name(s.effect) + " color=" + hex(s.color) +
-                    " brightness=" + std::to_string(s.brightness) + " speed=" + std::to_string(s.speed) +
+                    " color2=" + hex(s.color2) + " brightness=" + std::to_string(s.brightness) + " speed=" + std::to_string(s.speed) +
                     " count=" + std::to_string(s.count);
     if (s.effect == Effect::Pixels && !s.pixels.empty()) {
         l += " pixels=";
         for (size_t i = 0; i < s.pixels.size(); ++i) l += (i ? "," : "") + hex(s.pixels[i]);
     }
     return l;
+}
+
+// The timers as key=value words ("timer=600s on_at=19:00 off_at=off").
+inline std::string timers_line(const Settings& s) {
+    return "timer=" + std::to_string(s.timer) + "s on_at=" + (s.on_at < 0 ? "off" : hhmm(s.on_at)) +
+           " off_at=" + (s.off_at < 0 ? "off" : hhmm(s.off_at));
 }
 
 // Apply the key=value words in a line to s; keys left out keep their value.
@@ -121,6 +186,12 @@ inline std::string apply_line(const std::string& line, Settings* s) {
             if (!effect_from_name(v, &n.effect)) return "unknown effect '" + v + "'";
         } else if (k == "color" || k == "colour") {
             if (!parse_hex(v, &n.color)) return "color must be 6 hex digits, like ff8000";
+        } else if (k == "color2" || k == "colour2") {
+            if (!parse_hex(v, &n.color2)) return "color2 must be 6 hex digits, like 0000ff";
+        } else if (k == "timer") {
+            if (!parse_duration(v, &n.timer)) return "timer must be like 90s, 15m or 2h (a day at most), or off";
+        } else if (k == "on_at" || k == "off_at") {
+            if (!parse_hhmm(v, k == "on_at" ? &n.on_at : &n.off_at)) return k + " must be a time like 19:30, or off";
         } else if (k == "brightness") {
             if (!number(1, 100, &n.brightness)) return "brightness must be 1 to 100";
         } else if (k == "speed") {
@@ -220,6 +291,61 @@ inline void render_full(const Settings& s, uint32_t t, std::vector<Rgb>* out) {
         }
         break;
     }
+    case Effect::Wipe: {
+        // The colour fills the strip LED by LED, then the second colour does.
+        int k = int(float(t) * sp * 0.004f) % (2 * n);
+        for (int i = 0; i < n; ++i) {
+            bool first = k < n ? i <= k : i > k - n;
+            (*out)[size_t(i)] = first ? s.color : s.color2;
+        }
+        break;
+    }
+    case Effect::Theater: {
+        // Every third LED lit, the gaps marching along.
+        int step = int(float(t) * sp * 0.0015f);
+        for (int i = 0; i < n; ++i) (*out)[size_t(i)] = (i + step) % 3 == 0 ? s.color : Rgb{};
+        break;
+    }
+    case Effect::Fire: {
+        // Each LED flickers on its own between dark red and yellow: random
+        // heat (from mix, so no state) blended smoothly between steps.
+        float steps = float(t) * sp * 0.004f;
+        uint32_t k = uint32_t(steps);
+        float f = steps - float(k);
+        f = f * f * (3 - 2 * f);
+        for (int i = 0; i < n; ++i) {
+            auto heat = [&](uint32_t at) { return float(mix(uint32_t(i) * 7919U + at * 104729U) % 1000) / 999.0f; };
+            float h = heat(k) * (1 - f) + heat(k + 1) * f;
+            float r = 0.35f + 0.65f * h, g = h * h * 0.75f, b = h > 0.92f ? (h - 0.92f) * 2.0f : 0.0f;
+            (*out)[size_t(i)] = {uint8_t(std::lround(255 * std::min(1.0f, r))), uint8_t(std::lround(255 * g)),
+                                 uint8_t(std::lround(255 * b))};
+        }
+        break;
+    }
+    case Effect::Police: {
+        // Two quick flashes on the first half in the colour, then two on the
+        // second half in the second colour.
+        float period = 4000.0f / sp;
+        float ph = std::fmod(float(t), period) / period;
+        int slot = int(ph * 8.0f);
+        bool on = std::fmod(ph * 8.0f, 1.0f) < 0.5f && (slot % 4) < 2;
+        bool first = slot < 4;
+        int half = (n + 1) / 2;
+        for (int i = 0; i < n; ++i) {
+            bool mine = first ? i < half : i >= half;
+            (*out)[size_t(i)] = on && mine ? (first ? s.color : s.color2) : Rgb{};
+        }
+        if (n == 1 && on) (*out)[0] = first ? s.color : s.color2;
+        break;
+    }
+    case Effect::Gradient:
+        // From the colour at the first LED to the second colour at the last.
+        for (int i = 0; i < n; ++i) {
+            float f = n > 1 ? float(i) / float(n - 1) : 0.0f;
+            auto lerp = [f](uint8_t a, uint8_t b) { return uint8_t(std::lround(float(a) + (float(b) - float(a)) * f)); };
+            (*out)[size_t(i)] = {lerp(s.color.r, s.color2.r), lerp(s.color.g, s.color2.g), lerp(s.color.b, s.color2.b)};
+        }
+        break;
     case Effect::Pixels:
         for (int i = 0; i < n && i < int(s.pixels.size()); ++i) (*out)[size_t(i)] = s.pixels[size_t(i)];
         break;

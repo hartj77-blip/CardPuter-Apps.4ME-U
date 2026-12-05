@@ -181,31 +181,42 @@ bool SmiStrip::show(const std::vector<uint8_t>& grb) {
     uint8_t hi = 0;
     for (int p : opt_.pins) hi |= pin_bit(p);
 
-    // [control block, 32 bytes][low][4 bytes per bit][low], padded to words.
-    auto* mem = static_cast<uint8_t*>(vc_virt_);
-    uint8_t* data = mem + 32;
-    size_t len = kResetBytes;
-    std::memset(data, 0, kResetBytes);
+    // Build the frame in ordinary memory, then copy it in a 32-bit word at a
+    // time. The VideoCore memory is mapped from /dev/mem as device memory on
+    // arm64, where memset, memcpy and unaligned stores fault (SIGBUS).
+    // [low][4 bytes per bit][low], padded to words. In 8-bit packed mode SMI
+    // may send each word's bytes swapped; every order it can use keeps the
+    // "hi" byte next to the data byte, so a 0 is still one cycle high and a
+    // 1 two.
+    frame_.assign(kResetBytes, 0);
     for (size_t i = 0; i < n; ++i) {
         for (int b = 7; b >= 0; --b) {
-            data[len++] = hi;
-            data[len++] = (grb[i] >> b) & 1 ? hi : 0;
-            data[len++] = 0;
-            data[len++] = 0;
+            frame_.push_back(hi);
+            frame_.push_back((grb[i] >> b) & 1 ? hi : 0);
+            frame_.push_back(0);
+            frame_.push_back(0);
         }
     }
-    std::memset(data + len, 0, kResetBytes);
-    len += kResetBytes;
-    len = (len + 3) & ~size_t(3);
+    frame_.resize(frame_.size() + kResetBytes, 0);
+    frame_.resize((frame_.size() + 3) & ~size_t(3), 0);
+    size_t len = frame_.size();
 
-    auto* cb = reinterpret_cast<volatile uint32_t*>(mem);
+    auto* mem = static_cast<volatile uint32_t*>(vc_virt_);
+    for (size_t w = 0; w < len / 4; ++w) {
+        uint32_t v;
+        std::memcpy(&v, frame_.data() + w * 4, 4);
+        mem[8 + w] = v;   // after the 32-byte control block
+    }
+
+    volatile uint32_t* cb = mem;
     cb[0] = TI_WAIT_RESP | TI_DEST_DREQ | TI_SRC_INC | (DREQ_SMI << 16);
     cb[1] = vc_bus_ + 32;                         // source: our bytes
     cb[2] = kBusPeriph + kSmiOff + SMI_D * 4;     // destination: the SMI data FIFO
     cb[3] = uint32_t(len);
     cb[4] = 0;
     cb[5] = 0;                                    // no next block
-    cb[6] = cb[7] = 0;
+    cb[6] = 0;
+    cb[7] = 0;
     __sync_synchronize();
 
     volatile uint32_t* ch = dma_ + opt_.dma_channel * 0x40;

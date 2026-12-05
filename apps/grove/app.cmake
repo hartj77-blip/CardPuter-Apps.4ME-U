@@ -1,7 +1,7 @@
 # Grove (README.md): things on the Grove port. For now a NeoPixel LED strip,
 # lit by zeroos-grove-ledd, a small root service, through SMI and DMA.
 zs_app(grove "Grove" LV_SYMBOL_CHARGE 0xd4a017 make_grove_app ORDER 75
-       SOURCES grove.cpp)
+       SOURCES grove.cpp ../kit/run.cpp ../kit/ui.cpp)
 
 # The LED strip service, built into the build's bin/; grove.pkg packs it
 # from there (tools/build.sh sets ZEROOS_BUILD).

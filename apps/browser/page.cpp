@@ -1910,8 +1910,12 @@ Doc parse_reddit(const std::string& h) {
         if (t1 != std::string::npos && t2 != std::string::npos && t2 > t1)
             doc.title = trim(decode_entities(h.substr(t1 + 1, t2 - t1 - 1)));
     }
-    if (doc.title.empty()) doc.title = "Reddit";
-    std::string title = doc.title;
+    // Without its scripts every page is called "Reddit - The heart of the internet": the post or the
+    // subreddit says more (set below, once they are known).
+    bool own_title = !doc.title.empty() && !starts_with(doc.title, "Reddit - ");
+    if (!own_title) doc.title = "Reddit";
+    std::string title = doc.title, first_sub;
+    bool one_sub = true;
     bool thread = first_comment != std::string::npos;   // a post with its comments, not a list of posts
     int posts = 0;
     for (size_t p = first_post; p != std::string::npos; p = h.find(kPost, p + 1)) {
@@ -1924,6 +1928,10 @@ Doc parse_reddit(const std::string& h) {
         std::string name = a.get("post-title"), link = a.get("permalink"), where = a.get("content-href");
         if (name.empty()) continue;
         bool whole = thread && posts == 0;   // the post the page is about: all of its text
+        std::string sub = a.get("subreddit-prefixed-name");
+        if (posts == 0) first_sub = sub;
+        else if (sub != first_sub) one_sub = false;
+        if (whole && !own_title) title = name + (sub.empty() ? "" : " : " + sub);
         ++posts;
         Block hb;
         hb.kind = Block::Heading;
@@ -2005,13 +2013,14 @@ Doc parse_reddit(const std::string& h) {
             p = next;
         }
     }
-    // The rest of a list is fetched as you scroll. The link asks the browser to read the page further down.
-    if (!thread && posts > 0 && h.find("more-posts") != std::string::npos) {
+    // The browser fetched the first parts of the list with the page, and marks that there is more.
+    if (h.find("<zs-more>") != std::string::npos && (posts > 0 || thread)) {
         Block rule;
         rule.kind = Block::Rule;
         doc.blocks.push_back(rule);
-        add_para(doc, "More posts", Style::Strong, 0, "zs-more:");
+        add_para(doc, thread ? "More comments" : "More posts", Style::Strong, 0, "zs-more:");
     }
+    if (!own_title && !thread && posts > 0 && one_sub && !first_sub.empty()) title = first_sub;
     finish(doc);
     doc.title = fold(title);
     return doc;
@@ -2894,6 +2903,23 @@ std::string reddit_on(const std::string& url, const std::string& site) {
     Url u = parse_url(url);
     u.scheme = "https";
     u.host = site + ".reddit.com";
+    return join(u);
+}
+
+std::string reddit_plain(const std::string& url) {
+    Url u = parse_url(url);
+    std::string kept;
+    for (size_t p = 0; p <= u.query.size();) {
+        size_t e = u.query.find('&', p);
+        if (e == std::string::npos) e = u.query.size();
+        std::string part = u.query.substr(p, e - p);
+        std::string name = part.substr(0, part.find('='));
+        if (!part.empty() && name != "solution" && name != "js_challenge" && name != "jsc_token" && name != "jsc_orig_r" &&
+            name != "token")
+            kept += (kept.empty() ? "" : "&") + part;
+        p = e + 1;
+    }
+    u.query = kept;
     return join(u);
 }
 

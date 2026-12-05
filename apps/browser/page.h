@@ -107,6 +107,8 @@ Doc parse_reddit(const std::string& html);
 bool reddit_url(const std::string& url);
 // The same Reddit page on another of its sites: "www" (the one Chromium opens), "old" (plain pages).
 std::string reddit_on(const std::string& url, const std::string& site);
+// A Reddit address without what its JavaScript check adds to it (?solution=...&js_challenge=...).
+std::string reddit_plain(const std::string& url);
 
 // ---- forms --------------------------------------------------------------
 

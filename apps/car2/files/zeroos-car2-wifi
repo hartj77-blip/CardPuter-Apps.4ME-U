@@ -1,0 +1,98 @@
+#!/bin/sh
+# zeroos-car2-wifi: Wi-Fi off while a phone's music plays (Car v2's README.md,
+# "Wi-Fi and Bluetooth").
+#
+# The Cardputer's one radio chip does both, and they take turns: each time
+# Wi-Fi takes the radio, pieces of the music are lost and it skips. That
+# happens while Wi-Fi searches for networks, and, as heard on a Cardputer,
+# while it is connected too (only an SSH session was open). So Wi-Fi goes
+# off, connected or not. Once the music has stopped for a while, or the
+# phone has gone, Wi-Fi comes back on. If you turn Wi-Fi on yourself while
+# the music plays, it stays on until the music stops.
+#
+# The first Car app does the same with its own zeroos-car-wifi. With both
+# installed, only one may decide, or each would undo what the other did
+# when you turn Wi-Fi back on: while that one runs, this one stands aside.
+#
+# Runs as root (zeroos-car2-wifi.service). "zeroos-car2-wifi once" does one
+# check, for tests. State lives in $STATE (the marker survives a restart, so
+# Wi-Fi this turned off comes back on after one).
+set -u
+STATE=${ZEROOS_CAR_WIFI_STATE:-/var/lib/zeroos/car2}
+OFF=$STATE/wifi-off        # we turned Wi-Fi off
+KEEP=$STATE/wifi-keep      # you turned it back on: leave it until the music stops
+QUIET=$STATE/quiet         # checks in a row without the phone playing
+GRACE=${ZEROOS_CAR_WIFI_GRACE:-6}   # x 5 s: pauses between songs don't count
+INTERVAL=5
+RFKILL=${ZEROOS_CAR_WIFI_RFKILL:-/sys/class/rfkill}   # the tests' made-up one
+
+# Bluetooth is switched on (what "rfkill list bluetooth" calls not soft
+# blocked). Read from /sys: no program is started to find out.
+bt_on() {
+    for r in "$RFKILL"/rfkill*; do
+        [ "$(cat "$r/type" 2>/dev/null)" = bluetooth ] && [ "$(cat "$r/soft" 2>/dev/null)" = 0 ] && return 0
+    done
+    return 1
+}
+
+# A phone (it sends music) whose player says "playing". With Bluetooth off
+# there is none, and BlueZ isn't asked: ZeroOS stops bluetoothd while
+# Bluetooth is off, and a question over D-Bus would start it again every 5 s.
+phone_playing() {
+    bt_on || return 1
+    for p in $(busctl --list tree org.bluez 2>/dev/null |
+               grep -E '^/org/bluez/hci[0-9]+/dev(_[0-9A-Fa-f]{2}){6}/player[0-9]+$'); do
+        a=$(echo "$p" | sed -E 's|.*/dev_([0-9A-Fa-f_]{17})/.*|\1|' | tr _ :)
+        bluetoothctl info "$a" 2>/dev/null | grep -qE 'Audio Source +\(0000110a|Icon: phone' || continue
+        busctl get-property org.bluez "$p" org.bluez.MediaPlayer1 Status 2>/dev/null | grep -q '"playing"' && return 0
+    done
+    return 1
+}
+wifi_on() { [ "$(nmcli -t radio wifi 2>/dev/null)" = enabled ]; }
+wifi_connected() { nmcli -t -f TYPE,STATE device 2>/dev/null | grep -qx 'wifi:connected'; }
+
+restore() {   # Wi-Fi back as it was
+    if [ -e "$OFF" ]; then
+        nmcli radio wifi on 2>/dev/null || true
+        echo "music stopped: Wi-Fi on again"
+    fi
+    rm -f "$OFF" "$KEEP" "$QUIET"
+}
+
+# The first Car app's watcher is running: it decides.
+other_running() { systemctl -q is-active "${ZEROOS_CAR_WIFI_OTHER:-zeroos-car-wifi.service}" 2>/dev/null; }
+
+check() {
+    if other_running; then
+        [ -e "$OFF" ] || [ -e "$KEEP" ] && restore   # what this one did, undone
+        return 0
+    fi
+    if phone_playing; then
+        rm -f "$QUIET"
+        if [ -e "$OFF" ] && wifi_on; then
+            # Turned back on by hand while the music plays: keep it on.
+            rm -f "$OFF"
+            touch "$KEEP"
+        elif [ ! -e "$KEEP" ] && wifi_on; then
+            # In the journal: whether a connection was cut for it.
+            was="not connected"
+            wifi_connected && was="connected"
+            nmcli radio wifi off 2>/dev/null && touch "$OFF" && echo "phone music, Wi-Fi $was: Wi-Fi off"
+        fi
+        return 0
+    fi
+    [ -e "$OFF" ] || [ -e "$KEEP" ] || return 0
+    n=$(( $(cat "$QUIET" 2>/dev/null || echo 0) + 1 ))
+    if [ "$n" -ge "$GRACE" ]; then restore; else echo "$n" > "$QUIET"; fi
+}
+
+mkdir -p "$STATE"
+case "${1:-run}" in
+    once) check ;;
+    restore) restore ;;
+    run)
+        # After a restart (or a crash) with Wi-Fi off because of us: back on.
+        restore
+        while :; do check; sleep "$INTERVAL"; done ;;
+    *) echo "usage: zeroos-car2-wifi [run|once|restore]" >&2; exit 2 ;;
+esac

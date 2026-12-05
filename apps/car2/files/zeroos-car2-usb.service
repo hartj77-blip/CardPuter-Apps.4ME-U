@@ -1,0 +1,15 @@
+# Car v2's USB modes (README.md), on the USB device port: USB stick mode
+# (a copy of ~/Music) or iPod mode (what plays now). Car v2 names the mode,
+# then starts and stops this. Building the music image the first time can
+# take a while, hence the long start timeout.
+[Unit]
+Description=ZeroOS Car v2: music for a car stereo over USB
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/zeroos/car2-usb start
+ExecStop=/usr/lib/zeroos/car2-usb stop
+TimeoutStartSec=45min
+Nice=10
+IOSchedulingClass=idle

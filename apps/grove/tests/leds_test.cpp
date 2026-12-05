@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../leds.h"
+#include "../ledd/smi_ws2812.h"
 
 using namespace zs::leds;
 
@@ -158,6 +159,32 @@ int main() {
     // The colour wheel goes all the way round.
     CHECK(wheel(0) == (Rgb{255, 0, 0}));
     CHECK(wheel(85).g > 200 && wheel(170).b > 200);
+
+    // The strip service's choice of DMA channel, on made-up registers.
+    {
+        using zs::ledd::choose_dma_channel;
+        const uint32_t smi_d = 0x7e60000c, mask = 0x7f35;   // Linux: 0, 2, 4, 5, 8 to 14
+        std::vector<uint32_t> r(15 * 0x40, 0);
+        auto used = [&](int n, bool active, uint32_t dest) {
+            r[size_t(n) * 0x40 + 0] = active ? 1 : 0;
+            r[size_t(n) * 0x40 + 2] = 0x48;
+            r[size_t(n) * 0x40 + 3] = 0xc0001000;
+            r[size_t(n) * 0x40 + 4] = dest;
+        };
+        std::string busy;
+        CHECK(choose_dma_channel(r.data(), mask, smi_d, &busy) == 14);   // all unused: the top one
+        used(14, false, 0x7e204000);   // the screen's SPI used 14 and 13, and is on 13 now
+        used(13, true, 0x7e204000);
+        CHECK(choose_dma_channel(r.data(), mask, smi_d, &busy) == 12);
+        used(10, false, smi_d);   // we had 10 before: that one again
+        CHECK(choose_dma_channel(r.data(), mask, smi_d, &busy) == 10);
+        used(10, true, smi_d);   // ...unless it is running for someone now
+        CHECK(choose_dma_channel(r.data(), mask, smi_d, &busy) == 12);
+        for (int n : {0, 2, 4, 5, 8, 9, 10, 11, 12}) used(n, n == 9, 0x7e203000);
+        busy.clear();
+        CHECK(choose_dma_channel(r.data(), mask, smi_d, &busy) == -1);   // 1, 3, 6, 7: the firmware's
+        CHECK(busy == "13,9");
+    }
 
     if (fails) {
         std::printf("%d failures\n", fails);

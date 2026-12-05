@@ -2,7 +2,7 @@
 # (WS2812 / SK6812) LED strip, lit by zeroos-grove-ledd through SMI and DMA.
 NAME="Grove"
 SUMMARY="Light a NeoPixel LED strip on the Grove port: effects, your own colours, painted LEDs, scenes and timers"
-APP_VERSION="1.2.0"
+APP_VERSION="1.2.1"
 # Started by its socket when the app (or a script) connects, and at boot for
 # the daily on time (it exits after a minute if there is none).
 ENABLE="zeroos-grove-ledd.socket zeroos-grove-ledd.service"

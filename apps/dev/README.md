@@ -119,6 +119,9 @@ board's USB name. Your user is in the `dialout` group, so no `sudo` is needed.
 
 ### Flashing an ESP32
 
+The [ESP Flasher](../flasher/README.md) app does all of this from a list: your `.bin` files,
+firmware from LauncherHub's catalog, M5Launcher, back-ups and erasing. To do it by hand instead:
+
 Close the monitor first: only one program can use the port at a time. Then, in the Terminal:
 
 ```sh

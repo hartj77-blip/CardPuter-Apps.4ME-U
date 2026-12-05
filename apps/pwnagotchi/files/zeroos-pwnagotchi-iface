@@ -1,0 +1,29 @@
+#!/bin/sh
+# Find the USB Wi-Fi adapter Pwnagotchi should hunt with, and print its name.
+#
+# Pwnagotchi needs a monitor-mode interface. The Cardputer's built-in radio
+# (wlan0, brcmfmac) can't do monitor mode, so we use a plugged-in USB adapter:
+# any wireless interface other than wlan0 whose chipset driver does monitor
+# mode. bettercap (started by Pwnagotchi) switches it to monitor itself, so we
+# just hand it the managed name (e.g. wlan1); Pwnagotchi's config appends the
+# "mon" suffix as needed.
+#
+# Prints the interface and exits 0, or prints nothing and exits 1 if none.
+set -eu
+
+for dev in /sys/class/net/*; do
+    name=${dev##*/}
+    case "$name" in
+        wlan0 | lo | eth* | usb* | tailscale* | docker*) continue ;;
+    esac
+    # Wireless? (has a phy80211 link)
+    [ -e "$dev/phy80211" ] || continue
+    # On USB? (the built-in radio is on the SoC's mmc/sdio bus, not USB.)
+    case "$(readlink -f "$dev/device" 2>/dev/null)" in
+        *usb*) ;;
+        *) continue ;;
+    esac
+    echo "$name"
+    exit 0
+done
+exit 1

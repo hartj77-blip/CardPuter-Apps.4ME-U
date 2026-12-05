@@ -1824,6 +1824,199 @@ Doc parse_feed(const std::string& xml) {
     return doc;
 }
 
+// ---- Reddit ----------------------------------------------------------------------
+
+namespace {
+
+// The blocks of a piece of the page's HTML (a post's text, a comment), added
+// to doc `level` steps in.
+void append_html(Doc& doc, const std::string& html, int level) {
+    Doc part = parse_html_as(html, false);
+    int link0 = int(doc.links.size()), image0 = int(doc.images.size());
+    for (auto& l : part.links) doc.links.push_back(l);
+    for (auto im : part.images) {
+        if (im.link >= 0) im.link += link0;
+        doc.images.push_back(im);
+    }
+    for (auto& b : part.blocks) {
+        if (b.kind == Block::Heading) {   // a heading in a comment is not a heading of the page
+            b.kind = Block::Para;
+            for (auto& r : b.runs) r.style = Style::Strong;
+            b.level = 0;
+        }
+        if (b.kind != Block::Row && b.kind != Block::Rule) b.level += level;
+        if (b.image >= 0) b.image += image0;
+        for (auto& r : b.runs)
+            if (r.link >= 0) r.link += link0;
+        doc.blocks.push_back(std::move(b));
+    }
+}
+
+// "2026-12-05T01:30:30.210000+0000" -> "2026-12-05".
+std::string reddit_day(const std::string& stamp) { return stamp.size() >= 10 && stamp[4] == '-' ? stamp.substr(0, 10) : ""; }
+
+std::string counted(const std::string& n, const char* one, const char* many) {
+    if (n.empty()) return "";
+    return n + " " + (n == "1" ? one : many);
+}
+
+// "a · b · c" from the parts that aren't empty.
+std::string dotted(std::initializer_list<std::string> parts) {
+    std::string out;
+    for (auto& p : parts) {
+        if (p.empty()) continue;
+        if (!out.empty()) out += "  \xC2\xB7  ";
+        out += p;
+    }
+    return out;
+}
+
+void add_para(Doc& doc, const std::string& text, Style style, int level, const std::string& href = "") {
+    if (blank(text)) return;
+    Block b;
+    b.level = level;
+    int link = -1;
+    if (!href.empty()) {
+        link = int(doc.links.size());
+        doc.links.push_back(href);
+    }
+    b.runs.push_back({text, style, link, -1});
+    doc.blocks.push_back(std::move(b));
+}
+
+// The inside of the first <name ...> element at or after `from` (before `to`).
+bool inner_of(const std::string& h, const std::string& name, size_t from, size_t to, std::string& inner) {
+    size_t p = h.find("<" + name, from);
+    if (p == std::string::npos || p >= to) return false;
+    size_t gt = h.find('>', p);
+    if (gt == std::string::npos) return false;
+    size_t end = element_end(h, gt + 1, name);
+    if (end == std::string::npos) return false;
+    size_t close = h.rfind("</", end);
+    inner = h.substr(gt + 1, close - gt - 1);
+    return true;
+}
+
+}  // namespace
+
+Doc parse_reddit(const std::string& h) {
+    const std::string kPost = "<shreddit-post ", kComment = "<shreddit-comment ";
+    size_t first_post = h.find(kPost), first_comment = h.find(kComment);
+    if (first_post == std::string::npos && first_comment == std::string::npos) return parse_html(h);
+    Doc doc;
+    size_t t0 = h.find("<title");
+    if (t0 != std::string::npos) {
+        size_t t1 = h.find('>', t0), t2 = h.find("</title", t0);
+        if (t1 != std::string::npos && t2 != std::string::npos && t2 > t1)
+            doc.title = trim(decode_entities(h.substr(t1 + 1, t2 - t1 - 1)));
+    }
+    if (doc.title.empty()) doc.title = "Reddit";
+    std::string title = doc.title;
+    bool thread = first_comment != std::string::npos;   // a post with its comments, not a list of posts
+    int posts = 0;
+    for (size_t p = first_post; p != std::string::npos; p = h.find(kPost, p + 1)) {
+        size_t gt = h.find('>', p);
+        if (gt == std::string::npos) break;
+        Attrs a(h.substr(p + 1, gt - p - 1));
+        size_t end = element_end(h, gt + 1, "shreddit-post");
+        if (end == std::string::npos) end = h.find(kPost, gt);
+        if (end == std::string::npos) end = h.size();
+        std::string name = a.get("post-title"), link = a.get("permalink"), where = a.get("content-href");
+        if (name.empty()) continue;
+        bool whole = thread && posts == 0;   // the post the page is about: all of its text
+        ++posts;
+        Block hb;
+        hb.kind = Block::Heading;
+        hb.level = whole ? 1 : 3;
+        int li = -1;
+        if (!whole && !link.empty()) {
+            li = int(doc.links.size());
+            doc.links.push_back(link);
+        }
+        hb.runs.push_back({name, whole ? Style::H1 : Style::H3, li, -1});
+        doc.blocks.push_back(std::move(hb));
+        std::string author = a.get("author");
+        add_para(doc, dotted({a.get("subreddit-prefixed-name"), author.empty() ? "" : "u/" + author,
+                              counted(a.get("score"), "point", "points"),
+                              counted(a.get("comment-count"), "comment", "comments"),
+                              reddit_day(a.get("created-timestamp"))}),
+                 Style::Muted, 0);
+        // What the post links to, when that isn't the post itself: a picture is shown, anything else is a link.
+        if (!where.empty() && where.find(link.empty() ? "\x01" : link) == std::string::npos) {
+            if (image_by_name(where)) {
+                Block ib;
+                ib.kind = Block::Image;
+                ib.image = int(doc.images.size());
+                doc.images.push_back({where, "", 0, 0, -1});
+                ib.runs.push_back({"", Style::Muted, -1, -1});
+                doc.blocks.push_back(std::move(ib));
+            } else {
+                std::string domain = a.get("domain"), kind = a.get("post-type");
+                add_para(doc, kind == "gallery" || where.find("/gallery/") != std::string::npos ? "[Pictures]"
+                              : kind == "video" ? "[Video]" : domain.empty() ? short_url(where) : domain,
+                         Style::Body, 0, where);
+            }
+        }
+        std::string body;
+        if (inner_of(h, "shreddit-post-text-body", gt, end, body)) {
+            // Buttons are the site's own (unfold, share): nothing to press here.
+            std::string lb = lower(body);
+            for (size_t bt = lb.find("<button"); bt != std::string::npos; bt = lb.find("<button", bt)) {
+                size_t be = lb.find("</button", bt);
+                be = be == std::string::npos ? body.size() : std::min(body.size(), lb.find('>', be) + 1);
+                body.erase(bt, be - bt);
+                lb.erase(bt, be - bt);
+            }
+            // "Read more" is the button that unfolds a long post: here it is all there already
+            for (size_t rm = body.find("Read more"); rm != std::string::npos; rm = body.find("Read more", rm)) body.erase(rm, 9);
+            if (whole) append_html(doc, body, 0);
+            else add_para(doc, plain_summary(body, 240), Style::Body, 0);
+        }
+    }
+    if (thread) {
+        Block hb;
+        hb.kind = Block::Heading;
+        hb.level = 2;
+        hb.runs.push_back({"Comments", Style::H2, -1, -1});
+        doc.blocks.push_back(std::move(hb));
+        for (size_t p = first_comment; p != std::string::npos;) {
+            size_t gt = h.find('>', p);
+            if (gt == std::string::npos) break;
+            size_t next = h.find(kComment, gt);
+            size_t to = next == std::string::npos ? h.size() : next;
+            Attrs a(h.substr(p + 1, gt - p - 1));
+            int depth = std::min(5, std::max(0, a.num("depth")));
+            std::string author = a.get("author");
+            add_para(doc, dotted({author.empty() ? "[deleted]" : "u/" + author, counted(a.get("score"), "point", "points"),
+                                  reddit_day(a.get("created"))}),
+                     Style::Muted, depth);
+            // its text: the element put in the comment's "comment" slot
+            size_t slot = h.find("slot=\"comment\"", gt);
+            if (slot != std::string::npos && slot < to) {
+                size_t open = h.rfind('<', slot), ogt = h.find('>', slot);
+                size_t ne = open == std::string::npos ? open : h.find_first_of(" \t\r\n>", open);
+                if (open != std::string::npos && ogt != std::string::npos && ne != std::string::npos) {
+                    std::string tag = lower(h.substr(open + 1, ne - open - 1));
+                    size_t end = element_end(h, ogt + 1, tag);
+                    if (end == std::string::npos || end > to) end = to;
+                    append_html(doc, h.substr(ogt + 1, end - ogt - 1), depth);
+                }
+            }
+            p = next;
+        }
+    }
+    // The rest of a list is fetched as you scroll. The link asks the browser to read the page further down.
+    if (!thread && posts > 0 && h.find("more-posts") != std::string::npos) {
+        Block rule;
+        rule.kind = Block::Rule;
+        doc.blocks.push_back(rule);
+        add_para(doc, "More posts", Style::Strong, 0, "zs-more:");
+    }
+    finish(doc);
+    doc.title = fold(title);
+    return doc;
+}
+
 Doc parse_text(const std::string& text) {
     Doc doc;
     Block b;
@@ -2682,6 +2875,26 @@ Kind content_kind(const std::string& url, const std::string& content_type, const
     std::string head = lower(trim(body.substr(0, 512)));
     if (starts_with(head, "<!doctype html") || starts_with(head, "<html")) return Kind::Html;
     return Kind::Text;
+}
+
+bool reddit_url(const std::string& url) {
+    Url u = parse_url(url);
+    if (u.scheme != "https" && u.scheme != "http") return false;
+    std::string host = lower(u.host);
+    for (const char* pre : {"www.", "old.", "new.", "np.", "m.", "sh."})
+        if (starts_with(host, pre)) {
+            host = host.substr(std::strlen(pre));
+            break;
+        }
+    return host == "reddit.com";
+}
+
+std::string reddit_on(const std::string& url, const std::string& site) {
+    if (!reddit_url(url)) return url;
+    Url u = parse_url(url);
+    u.scheme = "https";
+    u.host = site + ".reddit.com";
+    return join(u);
 }
 
 }  // namespace zs::web

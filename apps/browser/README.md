@@ -90,6 +90,30 @@ What to know about it:
 - Video and sound in pages play only as far as the Cardputer's processor allows.
 - Not in the browser simulator, which has no Chromium.
 
+## Reddit, and other sites that turn the page view away
+
+Reddit sends a plain request nothing to read: its pages want JavaScript first. So Browser has
+Chromium load a Reddit page out of sight and then shows it in the page view, as text:
+
+- a list of posts (the front page, a subreddit): each title opens its post, with where it was
+  posted, by whom, its points and comments under it, the start of its text, and its picture if it
+  is one. **More posts** at the end reads the list further down.
+- a post: its text, then its comments, each under its author and points and set in by how deep in
+  the conversation it is. **C** jumps between the post and the comments.
+
+Any Reddit address works (`reddit.com/r/raspberry_pi`, `old.reddit.com/...`, a link from a search).
+Loading takes as long as Chromium takes to load Reddit, which on the Cardputer is a while; reading,
+scrolling and going Back are then as quick as any page, and need no Chromium. **V** shows the real
+site, to sign in, vote or write (your sign-in is Chromium's: the text view is of what it sees).
+
+The same works on any site: **V** in the full view goes back to the page view of the page *as
+Chromium has it*, with what JavaScript put there, and links on that site are then read the same
+way. Only Reddit's posts and comments are laid out specially; other sites are read as pages.
+
+This needs Chromium (see the top of this page). Without it, Reddit addresses go to
+`old.reddit.com`, Reddit's plain site, which shows what Reddit lets a browser without JavaScript
+see: from some networks that is only a request to sign in.
+
 ## Searching
 
 **S** asks what to search for and searches DuckDuckGo (its Lite page, made for browsers without

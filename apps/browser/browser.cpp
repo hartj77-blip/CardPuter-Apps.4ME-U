@@ -516,6 +516,7 @@ public:
             ++dots_;
             update_pos();
         }
+        if (grab_.active) grab_tick();
         if (!job_) return;
 #ifdef __EMSCRIPTEN__
         if (job_->web_id) {
@@ -607,7 +608,7 @@ public:
             if (engine_) engine_->back();   // AtStart: the page before the full view (back_step())
             return true;
         }
-        if (job_) {   // stop loading
+        if (job_ || grab_.active) {   // stop loading
             stop();
             show_message(LV_SYMBOL_CLOSE " Stopped");
             return true;
@@ -627,6 +628,20 @@ private:
         bool full = false;      // shown in the full view
         bool source = false;    // shown as its source
         bool keep_page_view = false;   // V chose the page view: it doesn't jump to the full view by itself
+        bool via_engine = false;       // the page view of what Chromium loaded (a site curl is turned away from)
+        int more = 0;                  // via_engine: how many times "More posts" asked for a longer page
+    };
+    // A page Chromium is loading out of sight, to be read into the page view once it has settled.
+    struct Grab {
+        bool active = false;
+        std::string url;       // the address it ended up at
+        bool loaded = false;   // Chromium says the page has loaded
+        bool asked = false;    // waiting for an answer about its size
+        bool taking = false;   // the page itself has been asked for
+        int ticks = 0;
+        int scrolls = 0;       // times still to scroll to its end, for the part it only loads then
+        int size = -1;         // its size when last asked: the same twice means it has settled
+        int asks = 0;
     };
     struct Tab {
         std::vector<Visit> back;      // this tab's Back steps; the last is the page showing
@@ -750,6 +765,14 @@ private:
             }
         }
         bool was_full = !hist().empty() && hist().back().full;
+        // Reddit turns curl away (its pages want JavaScript first, its plain site a sign-in), so its pages are
+        // loaded by Chromium and read into the page view from there. Without Chromium: its plain site, as far as it lets you.
+        bool have_engine = false;
+#ifndef __EMSCRIPTEN__
+        have_engine = !Engine::find_browser().empty();
+#endif
+        bool reddit = reddit_url(url);
+        if (reddit) url = reddit_on(url, have_engine ? "www" : "old");
         // Files the page view can't show are saved instead. (The full view asks Chromium, which may show them.)
         if (!sub && !was_full && scheme != "file" && unsupported_by_name(url)) {
             start_download(url, page_url_);
@@ -778,6 +801,9 @@ private:
         if (page_url_ != kHomeUrl) v.referer = page_url_;
         // In the full view you stay there, but for the home page and local files.
         v.full = was_full && url != kHomeUrl && scheme != "file";
+        // ...and a site being read through Chromium is read that way from link to link.
+        bool same_site = !hist().empty() && hist().back().via_engine && url_host(hist().back().url) == url_host(url);
+        v.via_engine = !v.full && !sub && have_engine && (reddit || same_site);
         hist().push_back(v);
         tabs_[tab_].forward.clear();
         redirects_ = 0;
@@ -794,10 +820,17 @@ private:
             open_full(v);
             return;
         }
-        leave_full();
         std::string url = v.url;
         pending_frag_ = split_fragment(url);
         restore_top_ = from_history ? v.top : 0;
+        if (v.via_engine) {
+            Fetched saved;
+            if (!(from_history && cache_get(cache_key(request_for(v)), saved))) {
+                open_via_engine(v);
+                return;
+            }
+        }
+        leave_full();
         if (url == kHomeUrl) {
             Fetched f;
             f.ok = true;
@@ -898,6 +931,88 @@ private:
             if (int pid = job_->pid.load()) kill(pid, SIGTERM);
         if (worker_.joinable()) worker_.join();
         job_.reset();
+        if (grab_.active) {
+            grab_ = Grab{};
+            if (engine_ && engine_->running() && !full_) engine_->navigate("about:blank");
+        }
+    }
+
+    // Have Chromium load the page out of sight; grab_tick() reads it into the page view when it has settled.
+    void open_via_engine(const Visit& v) {
+        std::string url = v.url;
+        split_fragment(url);
+        leave_full();
+        if (!ensure_engine()) return;   // why not is on the screen
+        loading_url_ = url;
+        title_text_ = short_url(url);
+        show_message("Loading " + short_url(url) + "\n\nThis site needs JavaScript: Chromium is loading it, and it will be shown here as text.");
+        grab_ = Grab{};
+        grab_.active = true;
+        grab_.url = url;
+        // A list of posts only loads its first few until you scroll: scroll it, more each time "More posts" is asked for.
+        // (Once: Reddit keeps about fifty posts on a page and drops the first ones as later ones come.)
+        grab_.scrolls = reddit_url(url) && url.find("/comments/") == std::string::npos ? 1 + 2 * v.more : 0;
+        engine_->navigate(url);
+    }
+
+    void grab_tick() {
+        if (!engine_ || !engine_->running()) {
+            grab_ = Grab{};
+            show_message(LV_SYMBOL_WARNING " Chromium stopped before the page loaded. R tries again.");
+            return;
+        }
+        engine_idle_ = 0;
+        ++dots_;
+        update_pos();
+        if (++grab_.ticks > 400) grab_.loaded = true;   // 40 s: what is there will do
+        if (!grab_.loaded || grab_.asked || grab_.taking || grab_.ticks % 10) return;
+        grab_.asked = true;
+        engine_->eval("String(document.documentElement.outerHTML.length)", "grab-size");
+    }
+
+    // The page's size came back: once it has stopped growing, scroll for more or take it.
+    void grab_size(int size) {
+        grab_.asked = false;
+        bool settled = (size == grab_.size && size > 0) || ++grab_.asks > 15;
+        grab_.size = size;
+        if (!settled) return;
+        grab_.asks = 0;
+        grab_.size = -1;
+        if (grab_.scrolls > 0) {
+            --grab_.scrolls;
+            engine_->eval("window.scrollTo(0, document.documentElement.scrollHeight), ''", "");
+            return;
+        }
+        grab_.taking = true;
+        engine_->eval("document.documentElement.outerHTML.slice(0, 3500000)", "grab-page");
+    }
+
+    void grab_done(const std::string& html) {
+        Fetched f;
+        f.ok = true;
+        f.status = 200;
+        f.url = grab_.url;
+        f.content_type = "text/html; charset=utf-8";
+        f.body = html;
+        grab_ = Grab{};
+        if (!hist().empty()) {
+            cache_put(cache_key(request_for(hist().back())), f);   // Back and the tabs show it without Chromium
+            Request at;
+            at.url = f.url;
+            cache_put(cache_key(at), f);
+        }
+        if (full_) leave_full();   // V in the full view: the page it was showing
+        else if (engine_ && engine_->running()) engine_->navigate("about:blank");   // the page stops running
+        loaded(f);
+    }
+
+    static std::string engine_error(const std::string& e) {
+        return e.find("NAME_NOT_RESOLVED") != std::string::npos ? "Couldn't find that site. Check the name, and that Wi-Fi is on"
+               : e.find("INTERNET_DISCONNECTED") != std::string::npos ? "No internet connection"
+               : e.find("CERT_") != std::string::npos ? "The site's security certificate isn't valid, so the page wasn't loaded"
+               : e.find("TIMED_OUT") != std::string::npos ? "The site took too long to answer"
+               : e.find("CONNECTION_") != std::string::npos ? "Couldn't connect: the site isn't answering"
+               : "The page didn't load (" + e + ")";
     }
 
     void loaded(const Fetched& f) {
@@ -954,7 +1069,8 @@ private:
         } else {
             std::string body = to_utf8(f.body, f.content_type);
             if (v && v->source) doc_ = parse_text(body);
-            else doc_ = k == Kind::Markdown ? parse_markdown(body) : k == Kind::Html ? parse_html(body)
+            else doc_ = k == Kind::Markdown ? parse_markdown(body)
+                        : k == Kind::Html ? (v && v->via_engine ? parse_reddit(body) : parse_html(body))
                         : k == Kind::Feed ? parse_feed(body) : parse_text(body);
         }
         page_url_ = page_url;
@@ -1001,7 +1117,7 @@ private:
         else if (f.status >= 400) shell_toast(f.error);
         if (f.url != kHomeUrl) remember_visit();
         // Nothing to read, and scripts: the page is drawn by JavaScript. The full view shows those.
-        if (v && doc_.needs_js && !v->keep_page_view && !v->source && !v->is_post &&
+        if (v && doc_.needs_js && !v->keep_page_view && !v->via_engine && !v->source && !v->is_post &&
             page_url_.compare(0, 4, "http") == 0) {
 #ifndef __EMSCRIPTEN__
             if (!Engine::find_browser().empty()) {
@@ -1090,7 +1206,7 @@ private:
     std::string focused_link() const {
         if (focus_ < 0 || size_t(focus_) >= doc_.links.size()) return "";
         const std::string& href = doc_.links[size_t(focus_)];
-        if (href_field(href) >= 0) return "";
+        if (href_field(href) >= 0 || href == "zs-more:") return "";
         return resolve_url(link_base(), href);
     }
 
@@ -1103,6 +1219,15 @@ private:
         int field = href_field(href);
         if (field >= 0 && size_t(field) < doc_.fields.size()) {
             use_field(field);
+            return;
+        }
+        if (href == "zs-more:") {   // "More posts": the same page, read further down
+            if (hist().empty()) return;
+            hist().back().top = top_;
+            ++hist().back().more;
+            Visit v = hist().back();
+            open(v, false);
+            restore_top_ = v.top;
             return;
         }
         go(resolve_url(link_base(), href));
@@ -1614,6 +1739,21 @@ private:
             shell_toast("The home page has no full view: open a web page first");
             return;
         }
+        if (full_ && engine_ && engine_->running() && !grab_.active) {
+            // Back to the page view: of the page as Chromium has it, which is more than curl would be sent.
+            v.full = false;
+            v.keep_page_view = true;
+            v.via_engine = true;
+            v.source = false;
+            v.top = 0;
+            restore_top_ = 0;
+            pending_frag_.clear();
+            grab_ = Grab{};
+            grab_.active = grab_.loaded = true;
+            grab_.url = page_url_;
+            shell_toast("Reading the page...");
+            return;
+        }
         if (!full_) v.top = top_;
         v.full = !full_;
         v.keep_page_view = !v.full;
@@ -1805,6 +1945,7 @@ private:
     void full_event(const EngineEvent& ev) {
         switch (ev.type) {
             case EngineEvent::Navigated: {
+                if (grab_.active && ev.a.compare(0, 4, "http") == 0) grab_.url = ev.a.substr(0, ev.a.find('#'));
                 // only real pages: not the empty one Chromium starts with, nor its own error page
                 if (!full_ || (ev.a.compare(0, 4, "http") != 0 && ev.a.compare(0, 7, "file://") != 0)) break;
                 page_url_ = ev.a;
@@ -1830,20 +1971,19 @@ private:
                 update_pos();
                 break;
             case EngineEvent::Loaded:
+                if (grab_.active) grab_.loaded = true;
                 full_loading_ = false;
                 update_pos();
                 break;
             case EngineEvent::Failed:
+                if (grab_.active && !grab_.taking) {
+                    grab_ = Grab{};
+                    show_message(std::string(LV_SYMBOL_WARNING " ") + engine_error(ev.a), hist().empty() ? "" : hist().back().url);
+                    break;
+                }
                 if (!full_) break;
                 // In words, in place of Chromium's own error page. The visit stays a full-view one: R tries again.
-                show_message(std::string(LV_SYMBOL_WARNING " ") +
-                             (ev.a.find("NAME_NOT_RESOLVED") != std::string::npos ? "Couldn't find that site. Check the name, and that Wi-Fi is on"
-                              : ev.a.find("INTERNET_DISCONNECTED") != std::string::npos ? "No internet connection"
-                              : ev.a.find("CERT_") != std::string::npos ? "The site's security certificate isn't valid, so the page wasn't loaded"
-                              : ev.a.find("TIMED_OUT") != std::string::npos ? "The site took too long to answer"
-                              : ev.a.find("CONNECTION_") != std::string::npos ? "Couldn't connect: the site isn't answering"
-                              : "The page didn't load (" + ev.a + ")"),
-                             hist().empty() ? "" : hist().back().url);
+                show_message(std::string(LV_SYMBOL_WARNING " ") + engine_error(ev.a), hist().empty() ? "" : hist().back().url);
                 break;
             case EngineEvent::Dialog: {
                 if (!full_ || !engine_) {
@@ -1875,7 +2015,9 @@ private:
                 break;
             }
             case EngineEvent::Eval:
-                if (full_ && (ev.a == "enter" || ev.a == "clicked")) full_active(ev.a, ev.b);
+                if (ev.a == "grab-size" && grab_.active && grab_.asked) grab_size(std::atoi(ev.b.c_str()));
+                else if (ev.a == "grab-page" && grab_.active && grab_.taking) grab_done(ev.b);
+                else if (full_ && (ev.a == "enter" || ev.a == "clicked")) full_active(ev.a, ev.b);
                 else if (full_ && ev.a == "find" && ev.b != "true") shell_toast("\"" + find_ + "\" isn't on this page");
                 break;
             case EngineEvent::DownloadStarted: shell_toast("Saving " + fold(ev.a) + " to Downloads"); break;
@@ -1898,10 +2040,14 @@ private:
                 break;
             case EngineEvent::Crashed:
             case EngineEvent::Exited: {
-                bool was_full = full_;
+                bool was_full = full_, was_grab = grab_.active;
+                grab_ = Grab{};
                 leave_full();
                 engine_.reset();
-                if (was_full) {
+                if (was_grab && !was_full) {
+                    show_message(LV_SYMBOL_WARNING " Chromium stopped: this page needs more memory than the Cardputer "
+                                 "has free. R tries again.");
+                } else if (was_full) {
                     lines_.clear();
                     show_message(LV_SYMBOL_WARNING " The full view stopped: this page needs more memory than the Cardputer "
                                  "has free. R tries again, V is the page view.");
@@ -2077,7 +2223,7 @@ private:
         if (full_) {
             s += fmode_ == FullMode::Type ? LV_SYMBOL_KEYBOARD : fmode_ == FullMode::Point ? LV_SYMBOL_GPS
                  : full_loading_ ? dots[(dots_ / 3) % 4] : "";
-        } else if (job_) {
+        } else if (job_ || grab_.active) {
             s += dots[(dots_ / 3) % 4];
         } else if (!lines_.empty()) {
             size_t mt = max_top();
@@ -2421,6 +2567,7 @@ private:
     bool install_offer_ = false;   // the screen says "Enter installs Chromium"
     FullMode fmode_ = FullMode::Browse;
     int engine_idle_ = 0;          // ticks since the full view was left
+    Grab grab_;
     lv_obj_t* full_img_ = nullptr;
     lv_obj_t* full_note_ = nullptr;
     lv_obj_t* cursor_ = nullptr;

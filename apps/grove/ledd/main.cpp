@@ -129,7 +129,7 @@ public:
         grove_restore();
         return false;
     }
-    // Lit: keep the 5 V on (Maps and Mesh switch it off when you leave them).
+    // Lit: keep the Grove 5 V on (Maps and Mesh switch it off when you leave them).
     void keep_power() {
         if (!o_.dry_run) ext_5v_on();
     }
@@ -164,22 +164,29 @@ public:
     std::string error() const { return o_.dry_run ? "" : smi_.error(); }
 
 private:
-    // The expansion port's 5 V (an LED-class switch, ext_5v_out on M5's
-    // image): on whenever the strip is lit. Left on afterwards, as the GPS
-    // or the mesh may be using it; ZeroShell turns it off.
-    // grove_5v_out is the Grove port's own switch; ext_5v_out the EXT header's.
+    // The Grove port's own 5 V (grove_5v_out, on M5's IO expander): on
+    // whenever the strip is lit, and left on afterwards; ZeroShell turns it
+    // off. Only that one: ext_5v_out powers the EXT header, where the Cap
+    // LoRa-1262's GPS would then send on GPIO 15, the strip's data wire.
+    // An image without grove_5v_out gets every */5v* switch, as before.
     static void ext_5v_on() {
         glob_t g{};
-        if (glob("/sys/class/leds/*5v*", 0, nullptr, &g) == 0) {
-            for (size_t i = 0; i < g.gl_pathc; ++i) {
-                std::string d = g.gl_pathv[i];
-                int now = 0;
-                std::ifstream(d + "/brightness") >> now;
-                if (now > 0) continue;
-                std::string max = "1";
-                std::ifstream(d + "/max_brightness") >> max;
-                std::ofstream(d + "/brightness") << max;
+        if (glob("/sys/class/leds/grove_5v_out", 0, nullptr, &g) != 0) {
+            globfree(&g);
+            g = glob_t{};
+            if (glob("/sys/class/leds/*5v*", 0, nullptr, &g) != 0) {
+                globfree(&g);
+                return;
             }
+        }
+        for (size_t i = 0; i < g.gl_pathc; ++i) {
+            std::string d = g.gl_pathv[i];
+            int now = 0;
+            std::ifstream(d + "/brightness") >> now;
+            if (now > 0) continue;
+            std::string max = "1";
+            std::ifstream(d + "/max_brightness") >> max;
+            std::ofstream(d + "/brightness") << max;
         }
         globfree(&g);
     }

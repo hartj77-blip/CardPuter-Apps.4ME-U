@@ -539,7 +539,6 @@ private:
         if (!leds::apply_line(scenes_[i].second, &t).empty()) return;
         take_look(t);
         on_ = true;
-        hal().set_ext_power(true);
         save();
         push();
         shell_toast("Scene: " + scenes_[i].first);
@@ -736,10 +735,7 @@ private:
 
     // A look was changed: that turns the lights on, so you see what you chose.
     void changed() {
-        if (!on_) {
-            on_ = true;
-            hal().set_ext_power(true);
-        }
+        on_ = true;   // the service switches the Grove port's 5 V on
         save();
         show_lights();
         show_mix_value();
@@ -748,7 +744,6 @@ private:
 
     void set_on(bool on) {
         on_ = on;
-        if (on) hal().set_ext_power(true);
         show_lights();
         push();
         // The 5 V stays on for the mesh or a GPS track that also need it.

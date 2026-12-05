@@ -122,8 +122,19 @@ The LED strip and a Grove GPS use the same two pins, so only one can be plugged 
 While the strip is lit, the Grove pins aren't a UART. Two seconds after the strip is turned off,
 the service gives the pins back to the UART, so the GPS in Maps works again.
 
-Maps and Mesh turn the expansion port's 5 V off when you leave them. While the strip is lit, the
-service turns it back on within two seconds, so the strip comes back by itself.
+Maps and Mesh turn the 5 V supplies off when you leave them. While the strip is lit, the
+service turns the Grove port's back on within two seconds, so the strip comes back by itself.
+
+### With the Cap LoRa-1262
+
+The strip can't go in the cap's own Grove port. That port is I2C, on GPIO 2 and 3, the bus the
+keyboard, the audio chip, the clock and the 5 V switches share. Strip data there would upset
+them all, and SMI can't drive those pins anyway. Plug the strip into the Cardputer's Grove port.
+
+The cap's GPS sends on GPIO 15, the same pin as the strip's data wire. The service only turns on
+the Grove port's 5 V, not the EXT header's that powers the cap. With Mesh or a GPS track
+running, the cap is on, and its GPS and the strip both drive GPIO 15: the strip may glitch and
+the GPS fixes stop while it's lit.
 
 ## How it works
 
@@ -145,7 +156,7 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 | Start and stop | `zeroos-grove-ledd.socket` starts the service when someone connects, and it also starts at boot. With the strip off, it releases the pins after 2 s, and exits after a minute with no one connected, unless a daily on time is set. |
 | State | The last look and the daily times, in `/var/lib/zeroos-grove-ledd/state` (one settings line), so `on` and `on_at` know what to show after a restart. |
 | UART or I2C | GPIO 4 switches the Grove port between GPIO 14/15 (low, the default) and I2C1 (high). M5's device tree makes it an LED, `grove_fun`. The service sets it low while the strip is lit and puts it back afterwards. |
-| 5 V | The Grove port's 5 V is `grove_5v_out` (on M5's IO expander) and the EXT header's is `ext_5v_out`. The service switches every `/sys/class/leds/*5v*` on when the strip lights, and checks every two seconds that it's still on. |
+| 5 V | The Grove port's 5 V is `grove_5v_out` (on M5's IO expander) and the EXT header's is `ext_5v_out`. The service switches only `grove_5v_out` on when the strip lights (every `/sys/class/leds/*5v*` on an image without it), and checks every two seconds that it's still on. Before Grove 1.2.1 it, and the app, also switched on `ext_5v_out`, powering a Cap LoRa-1262 for nothing. |
 | Memory | The DMA buffer is VideoCore memory mapped from `/dev/mem`. On the 64-bit OS that is device memory, where `memset` and unaligned writes stop the program with a bus error, so each frame is built in ordinary memory and copied in 32-bit words. Before Grove 1.2.0 the service wrote it with `memset`. |
 | Without hardware | `zeroos-grove-ledd --dry-run --socket /tmp/s --state /tmp/state` prints frames instead of lighting a strip. `ZEROOS_LEDD_TIME=06:59:57` starts its clock at that time. `tests/ledd_check.sh` uses both in CI (ctest), to check the timers and daily times. |
 
@@ -161,9 +172,10 @@ Still to check:
 - **If the strip doesn't light**, check `journalctl -u zeroos-grove-ledd` and the
   `error=` part of `status`. A timeout means SMI or DMA didn't move data. A mailbox error means
   the VideoCore didn't hand out memory (`gpu_mem` is 32 MB on ZeroOS).
-- **Which Grove wire is data.** M5's docs put GPIO 14 (UART TX) on the yellow wire and GPIO 15
-  (RX) on the white one; the service drives both. If the switch behind the port only passes 15
-  inwards, run the service with `--pins 14`.
+- **Which Grove wire is data:** M5's docs put GPIO 14 (UART TX) on the yellow wire and GPIO 15
+  (RX) on the white one, and the service drives both. M5Stack's strip takes its data on the
+  white wire: with `--pins 14` only two LEDs lit (stray signal from the yellow wire), and with
+  both pins the whole strip lit.
 - **3.3 V data into a 5 V strip.** Most WS2812B and SK6812 strips accept it. If the first LED
   flickers, lower the strip's supply or add a level shifter.
 - **The DMA channel it picks** stays free. If the SD card or screen misbehaves while the

@@ -43,6 +43,13 @@ public:
     // How much brighter or darker than middle grey the centre of src is, in
     // stops (for the flash's Auto: it fires below about -1.5).
     static double brightness(const Yuv& src);
+    // The part of a sw x sh picture that an out_w x out_h output at this
+    // zoom shows: centred, 1/zoom of the picture, cut to the output's shape
+    // (a 16:9 output from the 4:3 sensor loses a strip at top and bottom).
+    struct Crop {
+        double x0, y0, w, h;
+    };
+    static Crop crop(int sw, int sh, double zoom, int out_w, int out_h);
 
 private:
     void pixel(int y, int u, int v, uint8_t* out) const;

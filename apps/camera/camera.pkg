@@ -2,6 +2,6 @@
 # point-and-shoot with photos, movies with sound, playback and a QR reader.
 NAME="DigiCam"
 SUMMARY="A 2000s point-and-shoot: photos up to 8 MP, movies with sound, playback, QR codes (full model only)"
-APP_VERSION="2.0.1"
+APP_VERSION="2.0.2"
 DEPENDS="rpicam-apps-lite"
 NEEDS="rpicam-apps-lite"

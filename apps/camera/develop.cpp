@@ -79,7 +79,8 @@ inline void Developer::pixel(int y, int u, int v, uint8_t* out) const {
 
 void Developer::develop(const Yuv& s, double zoom, int ow, int oh, uint8_t* rgb, int stride) const {
     if (zoom < 1) zoom = 1;
-    double cw = s.w / zoom, ch = s.h / zoom, x0 = (s.w - cw) / 2, y0 = (s.h - ch) / 2;
+    Crop cr = crop(s.w, s.h, zoom, ow, oh);
+    double cw = cr.w, ch = cr.h, x0 = cr.x0, y0 = cr.y0;
     // 16.16 fixed point source positions of pixel centres.
     const int64_t sx = int64_t(cw / ow * 65536), sy = int64_t(ch / oh * 65536);
     const int64_t bx = int64_t((x0 + cw / ow / 2 - 0.5) * 65536), by = int64_t((y0 + ch / oh / 2 - 0.5) * 65536);
@@ -111,7 +112,8 @@ void Developer::develop(const Yuv& s, double zoom, int ow, int oh, uint8_t* rgb,
 
 void Developer::preview(const Yuv& s, double zoom, int ow, int oh, uint16_t* out, int stride_px) const {
     if (zoom < 1) zoom = 1;
-    int cw = int(s.w / zoom), ch = int(s.h / zoom), x0 = (s.w - cw) / 2, y0 = (s.h - ch) / 2;
+    Crop cr = crop(s.w, s.h, zoom, ow, oh);
+    int cw = int(cr.w), ch = int(cr.h), x0 = int(cr.x0), y0 = int(cr.y0);
     std::vector<uint8_t> rgb(size_t(ow) * oh * 3);
     for (int y = 0; y < oh; ++y) {
         int sy = y0 + y * ch / oh;
@@ -197,6 +199,17 @@ void Developer::finish(uint8_t* rgb, int w, int h, int stride) const {
             }
         }
     }
+}
+
+Developer::Crop Developer::crop(int sw, int sh, double zoom, int ow, int oh) {
+    if (zoom < 1) zoom = 1;
+    double w = sw / zoom, h = sh / zoom;
+    if (ow > 0 && oh > 0) {
+        double want = double(ow) / oh;
+        if (w / h > want) w = h * want;   // wider than the output: trim the sides
+        else h = w / want;                // taller: trim top and bottom
+    }
+    return {(sw - w) / 2, (sh - h) / 2, w, h};
 }
 
 double Developer::brightness(const Yuv& s) {

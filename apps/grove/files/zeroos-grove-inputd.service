@@ -1,0 +1,17 @@
+# Grove app (apps/grove/README.md): M5Stack's Unit Scroll and Unit Dual Button as keys.
+# Root, for I2C, the GPIO registers and /dev/uinput. Started by its socket, and at
+# boot to bring the units back (settings in /var/lib/zeroos-grove-inputd). With both
+# units turned off it exits a minute after the last client goes.
+[Unit]
+Description=ZeroOS Grove controls (Unit Scroll, Unit Dual Button)
+Requires=zeroos-grove-inputd.socket
+After=zeroos-grove-inputd.socket
+
+[Service]
+ExecStart=/usr/lib/zeroos/zeroos-grove-inputd
+StateDirectory=zeroos-grove-inputd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

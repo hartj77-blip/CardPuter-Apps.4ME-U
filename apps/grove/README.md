@@ -1,11 +1,17 @@
 # Grove
 
-The **Grove** app is for things plugged into the Cardputer Zero's 4-pin Grove port. For now it
-lights a NeoPixel LED strip (WS2812 or SK6812), such as M5Stack's Grove RGB LED strip: 10
-effects, any colour you mix, LEDs painted one by one, saved scenes, and timers. Other Grove
-devices will be added to the app's first page as they're supported.
+The **Grove** app is for things plugged into a Grove port. Its first page lists them:
 
-Power the Cardputer off before you plug anything into the Grove port. The port isn't hot-swap.
+- **LED strip (NeoPixel)**: a WS2812 or SK6812 strip, such as M5Stack's Grove RGB LED strip: 10
+  effects, any colour you mix, LEDs painted one by one, saved scenes, and timers.
+- **Scroll unit**: M5Stack's [Unit Scroll](https://docs.m5stack.com/en/unit/UNIT-Scroll), a
+  wheel you turn and push, as keys: Up/Down (or Left/Right, or the volume) and Enter. Its light
+  shows the battery level.
+- **Dual Button unit**: M5Stack's [Unit Dual Button](https://docs.m5stack.com/en/unit/dual_button),
+  a red and a blue button, as keys: Esc (back) and Space, or any of a few others.
+
+Power the Cardputer off before you plug anything into a Grove port. The ports aren't hot-swap.
+The Cardputer Zero's own Grove port takes one of these at a time.
 
 ## LED strip
 
@@ -138,6 +144,75 @@ the Grove port's 5 V, not the EXT header's that powers the cap. With Mesh or a G
 running, the cap is on, and its GPS and the strip both drive GPIO 15: the strip may glitch and
 the GPS fixes stop while it's lit.
 
+## Scroll unit
+
+Plug the Scroll into the Cap LoRa-1262's Grove port (or into the Zero's own Grove port, see
+below). Open **Grove**, choose **Scroll unit (wheel)** and set **Use the Scroll** to On. The
+status line says **Found** when the service sees it. From then on, in every app:
+
+| On the Scroll | Types (the default) | Or |
+| --- | --- | --- |
+| Turn the wheel | Up and Down (clockwise is Down, as a list scrolls) | Left and Right, or the volume (clockwise is louder) |
+| Push the wheel | Enter | Esc, Space, Tab, Backspace or nothing |
+
+| Row | What it does |
+| --- | --- |
+| **Use the Scroll** | On or off. Off by default, because in use it keeps the cap (or the port) powered |
+| **Plugged into** | **LoRa cap's port** (the default) or **Zero's own port** |
+| **Wheel turns** | Up / Down, Left / Right or Volume |
+| **Direction** | Normal or Reversed |
+| **Wheel push** | The key the push types |
+| **Its light** | **Battery level**: green, yellow below 50%, orange below 25%, red below 10%, blue while charging. Or **Off** |
+
+The settings are kept, and the Scroll works again after a restart without opening the app.
+
+The cap's Grove port is I2C, on the same bus as the keyboard and the Zero's other parts; the
+Scroll is made for that (address 0x40). The cap needs its 5 V on: while the Scroll is in use,
+the service switches the EXT header's 5 V (`ext_5v_out`) on and keeps it on, even after Maps
+or Mesh would turn it off. That also powers the cap's GPS and radio, which uses some battery.
+Turn **Use the Scroll** off when you don't need it.
+
+In the Zero's own Grove port, the service switches the port to I2C (`grove_fun`) and its 5 V on.
+The LED strip and the Dual Button can't be in that port at the same time. While one of them
+has the port, the Scroll's page says so and waits.
+
+## Dual Button unit
+
+Plug the Dual Button into the **Zero's own Grove port, never the LoRa cap's**: its buttons
+would hold the cap's I2C wires down and stop the keyboard. Open **Grove**, choose **Dual Button
+unit** and set **Use the Dual Button** to On. The status line says **Ready**.
+
+| Button | Types (the default) | Or |
+| --- | --- | --- |
+| Red (yellow wire, GPIO 14) | Esc (back) | Enter, Space, Tab, Backspace or nothing |
+| Blue (white wire, GPIO 15) | Space | Enter, Esc, Tab (the menu), Backspace or nothing |
+
+The buttons use the Grove port's UART pins, so they're off by default, and while they're on,
+a Grove GPS or the LED strip can't use the port. Turn **Use the Dual Button** off and the pins
+go back to the UART.
+
+With the Cap LoRa-1262 on (Maps, Mesh, or the Scroll in the cap's port), the cap's GPS also
+sends on GPIO 15, the blue button's wire. The service sees a wire that keeps changing, ignores
+it, and the page says so. Use the Dual Button with the cap off or taken off.
+
+### Controls from a script or the Terminal
+
+The service listens on `/run/zeroos-grove-inputd.sock`, for users in the `gpio` group, like the
+strip's:
+
+```bash
+echo "set scroll=on scroll_port=cap wheel=volume" | socat - UNIX-CONNECT:/run/zeroos-grove-inputd.sock
+```
+
+```bash
+echo "set buttons=on red=esc blue=tab" | socat - UNIX-CONNECT:/run/zeroos-grove-inputd.sock
+```
+
+| Command | What it does |
+| --- | --- |
+| `set key=value ...` | Change any of: `scroll` and `buttons` (on, off), `scroll_port` (cap, grove), `wheel` (updown, leftright, volume), `flip` (on, off), `push`, `red` and `blue` (enter, esc, space, tab, backspace, none), `light` (battery, off) |
+| `status` | Show the settings, then `scroll_unit=` (off, found, missing, error), `buttons_unit=` (off, ready, noisy, busy, error), `keyboard=` (on, off), the Scroll's `firmware=` when found, and `error=<why>` |
+
 ## How it works
 
 The Grove port's signal pins are GPIO 14 and 15 (in its default UART mode; see
@@ -162,6 +237,17 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 | Memory | The DMA buffer is VideoCore memory mapped from `/dev/mem`. On the 64-bit OS that is device memory, where `memset` and unaligned writes stop the program with a bus error, so each frame is built in ordinary memory and copied in 32-bit words. Before Grove 1.2.0 the service wrote it with `memset`. |
 | Without hardware | `zeroos-grove-ledd --dry-run --socket /tmp/s --state /tmp/state` prints frames instead of lighting a strip. `ZEROOS_LEDD_TIME=06:59:57` starts its clock at that time. `tests/ledd_check.sh` uses both in CI (ctest), to check the timers and daily times. |
 
+### The controls service
+
+| Piece | What |
+| --- | --- |
+| `zeroos-grove-inputd` | A small root service (`inputd/`). It types through a virtual keyboard, **ZeroOS Grove controls**, made with `/dev/uinput`. ZeroShell picks it up within two seconds, like a USB keyboard. It only exists while a unit is found. |
+| Scroll | Read on I2C bus 1 (`/dev/i2c-1`), address 0x40, 50 times a second: the wheel's count (register 0x10, 16 bits), the button (0x20, 0 is pressed), and its light (0x30: index, red, green, blue). The registers are from M5Stack's [M5Unit-Scroll](https://github.com/m5stack/M5Unit-Scroll) library. It is looked for every two seconds until it answers, and again if it stops answering. Each step of the count is one key. |
+| Dual Button | GPIO 14 and 15, read from the GPIO registers (`/dev/gpiomem`) 200 times a second, as inputs with pull-ups. M5's docs don't say whether a press pulls a wire high or low, so the level the wire has when the buttons are first read counts as up. A change counts after 20 ms; a wire that changes more than 40 times a second is ignored until it has been quiet for two seconds. When the buttons are turned off, the pins get their old function (the UART) back; the pull-ups stay, as a UART's wires idle high. If the LED strip lights, the buttons let the pins go and wait. |
+| Start and stop | `zeroos-grove-inputd.socket` starts the service when someone connects, and it starts at boot. With both units off, it exits a minute after the last client goes. |
+| State | The settings, in `/var/lib/zeroos-grove-inputd/state` (one line). |
+| Without hardware | `zeroos-grove-inputd --dry-run --socket /tmp/s --state /tmp/state` only takes settings. `tests/inputd_check.sh` uses it in CI, and `tests/controls_test.cpp` checks the keys, the wheel's count and the buttons' debouncing. |
+
 ## To confirm on hardware
 
 Tried on a real Cardputer Zero (December 2026), with M5Stack's Grove RGB LED strip in the Cap
@@ -184,3 +270,11 @@ Still to check:
 - **The DMA channel it picks** stays free. If the SD card or screen misbehaves while the
   strip runs, see which channel the journal names and try another with `--dma N`.
 - **The 5 V budget** of the Grove port. The 500 mA limit is a guess (`--max-ma` changes it).
+
+The Scroll and the Dual Button (Grove 1.3.0) haven't been tried on a Cardputer Zero yet. To see:
+
+- **The Scroll is found** in the cap's port, with the cap's 5 V on. If not,
+  `sudo i2cdetect -y 1` should show `40`, and `journalctl -u zeroos-grove-inputd` says more.
+- **One click of the wheel is one key.** If each click types two, the wheel counts two steps
+  per click; that will need a setting.
+- **The Dual Button's idle level**, and that a press reads as one key down and up.

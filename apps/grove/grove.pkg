@@ -1,17 +1,22 @@
-# Grove (README.md): use things on the Grove port. For now a NeoPixel
-# (WS2812 / SK6812) LED strip, lit by zeroos-grove-ledd through SMI and DMA.
+# Grove (README.md): use things on the Grove port. A NeoPixel (WS2812 /
+# SK6812) LED strip, lit by zeroos-grove-ledd through SMI and DMA, and M5Stack's
+# Unit Scroll and Unit Dual Button as keys, read by zeroos-grove-inputd.
 NAME="Grove"
-SUMMARY="Light a NeoPixel LED strip on the Grove port: effects, your own colours, painted LEDs, scenes and timers"
-APP_VERSION="1.2.1"
-# Started by its socket when the app (or a script) connects, and at boot for
-# the daily on time (it exits after a minute if there is none).
-ENABLE="zeroos-grove-ledd.socket zeroos-grove-ledd.service"
-STOP_ON_REMOVE="zeroos-grove-ledd.service"
+SUMMARY="Light a NeoPixel LED strip on the Grove port, and use M5Stack's Scroll and Dual Button units as keys"
+APP_VERSION="1.3.0"
+# Started by their sockets when the app (or a script) connects, and at boot
+# for the strip's daily on time and the units in use (each exits after a
+# minute if it has nothing to do).
+ENABLE="zeroos-grove-ledd.socket zeroos-grove-ledd.service zeroos-grove-inputd.socket zeroos-grove-inputd.service"
+STOP_ON_REMOVE="zeroos-grove-ledd.service zeroos-grove-inputd.service"
 payload() {
     # Built with the modules into the build's bin/ (app.cmake); tools/build.sh sets ZEROOS_BUILD.
-    local bin=${ZEROOS_BUILD:-}/bin/zeroos-grove-ledd
-    [ -f "$bin" ] || { echo "error: no zeroos-grove-ledd at $bin" >&2; exit 1; }
-    install -D -m 0755 "$bin" "$D/usr/lib/zeroos/zeroos-grove-ledd"
-    install -D -m 0644 "$F/zeroos-grove-ledd.socket" "$D/etc/systemd/system/zeroos-grove-ledd.socket"
-    install -D -m 0644 "$F/zeroos-grove-ledd.service" "$D/etc/systemd/system/zeroos-grove-ledd.service"
+    local d
+    for d in zeroos-grove-ledd zeroos-grove-inputd; do
+        local bin=${ZEROOS_BUILD:-}/bin/$d
+        [ -f "$bin" ] || { echo "error: no $d at $bin" >&2; exit 1; }
+        install -D -m 0755 "$bin" "$D/usr/lib/zeroos/$d"
+        install -D -m 0644 "$F/$d.socket" "$D/etc/systemd/system/$d.socket"
+        install -D -m 0644 "$F/$d.service" "$D/etc/systemd/system/$d.service"
+    done
 }

@@ -6,12 +6,18 @@
 // "error <why>":
 //   set effect=rainbow color=ff0000 brightness=25 speed=5 count=15
 //   set effect=pixels pixels=ff0000,00ff00,0000ff
+//   set timer=15m          (off in 15 minutes; timer=off cancels)
+//   set on_at=19:00 off_at=23:30   (every day; off cancels)
+//   on                     (the last look it had)
 //   off
-//   status      -> ok <settings> hardware=on|off|error [error=<why>]
+//   status      -> ok <settings> <timers> hardware=on|off|error [error=<why>]
 //
 // The strip keeps its effect after the client goes. With the strip off, the
 // Grove pins go back to the UART (for a Grove GPS) within two seconds, and
-// the service exits after a minute with no one connected.
+// the service exits after a minute with no one connected, unless it has an
+// on_at time to keep. The last look and the daily times are saved in
+// /var/lib/zeroos-grove-ledd/state, and the service also starts at boot to
+// pick them up.
 #include <fcntl.h>
 #include <glob.h>
 #include <poll.h>
@@ -24,6 +30,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -46,7 +53,60 @@ struct Options {
     ledd::SmiOptions smi;
     int max_ma = 500;
     bool dry_run = false;   // no hardware: print frames (tests, the simulator)
+    std::string state = "/var/lib/zeroos-grove-ledd/state";   // "" keeps nothing
 };
+
+// The local time of day in minutes. ZEROOS_LEDD_TIME=HH:MM:SS (tests) makes
+// the clock start there.
+long g_clock_offset = 0;
+int local_minute() {
+    time_t now = std::time(nullptr) + g_clock_offset;
+    tm t{};
+    localtime_r(&now, &t);
+    return t.tm_hour * 60 + t.tm_min;
+}
+void fake_clock(const char* hms) {
+    int h = 0, m = 0, sec = 0;
+    if (!hms || std::sscanf(hms, "%d:%d:%d", &h, &m, &sec) != 3) return;
+    time_t now = std::time(nullptr);
+    tm t{};
+    localtime_r(&now, &t);
+    g_clock_offset = long(h * 3600 + m * 60 + sec) - long(t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec);
+}
+
+// The last look and the daily times, kept across restarts: one settings line.
+leds::Settings load_state(const std::string& path) {
+    leds::Settings s;
+    s.effect = leds::Effect::Rainbow;
+    std::string line;
+    if (!path.empty()) {
+        std::ifstream f(path);
+        std::getline(f, line);
+    }
+    leds::Settings n = s;
+    if (!line.empty() && leds::apply_line(line, &n).empty()) s = n;
+    s.timer = 0;
+    if (s.effect == leds::Effect::Off) s.effect = leds::Effect::Rainbow;
+    return s;
+}
+void save_state(const std::string& path, const leds::Settings& look, const leds::Settings& now) {
+    if (path.empty()) return;
+    leds::Settings k = look;
+    k.on_at = now.on_at;
+    k.off_at = now.off_at;
+    k.timer = 0;
+    std::string line = leds::to_line(k) + " on_at=" + (k.on_at < 0 ? "off" : leds::hhmm(k.on_at)) +
+                       " off_at=" + (k.off_at < 0 ? "off" : leds::hhmm(k.off_at));
+    std::string old;
+    std::getline(std::ifstream(path), old);
+    if (old == line) return;
+    std::string tmp = path + ".new";
+    {
+        std::ofstream f(tmp);
+        if (!(f << line << "\n")) return;
+    }
+    std::rename(tmp.c_str(), path.c_str());
+}
 
 // The strip: the SMI driver, or for --dry-run a log on stdout.
 class Strip {
@@ -188,7 +248,7 @@ int listen_socket(const Options& o, bool* activated) {
 
 void usage() {
     std::fprintf(stderr,
-                 "usage: zeroos-grove-ledd [--socket PATH] [--pins 14,15] [--dma N] [--max-ma N] [--dry-run]\n"
+                 "usage: zeroos-grove-ledd [--socket PATH] [--state PATH] [--pins 14,15] [--dma N] [--max-ma N] [--dry-run]\n"
                  "Lights a NeoPixel strip on the Cardputer Zero's Grove port (apps/grove/README.md).\n");
 }
 
@@ -209,6 +269,7 @@ int main(int argc, char** argv) {
         else if (a == "--dma") o.smi.dma_channel = std::atoi(next().c_str());
         else if (a == "--max-ma") o.max_ma = std::atoi(next().c_str());
         else if (a == "--dry-run") o.dry_run = true;
+        else if (a == "--state") o.state = next();
         else if (a == "--pins") {
             o.smi.pins.clear();
             std::string v = next();
@@ -235,8 +296,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    fake_clock(std::getenv("ZEROOS_LEDD_TIME"));
     Strip strip(o);
+    // The look the strip had when it was last lit, for "on" and on_at.
+    leds::Settings last = load_state(o.state);
     leds::Settings s;
+    s.on_at = last.on_at;
+    s.off_at = last.off_at;
+    s.count = last.count;
+    Clock::time_point off_at_deadline{};   // the timer: when to turn off, or {} for none
+    int last_minute = local_minute();
     std::vector<leds::Rgb> px;
     std::vector<Client> clients;
     std::string hw_error;
@@ -248,8 +317,20 @@ int main(int argc, char** argv) {
     auto ms_since = [](Clock::time_point t) {
         return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count();
     };
+    auto remember = [&]() {
+        if (s.effect != leds::Effect::Off) {
+            last = s;
+            last.timer = 0;
+        }
+        save_state(o.state, last, s);
+    };
     auto status = [&]() {
-        std::string l = "ok " + leds::to_line(s) + " hardware=" +
+        s.timer = 0;
+        if (off_at_deadline != Clock::time_point{}) {
+            auto left = std::chrono::duration_cast<std::chrono::milliseconds>(off_at_deadline - Clock::now()).count();
+            s.timer = int(std::max<long long>(1, (left + 999) / 1000));
+        }
+        std::string l = "ok " + leds::to_line(s) + " " + leds::timers_line(s) + " hardware=" +
                         (strip.ready() ? "on" : hw_error.empty() ? "off" : "error");
         if (!hw_error.empty()) l += " error=" + hw_error;
         return l;
@@ -258,23 +339,60 @@ int main(int argc, char** argv) {
         std::string cmd = line.substr(0, line.find(' '));
         std::string rest = line.size() > cmd.size() ? line.substr(cmd.size() + 1) : "";
         if (cmd == "set") {
-            std::string e = leds::apply_line(rest, &s);
+            leds::Settings n = s;
+            std::string e = leds::apply_line(rest, &n);
             if (!e.empty()) return "error " + e;
+            bool timer_given = (" " + rest).find(" timer=") != std::string::npos;
+            s = n;
+            if (timer_given)
+                off_at_deadline = s.timer > 0 ? Clock::now() + std::chrono::seconds(s.timer) : Clock::time_point{};
+            if (s.effect == leds::Effect::Off) off_at_deadline = {};
             dirty = true;
             if (s.effect != leds::Effect::Off) retry_at = {};   // try the hardware again now
+            remember();
+            return status();
+        }
+        if (cmd == "on") {
+            if (s.effect == leds::Effect::Off) {
+                leds::Settings n = last;
+                n.on_at = s.on_at;
+                n.off_at = s.off_at;
+                s = n;
+                dirty = true;
+                retry_at = {};
+            }
             return status();
         }
         if (cmd == "off") {
             s.effect = leds::Effect::Off;
+            off_at_deadline = {};
             dirty = true;
+            remember();
             return status();
         }
         if (cmd == "status") return status();
-        if (cmd == "help") return "ok commands: set key=value..., off, status";
-        return "error unknown command '" + cmd + "' (set, off, status)";
+        if (cmd == "help") return "ok commands: set key=value..., on, off, status";
+        return "error unknown command '" + cmd + "' (set, on, off, status)";
     };
 
     while (!g_stop) {
+        // The timer, then the daily times (checked each new minute).
+        if (off_at_deadline != Clock::time_point{} && Clock::now() >= off_at_deadline) {
+            s.effect = leds::Effect::Off;
+            off_at_deadline = {};
+            dirty = true;
+        }
+        if (int m = local_minute(); m != last_minute) {
+            last_minute = m;
+            if (m == s.on_at && s.effect == leds::Effect::Off) {
+                handle("on");
+            }
+            if (m == s.off_at && s.effect != leds::Effect::Off) {
+                s.effect = leds::Effect::Off;
+                off_at_deadline = {};
+                dirty = true;
+            }
+        }
         bool lit = s.effect != leds::Effect::Off;
         if (lit) off_since = Clock::now();
 
@@ -308,10 +426,11 @@ int main(int argc, char** argv) {
             // Off for 2 s: dark strip, pins back to the UART.
             if (!lit && ms_since(off_since) > 2000) strip.close();
         }
-        if (!lit && clients.empty() && activated && ms_since(alone_since) > 60000 && ms_since(off_since) > 60000)
-            break;   // systemd starts us again on the next connection
+        if (!lit && clients.empty() && activated && s.on_at < 0 && ms_since(alone_since) > 60000 &&
+            ms_since(off_since) > 60000)
+            break;   // systemd starts us again on the next connection (or at boot)
 
-        int timeout = strip.ready() && leds::animated(s.effect) ? 20 : strip.ready() || lit ? 500 : 5000;
+        int timeout = strip.ready() && leds::animated(s.effect) ? 20 : strip.ready() || lit ? 500 : 2000;
         std::vector<pollfd> pf{{lfd, POLLIN, 0}};
         for (auto& c : clients) pf.push_back({c.fd, POLLIN, 0});
         if (poll(pf.data(), pf.size(), timeout) < 0) continue;

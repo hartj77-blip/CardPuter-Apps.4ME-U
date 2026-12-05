@@ -61,7 +61,14 @@ public:
             return true;
         }
         ext_5v_on();
-        return smi_.open(o_.smi);
+        grove_to_uart();
+        if (smi_.open(o_.smi)) return true;
+        grove_restore();
+        return false;
+    }
+    // Lit: keep the 5 V on (Maps and Mesh switch it off when you leave them).
+    void keep_power() {
+        if (!o_.dry_run) ext_5v_on();
     }
     bool show(const std::vector<leds::Rgb>& px) {
         if (o_.dry_run) {
@@ -89,6 +96,7 @@ public:
             return;
         }
         smi_.close();
+        grove_restore();
     }
     std::string error() const { return o_.dry_run ? "" : smi_.error(); }
 
@@ -96,11 +104,15 @@ private:
     // The expansion port's 5 V (an LED-class switch, ext_5v_out on M5's
     // image): on whenever the strip is lit. Left on afterwards, as the GPS
     // or the mesh may be using it; ZeroShell turns it off.
+    // grove_5v_out is the Grove port's own switch; ext_5v_out the EXT header's.
     static void ext_5v_on() {
         glob_t g{};
         if (glob("/sys/class/leds/*5v*", 0, nullptr, &g) == 0) {
             for (size_t i = 0; i < g.gl_pathc; ++i) {
                 std::string d = g.gl_pathv[i];
+                int now = 0;
+                std::ifstream(d + "/brightness") >> now;
+                if (now > 0) continue;
                 std::string max = "1";
                 std::ifstream(d + "/max_brightness") >> max;
                 std::ofstream(d + "/brightness") << max;
@@ -109,11 +121,30 @@ private:
         globfree(&g);
     }
 
+    // GPIO 4 switches the Grove port between the UART pins (GPIO 14 and 15,
+    // off) and I2C1 (on). M5's device tree makes it an LED, grove_fun. The
+    // strip needs the UART side; whatever it was is put back afterwards.
+    static constexpr const char* kGroveFun = "/sys/class/leds/grove_fun/brightness";
+    void grove_to_uart() {
+        if (o_.dry_run) return;
+        int was = -1;
+        if (std::ifstream f(kGroveFun); f) f >> was;
+        if (was < 0) return;   // no such LED: the port is wired some other way
+        if (fun_saved_ < 0) fun_saved_ = was;
+        if (was > 0) std::ofstream(kGroveFun) << 0;
+    }
+    void grove_restore() {
+        if (o_.dry_run || fun_saved_ < 0) return;
+        if (fun_saved_ > 0) std::ofstream(kGroveFun) << fun_saved_;
+        fun_saved_ = -1;
+    }
+
     const Options& o_;
     ledd::SmiStrip smi_;
     std::vector<uint8_t> grb_;
     bool dry_open_ = false;
     std::string last_;
+    int fun_saved_ = -1;   // grove_fun before the strip took the port, or -1
 };
 
 struct Client {
@@ -210,7 +241,7 @@ int main(int argc, char** argv) {
     std::vector<Client> clients;
     std::string hw_error;
     auto start = Clock::now();
-    auto last_show = Clock::time_point{}, off_since = Clock::now(), alone_since = Clock::now(),
+    auto last_show = Clock::time_point{}, last_power = Clock::now(), off_since = Clock::now(), alone_since = Clock::now(),
          retry_at = Clock::time_point{};
     bool dirty = true;
 
@@ -260,6 +291,10 @@ int main(int argc, char** argv) {
             dirty = true;
         }
         if (strip.ready()) {
+            if (lit && ms_since(last_power) > 2000) {
+                strip.keep_power();
+                last_power = Clock::now();
+            }
             if (dirty || leds::animated(s.effect) || ms_since(last_show) > 2000) {
                 leds::render(s, uint32_t(ms_since(start)), &px, o.max_ma);
                 if (!lit) px.assign(px.size(), leds::Rgb{});

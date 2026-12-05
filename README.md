@@ -1130,6 +1130,9 @@ or key.
 - The BCM2835 ARM Peripherals manual, the Linux kernel's `bcm2835_smi` driver and
   [Jeremy Bentham's SMI write-ups](https://iosoft.blog) for how Grove drives an LED strip, and
   [rpi_ws281x](https://github.com/jgarff/rpi_ws281x) for its choice of DMA channel.
+- M5Stack's [CardputerZero device tree](https://github.com/m5stack/m5stack-linux-dtoverlays/tree/main/modules/CardputerZero)
+  and [Cardputer Zero docs](https://docs.m5stack.com/en/CardputerZero), for the Grove port's wiring,
+  its UART/I2C switch (`grove_fun`) and its 5 V switch (`grove_5v_out`).
 - [libretro's overlay borders](https://github.com/libretro/overlay-borders), suggested in the
   [Libretro guide](apps/games/README.md) as borders you can add.
 - The [ADIF](https://adif.org) logbook format and the ITU Region 2 band plan, for RF Tools.

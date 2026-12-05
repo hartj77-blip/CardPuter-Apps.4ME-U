@@ -62,8 +62,8 @@ The LED strip and a Grove GPS use the same two pins, so only one can be plugged 
 While the strip is lit, the Grove pins aren't a UART. Two seconds after the strip is turned off,
 the service gives the pins back to the UART, so the GPS in Maps works again.
 
-Maps and Mesh turn the expansion port's 5 V off when you leave them. If you open one of
-them while the strip is lit, open Grove afterwards and press Space twice to turn the strip back on.
+Maps and Mesh turn the expansion port's 5 V off when you leave them. While the strip is lit, the
+service turns it back on within two seconds, so the strip comes back by itself.
 
 ## How it works
 
@@ -83,7 +83,9 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 | Pins | Both GPIO 14 and 15 carry the signal, so the strip works whichever Grove wire its data is on. The pins' old function (the UART) is saved and restored when the strip turns off. `--pins 14` or `--pins 15` drives only one of them. |
 | DMA | Channel 10, as rpi_ws281x uses (`--dma N` to change it). The service refuses a channel that is already busy. |
 | Start and stop | `zeroos-grove-ledd.socket` starts the service when someone connects. With the strip off, it releases the pins after 2 s, and exits after a minute with no one connected. |
-| 5 V | The service switches the expansion port's 5 V on (`/sys/class/leds/*5v*`) whenever the strip is lit. |
+| UART or I2C | GPIO 4 switches the Grove port between GPIO 14/15 (low, the default) and I2C1 (high). M5's device tree makes it an LED, `grove_fun`. The service sets it low while the strip is lit and puts it back afterwards. |
+| 5 V | The Grove port's 5 V is `grove_5v_out` (on M5's IO expander) and the EXT header's is `ext_5v_out`. The service switches every `/sys/class/leds/*5v*` on when the strip lights, and checks every two seconds that it's still on. |
+| Memory | The DMA buffer is VideoCore memory mapped from `/dev/mem`. On the 64-bit OS that is device memory, where `memset` and unaligned writes stop the program with a bus error, so each frame is built in ordinary memory and copied in 32-bit words. Before Grove 1.1.3 the service did write it with `memset`. |
 | Without hardware | `zeroos-grove-ledd --dry-run --socket /tmp/s` prints frames instead of lighting a strip. `tests/ledd_check.sh` uses it in CI (ctest). |
 
 ## To confirm on hardware
@@ -93,9 +95,9 @@ None of this has been tried on a real Cardputer Zero yet.
 - **The strip lights at all.** If it doesn't, check `journalctl -u zeroos-grove-ledd` and the
   `error=` part of `status`. A timeout means SMI or DMA didn't move data. A mailbox error means
   the VideoCore didn't hand out memory (`gpu_mem` is 32 MB on ZeroOS).
-- **Which Grove wire is data**, and whether the Grove port's UART/I2C switch (G4) passes GPIO 14
-  and 15 straight through in both directions. If only one pin reaches the port, the other can be
-  dropped with `--pins`.
+- **Which Grove wire is data.** M5's docs put GPIO 14 (UART TX) on the yellow wire and GPIO 15
+  (RX) on the white one; the service drives both. If the switch behind the port only passes 15
+  inwards, run the service with `--pins 14`.
 - **3.3 V data into a 5 V strip.** Most WS2812B and SK6812 strips accept it. If the first LED
   flickers, lower the strip's supply or add a level shifter.
 - **DMA channel 10** isn't used by this kernel. If the SD card or screen misbehaves while the

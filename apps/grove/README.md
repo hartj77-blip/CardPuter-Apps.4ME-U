@@ -141,7 +141,7 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 | `zeroos-grove-ledd` | A small root service (`ledd/`). It maps the SMI, DMA, clock and GPIO registers through `/dev/mem`, and gets uncached memory for DMA from the VideoCore through `/dev/vcio`. Effects are drawn by the same code as the app's preview (`leds.h`). |
 | Timing | SMI clock 125 MHz (PLLD / 4), 39 clocks = 312.5 ns per byte, 4 bytes per LED bit (1.25 µs). A 0 is high for 312 ns, a 1 for 625 ns. 300 µs low before and after each frame latches every WS2812 revision. Colours are sent green, red, blue. |
 | Pins | Both GPIO 14 and 15 carry the signal, so the strip works whichever Grove wire its data is on. The pins' old function (the UART) is saved and restored when the strip turns off. `--pins 14` or `--pins 15` drives only one of them. |
-| DMA | Channel 10, as rpi_ws281x uses (`--dma N` to change it). The service refuses a channel that is already busy. |
+| DMA | A channel nobody else is using, picked each time the strip lights: from 14 down, one of the channels Linux shares out (the device tree's `brcm,dma-channel-mask`; the others are the VideoCore firmware's) that is idle and either still untouched since boot or the one the service used last. The journal says which (`lit, on DMA channel N`). If another driver starts using it, the service lets it go and picks again. `--dma N` makes it use channel N. Before Grove 1.2.1 it always used channel 10, as rpi_ws281x does, and on the Cardputer Zero that one can be busy ("DMA channel 10 is busy"). |
 | Start and stop | `zeroos-grove-ledd.socket` starts the service when someone connects, and it also starts at boot. With the strip off, it releases the pins after 2 s, and exits after a minute with no one connected, unless a daily on time is set. |
 | State | The last look and the daily times, in `/var/lib/zeroos-grove-ledd/state` (one settings line), so `on` and `on_at` know what to show after a restart. |
 | UART or I2C | GPIO 4 switches the Grove port between GPIO 14/15 (low, the default) and I2C1 (high). M5's device tree makes it an LED, `grove_fun`. The service sets it low while the strip is lit and puts it back afterwards. |
@@ -151,7 +151,9 @@ parallel bus that sends bytes at a fixed rate, fed by DMA. So:
 
 ## To confirm on hardware
 
-None of this has been tried on a real Cardputer Zero yet.
+On a real Cardputer Zero, Grove 1.2.0 stopped at "DMA channel 10 is busy": another driver
+(probably the screen's) had that channel. 1.2.1 picks a free one instead. The rest hasn't been
+tried on real hardware yet.
 
 - **The strip lights at all.** If it doesn't, check `journalctl -u zeroos-grove-ledd` and the
   `error=` part of `status`. A timeout means SMI or DMA didn't move data. A mailbox error means
@@ -161,6 +163,6 @@ None of this has been tried on a real Cardputer Zero yet.
   inwards, run the service with `--pins 14`.
 - **3.3 V data into a 5 V strip.** Most WS2812B and SK6812 strips accept it. If the first LED
   flickers, lower the strip's supply or add a level shifter.
-- **DMA channel 10** isn't used by this kernel. If the SD card or screen misbehaves while the
-  strip runs, try another channel.
+- **The DMA channel it picks** stays free. If the SD card or screen misbehaves while the
+  strip runs, see which channel the journal names and try another with `--dma N`.
 - **The 5 V budget** of the Grove port. The 500 mA limit is a guess (`--max-ma` changes it).

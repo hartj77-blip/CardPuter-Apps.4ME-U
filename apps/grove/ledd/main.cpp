@@ -122,7 +122,10 @@ public:
         }
         ext_5v_on();
         grove_to_uart();
-        if (smi_.open(o_.smi)) return true;
+        if (smi_.open(o_.smi)) {
+            std::fprintf(stderr, "zeroos-grove-ledd: lit, on DMA channel %d\n", smi_.dma_channel());
+            return true;
+        }
         grove_restore();
         return false;
     }
@@ -249,6 +252,7 @@ int listen_socket(const Options& o, bool* activated) {
 void usage() {
     std::fprintf(stderr,
                  "usage: zeroos-grove-ledd [--socket PATH] [--state PATH] [--pins 14,15] [--dma N] [--max-ma N] [--dry-run]\n"
+                 "--dma N uses DMA channel N; by default it picks a free one.\n"
                  "Lights a NeoPixel strip on the Cardputer Zero's Grove port (apps/grove/README.md).\n");
 }
 

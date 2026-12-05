@@ -51,7 +51,7 @@ std::string cache_path(const std::string& key) {
 }
 
 // A value in curl's config: in quotes, with what must be escaped escaped.
-std::string quoted(const std::string& s) {
+std::string curl_quoted(const std::string& s) {
     std::string out = "\"";
     for (char ch : s) {
         switch (ch) {
@@ -312,27 +312,27 @@ std::string curl_config(const Request& r) {
     std::string url = clean_url(r.url);
     std::string c = "silent\nshow-error\nlocation\ncompressed\ngloboff\nmax-redirs = 12\nconnect-timeout = 15\n"
                     "proto = \"=http,https\"\nproto-redir = \"=http,https\"\n";
-    c += "user-agent = " + quoted(kUserAgent) + "\n";
+    c += "user-agent = " + curl_quoted(kUserAgent) + "\n";
     if (r.save_to.empty()) {
         c += "max-time = 45\nmax-filesize = " + std::to_string(kMaxPageBytes) + "\n";
     } else {
         // a download may take as long as it takes, unless it stalls for a minute
         c += "speed-limit = 1\nspeed-time = 60\n";
-        c += "output = " + quoted(r.save_to + ".part") + "\n";
-        c += "dump-header = " + quoted(r.save_to + ".hdr") + "\n";
+        c += "output = " + curl_quoted(r.save_to + ".part") + "\n";
+        c += "dump-header = " + curl_quoted(r.save_to + ".hdr") + "\n";
     }
     if (!g_setup.cookie_jar.empty()) {
-        c += "cookie = " + quoted(g_setup.cookie_jar) + "\n";
-        if (!r.picture) c += "cookie-jar = " + quoted(g_setup.cookie_jar) + "\n";   // pictures leave the cookies as they are
+        c += "cookie = " + curl_quoted(g_setup.cookie_jar) + "\n";
+        if (!r.picture) c += "cookie-jar = " + curl_quoted(g_setup.cookie_jar) + "\n";   // pictures leave the cookies as they are
     }
     if (r.picture) c += "header = \"Accept: image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1\"\n";
     else if (r.save_to.empty())
         c += "header = \"Accept: text/html,application/xhtml+xml,text/markdown;q=0.9,application/rss+xml;q=0.9,"
              "application/atom+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5\"\n";
-    if (!g_setup.language.empty()) c += "header = " + quoted("Accept-Language: " + g_setup.language) + "\n";
+    if (!g_setup.language.empty()) c += "header = " + curl_quoted("Accept-Language: " + g_setup.language) + "\n";
     std::string ref = referer_for(r.referer, url);
-    if (!ref.empty()) c += "referer = " + quoted(ref) + "\n";
-    if (!r.user.empty()) c += "anyauth\nuser = " + quoted(r.user + ":" + r.password) + "\n";
+    if (!ref.empty()) c += "referer = " + curl_quoted(ref) + "\n";
+    if (!r.user.empty()) c += "anyauth\nuser = " + curl_quoted(r.user + ":" + r.password) + "\n";
     if (r.is_post && r.multipart) {
         for (auto& p : r.parts) {
             if (p.file) {
@@ -342,17 +342,17 @@ std::string curl_config(const Request& r) {
                     if (ch == '"' || ch == '\\') path += '\\';
                     path += ch;
                 }
-                c += "form = " + quoted(p.name + "=@\"" + path + "\"") + "\n";
+                c += "form = " + curl_quoted(p.name + "=@\"" + path + "\"") + "\n";
             } else {
-                c += "form-string = " + quoted(p.name + "=" + p.value) + "\n";   // never read as "@file"
+                c += "form-string = " + curl_quoted(p.name + "=" + p.value) + "\n";   // never read as "@file"
             }
         }
         if (r.parts.empty()) c += "form-string = \"=\"\n";
     } else if (r.is_post) {
         // form_encode()d, so it can't start with '@' (which would name a file)
-        c += "data-binary = " + quoted(r.post) + "\n";
+        c += "data-binary = " + curl_quoted(r.post) + "\n";
     }
-    c += "url = " + quoted(url) + "\n";
+    c += "url = " + curl_quoted(url) + "\n";
     // After the body: what kind of answer it was. \x1f can't be in any of them.
     c += "write-out = \"\\n\x1f%{http_code}\x1f%{content_type}\x1f%{url_effective}\x1f%{exitcode}\x1f"
          "%header{www-authenticate}\"\n";

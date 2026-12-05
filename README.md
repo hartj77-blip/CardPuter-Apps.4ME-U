@@ -6,7 +6,7 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 31 apps, from a clock to a software-defined radio, including a
+repository, one folder per app: 32 apps, from a clock to a software-defined radio, including a
 **Jellyfin client** for your own music, movies and shows and a **Tailscale and Headscale client**
 to reach your devices from anywhere (plus Battery, kept only for ZeroOS older than 0.9.1, where it
 isn't yet part of Settings). You install
@@ -38,7 +38,7 @@ apps build on.
 
 ## A look at the apps
 
-Twelve of the 30, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+Twelve of the 32, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
 [try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
 taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
 numbers) is made up. [The apps](#the-apps) lists every one.
@@ -188,7 +188,7 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Desktop's host list, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
@@ -354,6 +354,7 @@ covers the Cap LoRa-1262 and Grove GPS units.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Dev Tools](apps/dev/README.md) | `dev` | One package, four icons: **Code** (projects in `~/Code`, run with one key), **REPL** (Python, Lua, Node.js, bc, SQLite, a shell), **Git** (status, commit, pull, push, clone) and **Serial** (a serial monitor for Arduino, ESP32 and Pico boards) | git, micro, make, gcc, Lua 5.4, bc, sqlite3 |
+| [ESP Flasher](apps/flasher/README.md) | `flasher` | Flash ESP32 boards on the USB port (Cardputer, Cardputer ADV, StickC, Core, CYD and more): your own `.bin` files, about 400 firmwares for the Cardputer alone from LauncherHub (the catalog M5Launcher uses), or M5Launcher from its GitHub releases. Shows what a file is for and where it goes; board info, back-up and erase | esptool 4.7.0 from upstream (in the package), python3-serial, python3-intelhex |
 | [AI](apps/ai/README.md) | `ai` | Chat with Claude, ChatGPT, Gemini, OpenRouter, Groq, Mistral, a local Ollama server or any OpenAI-compatible server, using your own API key | nothing (requests go through curl, which is in ZeroOS) |
 
 ## Where your files go
@@ -379,8 +380,11 @@ Terminal, SSH, or another computer.
 | `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Libretro reads it |
 | `~/Games/settings` | Libretro's border, picture, carry-on and TV settings | Libretro |
 | `~/Code/` | Your projects | Dev Tools |
+| `~/Firmware/` | ESP32 firmware you downloaded, and back-ups of boards' flash | ESP Flasher |
+| `~/.config/zeroos/flasher` | ESP Flasher's kind of board and speed | ESP Flasher |
 | `~/IR/` | Remotes you taught or saved | IR Remote |
 | `~/.cache/zeroos/browser/` | Pages and pictures you opened, to read offline. Safe to delete | Browser |
+| `~/.cache/zeroos/flasher/` | LauncherHub's last answers. Safe to delete | ESP Flasher |
 | `~/.cache/zeroos/jellyfin/` | Cover art from your Jellyfin server, at the size of the screen's cards (mode 700). Emptied when you sign out. Safe to delete | Jellyfin |
 | `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600), and in `chromium/` the full view's own cookies and cache | Browser |
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
@@ -890,7 +894,7 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
    | 10 to 91 | Terminal 10, Remote 20, Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90, Car v2 91 |
    | 110 to 190 | Tether 110, Router 115, Pi-hole 118, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
    | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
-   | 300 and up | Dev Tools 300 to 330, Libretro 400, RF Tools 500 |
+   | 300 and up | Dev Tools 300 to 330, ESP Flasher 340, Libretro 400, RF Tools 500 |
 
 3. In `<id>.pkg`, set `NAME`, `SUMMARY` and `APP_VERSION="1.0.0"`, and `DEPENDS` for any Debian
    packages it needs. Everything it can set is under [The .pkg file](#the-pkg-file).
@@ -1078,6 +1082,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 
 | Project | Used by | Licence |
 | --- | --- | --- |
+| [esptool](https://github.com/espressif/esptool) 4.7.0 by Espressif, from [PyPI](https://pypi.org/project/esptool/4.7.0/) (checked against its SHA-256), with its flasher stubs for every ESP32 chip | ESP Flasher writes, reads and erases boards with it, unchanged (`apps/flasher/prepare.sh`; only the `esptool` package is kept) | GPL-2.0-or-later (licence text in `/usr/share/doc/zeroos-app-flasher/`) |
 | [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
 | [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
 | [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
@@ -1126,6 +1131,7 @@ or key.
 | [Cloudflare DNS](https://1.1.1.1) (`1.1.1.1`), or the upstream DNS servers you choose in Pi-hole's web admin; GitHub, for the blocklist | Pi-hole |
 | [DuckDuckGo Lite](https://lite.duckduckgo.com/lite/) | Browser's search |
 | [Reddit](https://www.reddit.com) (its own site, loaded by Chromium when you open a Reddit address) | Browser's Reddit reader |
+| [LauncherHub](https://api.launcherhub.net/firmwares?category=cardputer) (`api.launcherhub.net`), the firmware catalog of [M5Launcher](https://github.com/bmorcelli/Launcher) by bmorcelli; the firmware files themselves from [M5Stack's M5Burner](https://docs.m5stack.com/en/download) storage or their authors' GitHub releases; [M5Launcher's releases](https://github.com/bmorcelli/Launcher/releases) on GitHub | ESP Flasher. The firmware is other people's, downloaded unchanged; see [Is the firmware safe?](apps/flasher/README.md#is-the-firmware-safe) |
 
 ### References
 
@@ -1139,3 +1145,7 @@ or key.
   [Libretro guide](apps/games/README.md) as borders you can add.
 - The [ADIF](https://adif.org) logbook format and the ITU Region 2 band plan, for RF Tools.
 - The [GPX 1.1](https://www.topografix.com/GPX/1/1/) format, for GPS tracks.
+- [M5Launcher](https://github.com/bmorcelli/Launcher)'s source (`src/onlineLauncher.cpp`, its boards' `OTA_TAG`s
+  and release names) for how LauncherHub's API is asked and which board names it uses, and
+  Espressif's [image format](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/firmware-image-format.html)
+  docs for what ESP Flasher reads from a `.bin` file's header.

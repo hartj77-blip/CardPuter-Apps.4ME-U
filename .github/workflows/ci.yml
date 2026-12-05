@@ -31,8 +31,8 @@ jobs:
       - name: Install dependencies
         # libvncserver-dev and freerdp3-dev: Desktop's viewer (apps/desktop/app.cmake). librtlsdr-dev: RF Tools' zrfd.
         # zlib1g-dev: Maps' map builder (apps/maps/app.cmake). navit, maptool, xvfb, dbus: Maps' test of a real route.
-        # dosfstools and mtools: Car's car-live-test.sh checks the stick it serves.
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libsdl2-dev python3-pil pkgconf zlib1g-dev libvncserver-dev freerdp3-dev librtlsdr-dev navit maptool xvfb dbus-daemon dbus-bin dosfstools mtools
+        # dosfstools, mtools and fdisk (sfdisk): Car's car-live-test.sh checks the stick it serves; Car v2's car2-usb-test.sh builds one.
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libsdl2-dev python3-pil pkgconf zlib1g-dev libvncserver-dev freerdp3-dev librtlsdr-dev navit maptool xvfb dbus-daemon dbus-bin dosfstools mtools fdisk
       - name: Every changed app has a new version
         if: github.event_name == 'pull_request' && matrix.os == 'pinned'
         run: tools/check-versions.sh "origin/${{ github.base_ref }}"

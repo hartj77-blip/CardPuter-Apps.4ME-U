@@ -1,0 +1,95 @@
+#!/bin/bash
+# zeroos-car2-voice: Car v2's "Directions as text" (README.md). While it is
+# switched on in Car v2, listens to what the Cardputer plays and writes the
+# spoken directions in it (a navigation app on the phone, whose voice comes
+# with the phone's music) to $OUT, for Car v2's now playing card and for
+# the car stereo's screen in iPod mode.
+#
+# Run as the UI user by zeroos-car2-voice.service: the sound system is
+# theirs, and the recognizer needs no more. Where the sound comes from:
+#   - in Car v2's iPod mode, a copy of what goes to the car (zeroos-car2-usb
+#     passes it through "zeroos-car2-voice --tee" into $FIFO);
+#   - otherwise what the Cardputer's sound output plays (the headphone jack
+#     into the car's aux, or a Bluetooth car), recorded from it.
+#
+#   zeroos-car2-voice run     the service: follows the switch and the mode
+#   zeroos-car2-voice source  which of the two it would listen to now (tests)
+set -u
+DIR=${ZEROOS_CAR2_VOICE_RUN:-/run/zeroos-car2}
+OUT=$DIR/direction
+FIFO=$DIR/voice.fifo
+SETTING=${ZEROOS_CAR2_VOICE_SETTING:-$HOME/.config/zeroos/car2-directions}
+MODE_STATE=${ZEROOS_CAR_MODE_STATE:-/run/zeroos/car2-usb.mode}
+USB_STATE=${ZEROOS_CAR_STATE:-/run/zeroos/car2-usb.state}
+LIB=${ZEROOS_CAR2_VOICE_LIB:-/usr/lib/zeroos/car2-voice/libvosk.so}
+MODEL=${ZEROOS_CAR2_VOICE_MODEL:-/usr/share/zeroos/car2-voice/model}
+BIN=${ZEROOS_CAR2_VOICE_BIN:-/usr/lib/zeroos/car2-voice/listen}
+
+# Switched on in Car v2: the file says "on".
+wanted() { [ "$(head -c 8 "$SETTING" 2>/dev/null | tr -cd 'a-z')" = on ]; }
+
+# "ipod" while Car v2's iPod mode is on, else "output".
+source_now() {
+    if [ "$(cat "$MODE_STATE" 2>/dev/null)" = ipod ] && [ "$(head -c 5 "$USB_STATE" 2>/dev/null)" = ready ]; then
+        echo ipod
+    else
+        echo output
+    fi
+}
+
+# Listens to $1 until stopped. In its own process group, so stopping it
+# stops the recorder too.
+listen() {
+    if [ "$1" = ipod ]; then
+        [ -p "$FIFO" ] || { rm -f "$FIFO"; mkfifo -m 0600 "$FIFO"; }
+        exec "$BIN" --lib "$LIB" --model "$MODEL" --out "$OUT" --rate 44100 --channels 2 < "$FIFO"
+    fi
+    # The output's own sound, as it plays (PipeWire's monitor of the default
+    # output): 16 kHz mono, as the recognizer wants it.
+    pw-record -P '{ stream.capture.sink=true node.name=zeroos_car2_voice node.description="Car v2 directions" }' \
+        --rate 16000 --channels 1 --format s16 - |
+        "$BIN" --lib "$LIB" --model "$MODEL" --out "$OUT"
+}
+
+run() {
+    [ -x "$BIN" ] && [ -f "$LIB" ] && [ -d "$MODEL" ] || { echo "zeroos-car2-voice: the recognizer isn't installed" >&2; exit 1; }
+    mkdir -p "$DIR"
+    local pid="" on="" src
+    stop() {
+        [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null
+        [ -n "$pid" ] && wait "$pid" 2>/dev/null
+        pid=""
+        on=""
+    }
+    trap 'stop; exit 0' TERM INT
+    while :; do
+        if wanted; then
+            src=$(source_now)
+            if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+                pid=""
+                on=""
+                echo "zeroos-car2-voice: the listener stopped; starting again" >&2
+                sleep 5
+            fi
+            if [ "$src" != "$on" ]; then
+                stop
+                echo "zeroos-car2-voice: listening to the $( [ "$src" = ipod ] && echo "sound going to the car (iPod mode)" || echo "sound output")" >&2
+                setsid "$0" listen "$src" &
+                pid=$!
+                on=$src
+            fi
+        elif [ -n "$pid" ]; then
+            stop
+            rm -f "$OUT"
+            echo "zeroos-car2-voice: switched off" >&2
+        fi
+        sleep 2
+    done
+}
+
+case "${1:-run}" in
+    run) run ;;
+    listen) listen "${2:-output}" ;;
+    source) source_now ;;
+    *) echo "usage: zeroos-car2-voice [run|source]" >&2; exit 2 ;;
+esac

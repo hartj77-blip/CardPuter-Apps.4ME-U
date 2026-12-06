@@ -39,6 +39,11 @@ ExecStart=/usr/bin/python3 -OO /var/lib/ragnar/zeroos_ragnar.py
 # the sandboxed service user. These never fail the unit.
 ExecStartPost=+/usr/lib/zeroos/ragnar-firewall lock
 ExecStopPost=+/usr/lib/zeroos/ragnar-firewall clear
+# Low priority: the scans use spare CPU only, so the screen, music and
+# video stay smooth while it runs (the nmap and Python children inherit it).
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
 Restart=on-failure
 RestartSec=5
 

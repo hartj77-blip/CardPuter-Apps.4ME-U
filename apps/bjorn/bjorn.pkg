@@ -5,7 +5,7 @@
 # prepare.sh, which also drops in the mock display driver.
 NAME="Bjorn"
 SUMMARY="The original Bjorn: autonomous network recon with its web dashboard on :8000"
-APP_VERSION="1.0.4"
+APP_VERSION="1.0.5"
 # Debian's own packages for Bjorn's core, so apt resolves them with no pip. The
 # web UI is Python's own http.server (no Flask). Pillow (the rendered screen),
 # numpy, rich, pandas, netifaces, paramiko (SSH), pymysql, sqlalchemy,
@@ -33,5 +33,8 @@ payload() {
     install -D -m 0755 "$F/zeroos-bjorn-firewall" "$D/usr/lib/zeroos/bjorn-firewall"
     # Let ZeroShell (pi) start and stop the service without root (like Router).
     install -D -m 0644 "$F/91-zeroos-bjorn.rules" "$D/etc/polkit-1/rules.d/91-zeroos-bjorn.rules"
+    # Tells ZeroShell it works in the background: its icon in the status bar,
+    # and Close App in Alt + Tab stops it (ZeroOS 0.9.13 and later).
+    install -D -m 0644 "$F/background" "$D/usr/lib/zeroos/background/bjorn"
     install -D -m 0644 "$F/THIRD_PARTY.md" "$D/usr/share/doc/zeroos-app-bjorn/THIRD_PARTY.md"
 }

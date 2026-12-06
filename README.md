@@ -38,7 +38,7 @@ apps build on.
 
 ## A look at the apps
 
-Twenty-four of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+Twenty-five of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
 [try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
 taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
 numbers) is made up. [The apps](#the-apps) lists every one.
@@ -80,8 +80,11 @@ numbers) is made up. [The apps](#the-apps) lists every one.
 <td align="center"><a href="apps/mesh/README.md"><img src="docs/screens/mesh.png" width="300" alt="Mesh: Meshtastic chat over LoRa"></a><br><b>Mesh</b><br>Meshtastic chat over LoRa</td>
 </tr>
 <tr>
+<td align="center"><a href="apps/reticulum/README.md"><img src="docs/screens/reticulum.png" width="300" alt="Reticulum: Encrypted messages with Sideband, NomadNet and MeshChat users"></a><br><b>Reticulum</b><br>Encrypted messages with Sideband, NomadNet and MeshChat users</td>
 <td align="center"><a href="apps/grove/README.md"><img src="docs/screens/grove.png" width="300" alt="Grove: LED strips, and M5Stack's Scroll and Dual Button units"></a><br><b>Grove</b><br>LED strips, and M5Stack's Scroll and Dual Button units</td>
 <td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+</tr>
+<tr>
 <td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files or LauncherHub's"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files or LauncherHub's</td>
 </tr>
 </table>

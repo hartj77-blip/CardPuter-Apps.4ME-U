@@ -52,6 +52,12 @@ and on your **Tailscale** network if Remote is set up. It is **not** open to the
 rest of the local network until you choose **Allow network** — see
 [Who can reach it](#who-can-reach-it).
 
+Bjorn keeps scanning after you leave the app, until you turn it off. It runs at a
+low priority, so it only uses spare CPU and the screen, music and video stay smooth
+(scans take longer while something else is busy). On ZeroOS 0.9.14 and later, its
+icon shows in the status bar while it runs, and **Close App** in the Alt + Tab strip
+(hold Alt, Tab to Bjorn, **Del**) turns it off from anywhere.
+
 ## How headless works
 
 Bjorn is written for a Waveshare 2.13" e-Paper HAT, which the Cardputer Zero

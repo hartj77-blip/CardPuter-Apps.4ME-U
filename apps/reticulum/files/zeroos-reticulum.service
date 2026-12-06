@@ -10,9 +10,12 @@ ConditionPathExists=/usr/lib/zeroos/reticulum/zeroos_rnsd.py
 [Service]
 # The person using the Cardputer: the identity and messages are theirs.
 User=1000
-ExecCondition=/usr/bin/test -e %h/.local/share/zeroos/reticulum/on
+# Not %h: in a system unit that is root's home (/root), whatever User= says,
+# so the "on" file was never seen and the service never started. Look up
+# uid 1000's home instead ($$ is a literal $ for the shell).
+ExecCondition=/bin/sh -c 'test -e "$$(getent passwd 1000 | cut -d: -f6)/.local/share/zeroos/reticulum/on"'
 # As root: the Cap LoRa-1262's 5 V and antenna switch, if the cap is on.
-ExecStartPre=+/usr/lib/zeroos/reticulum/cap-power %h/.local/share/zeroos/reticulum/cap-on
+ExecStartPre=+/bin/sh -c 'exec /usr/lib/zeroos/reticulum/cap-power "$$(getent passwd 1000 | cut -d: -f6)/.local/share/zeroos/reticulum/cap-on"'
 ExecStart=/usr/bin/python3 /usr/lib/zeroos/reticulum/zeroos_rnsd.py
 RuntimeDirectory=zeroos-reticulum
 RuntimeDirectoryMode=0755

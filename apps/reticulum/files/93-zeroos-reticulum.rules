@@ -1,0 +1,13 @@
+// Reticulum (README.md): the Reticulum app (ZeroShell, as pi) starts, stops
+// and restarts zeroos-reticulum, and stops Mesh's meshtasticd when the Cap
+// LoRa-1262 moves to Reticulum. Installed with the Reticulum app.
+polkit.addRule(function(action, subject) {
+    if (subject.user != "pi" || action.id != "org.freedesktop.systemd1.manage-units") return;
+    var unit = action.lookup("unit"), verb = action.lookup("verb");
+    if (unit == "zeroos-reticulum.service" && ["start", "stop", "restart"].indexOf(verb) >= 0) {
+        return polkit.Result.YES;
+    }
+    if (unit == "meshtasticd.service" && verb == "stop") {
+        return polkit.Result.YES;
+    }
+});

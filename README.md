@@ -451,7 +451,7 @@ ones to know about for battery life.
 | Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
 | Car v2 | USB stick mode or iPod mode, until you turn it off | Enter on the row again in Car v2 |
 | Car v2 (always, once installed) | `zeroos-car2-wifi`, as Car's (it stands aside while Car's runs); and `zeroos-car2-voice`, which does nothing until Directions is on, then listens to what the Cardputer plays, at low priority | `sudo systemctl disable --now zeroos-car2-wifi zeroos-car2-voice`, or remove Car v2 (Directions off is enough for the second) |
-| Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off. At a low priority, so it only uses spare CPU. Its icon shows in the status bar while it runs (ZeroOS 0.9.14 and later) | **Turn off** in the app, or **Close App** in the Alt + Tab strip (Alt + Tab to it, **Del**) |
+| Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off. At a low priority, so it only uses spare CPU. Its icon shows in the status bar while it runs (ZeroOS 0.9.13 and later) | **Turn off** in the app, or **Close App** in the Alt + Tab strip (Alt + Tab to it, **Del**) |
 
 ## Troubleshooting
 

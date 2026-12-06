@@ -10,7 +10,12 @@
 #   - in Car v2's iPod mode, a copy of what goes to the car (zeroos-car2-usb
 #     passes it through "zeroos-car2-voice --tee" into $FIFO);
 #   - otherwise what the Cardputer's sound output plays (the headphone jack
-#     into the car's aux, or a Bluetooth car), recorded from it.
+#     into the car's aux, or a Bluetooth car), recorded from it. Only while
+#     something plays, or Bluetooth is on (a Bluetooth car's sound doesn't
+#     show in /proc/asound), and for $KEEP seconds after: a recording keeps
+#     PipeWire and WirePlumber running, and with them, while Bluetooth is
+#     off, nothing else would. The recording is passive, so it doesn't
+#     keep the sound device open itself.
 #
 #   zeroos-car2-voice run     the service: follows the switch and the mode
 #   zeroos-car2-voice source  which of the two it would listen to now (tests)
@@ -24,17 +29,54 @@ USB_STATE=${ZEROOS_CAR_STATE:-/run/zeroos/car2-usb.state}
 LIB=${ZEROOS_CAR2_VOICE_LIB:-/usr/lib/zeroos/car2-voice/libvosk.so}
 MODEL=${ZEROOS_CAR2_VOICE_MODEL:-/usr/share/zeroos/car2-voice/model}
 BIN=${ZEROOS_CAR2_VOICE_BIN:-/usr/lib/zeroos/car2-voice/listen}
+ASOUND=${ZEROOS_CAR2_VOICE_ASOUND:-/proc/asound}     # the tests' made-up ones
+RFKILL=${ZEROOS_CAR2_VOICE_RFKILL:-/sys/class/rfkill}
+KEEP=${ZEROOS_CAR2_VOICE_KEEP:-600}   # seconds without sound before the recording stops
+INTERVAL=2
+# Files are read with "read", not head or cat: this looks every 2 s, all day.
 
 # Switched on in Car v2: the file says "on".
-wanted() { [ "$(head -c 8 "$SETTING" 2>/dev/null | tr -cd 'a-z')" = on ]; }
+wanted() {
+    local v=""
+    read -r -n 8 v 2>/dev/null < "$SETTING"
+    [ "${v//[^a-z]/}" = on ]
+}
 
-# "ipod" while Car v2's iPod mode is on, else "output".
+# "ipod" while Car v2's iPod mode is on, else "output". Into $src.
+pick_source() {
+    local m="" u=""
+    read -r m 2>/dev/null < "$MODE_STATE"
+    read -r -n 5 u 2>/dev/null < "$USB_STATE"
+    if [ "$m" = ipod ] && [ "$u" = ready ]; then src=ipod; else src=output; fi
+}
 source_now() {
-    if [ "$(cat "$MODE_STATE" 2>/dev/null)" = ipod ] && [ "$(head -c 5 "$USB_STATE" 2>/dev/null)" = ready ]; then
-        echo ipod
-    else
-        echo output
-    fi
+    local src
+    pick_source
+    echo "$src"
+}
+
+# A sound device is playing: PipeWire opens one while anything makes a
+# sound, and lets go of it a few seconds after the last one.
+playing() {
+    local f st
+    for f in "$ASOUND"/card*/pcm*p/sub*/status; do
+        st=""
+        read -r st 2>/dev/null < "$f"
+        [ -n "$st" ] && [ "$st" != closed ] && return 0
+    done
+    return 1
+}
+
+# Bluetooth is switched on (not soft blocked), from /sys.
+bt_on() {
+    local r t s
+    for r in "$RFKILL"/rfkill*; do
+        t="" s=""
+        read -r t 2>/dev/null < "$r/type"
+        read -r s 2>/dev/null < "$r/soft"
+        [ "$t" = bluetooth ] && [ "$s" = 0 ] && return 0
+    done
+    return 1
 }
 
 # Listens to $1 until stopped. In its own process group, so stopping it
@@ -45,8 +87,9 @@ listen() {
         exec "$BIN" --lib "$LIB" --model "$MODEL" --out "$OUT" --rate 44100 --channels 2 < "$FIFO"
     fi
     # The output's own sound, as it plays (PipeWire's monitor of the default
-    # output): 16 kHz mono, as the recognizer wants it.
-    pw-record -P '{ stream.capture.sink=true node.name=zeroos_car2_voice node.description="Car v2 directions" }' \
+    # output): 16 kHz mono, as the recognizer wants it. Passive: when nothing
+    # else plays the output may sleep, and this hears nothing meanwhile.
+    pw-record -P '{ stream.capture.sink=true node.passive=true node.name=zeroos_car2_voice node.description="Car v2 directions" }' \
         --rate 16000 --channels 1 --format s16 - |
         "$BIN" --lib "$LIB" --model "$MODEL" --out "$OUT"
 }
@@ -54,7 +97,8 @@ listen() {
 run() {
     [ -x "$BIN" ] && [ -f "$LIB" ] && [ -d "$MODEL" ] || { echo "zeroos-car2-voice: the recognizer isn't installed" >&2; exit 1; }
     mkdir -p "$DIR"
-    local pid="" on="" src
+    local pid="" on="" src want
+    local heard=$((-KEEP))   # when there was last sound to hear ($SECONDS)
     stop() {
         [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null
         [ -n "$pid" ] && wait "$pid" 2>/dev/null
@@ -64,26 +108,37 @@ run() {
     trap 'stop; exit 0' TERM INT
     while :; do
         if wanted; then
-            src=$(source_now)
+            pick_source
+            # iPod mode's copy is only there while the car plays; the output
+            # is recorded while there is sound, and for $KEEP s after.
+            if [ "$src" = ipod ] || bt_on || playing; then heard=$SECONDS; fi
+            want=""
+            [ "$src" = ipod ] || [ $((SECONDS - heard)) -lt "$KEEP" ] && want=$src
             if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
                 pid=""
                 on=""
-                echo "zeroos-car2-voice: the listener stopped; starting again" >&2
-                sleep 5
+                if [ -n "$want" ]; then
+                    echo "zeroos-car2-voice: the listener stopped; starting again" >&2
+                    sleep 5
+                fi
             fi
-            if [ "$src" != "$on" ]; then
+            if [ "$want" != "$on" ]; then
                 stop
-                echo "zeroos-car2-voice: listening to the $( [ "$src" = ipod ] && echo "sound going to the car (iPod mode)" || echo "sound output")" >&2
-                setsid "$0" listen "$src" &
-                pid=$!
-                on=$src
+                if [ -n "$want" ]; then
+                    echo "zeroos-car2-voice: listening to the $( [ "$want" = ipod ] && echo "sound going to the car (iPod mode)" || echo "sound output")" >&2
+                    setsid "$0" listen "$want" &
+                    pid=$!
+                    on=$want
+                else
+                    echo "zeroos-car2-voice: nothing played for a while: not listening until something does" >&2
+                fi
             fi
         elif [ -n "$pid" ]; then
             stop
             rm -f "$OUT"
             echo "zeroos-car2-voice: switched off" >&2
         fi
-        sleep 2
+        sleep "$INTERVAL"
     done
 }
 

@@ -31,6 +31,7 @@ STUB
 # systemctl: the first Car app's watcher runs while $T/other exists.
 cat > "$T/bin/systemctl" <<STUB
 #!/bin/sh
+echo systemctl >> "$T/asked_systemd"
 [ -e "$T/other" ]
 STUB
 chmod +x "$T/bin/"*
@@ -113,6 +114,17 @@ check "playing: off" disabled
 check "the first Car app's watcher starts: what this did is undone" enabled
 set_ enabled disconnected playing; once
 check "...and while it runs, Wi-Fi is left to it" enabled
+rm -f "$T/other"
+
+# Running, with the first Car app's watcher running: systemd is asked once a
+# minute (here every 2 s), not every 5 s (here every 0.2 s).
+: > "$T/other"; : > "$T/asked_systemd"
+ZEROOS_CAR_WIFI_INTERVAL=0.2 ZEROOS_CAR_WIFI_ASIDE=2 "$W" run >/dev/null 2>&1 &
+run_pid=$!
+sleep 3
+kill "$run_pid" 2>/dev/null; wait "$run_pid" 2>/dev/null || true
+n=$(wc -l < "$T/asked_systemd")
+if [ "$n" -le 3 ]; then echo "ok   standing aside, systemd is asked seldom ($n times in 3 s)"; else echo "FAIL standing aside: systemd asked $n times in 3 s"; fails=$((fails + 1)); fi
 rm -f "$T/other"
 
 [ "$fails" = 0 ] && echo "car2-wifi-test: all passed" || exit 1

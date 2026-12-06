@@ -132,6 +132,33 @@ picks a result and **Enter** opens it. The address box (**G**) searches too when
 address: two or more words, or one word with no dot. Google only shows results to browsers with
 JavaScript: open `google.com` and press **V** for the full view to search with it.
 
+## Typing an address
+
+The address box (**G**) guesses website names, not words. Under what you type it shows up to three
+sites that finish it, and **Tab** types the bright one: `yo` offers `youtube.com`, `wiki` offers
+`wikipedia.org`, `ycomb` offers `news.ycombinator.com` (a name matches from the start of any of its
+parts). Your bookmarks come first, then the sites you visit most, then about 160 well-known sites
+built into the app. Type a slash (`github.com/me/`) and it offers whole pages from your bookmarks and
+history instead. **Tab** again swaps in the next one; **Backspace** straight after **Tab** puts back
+what you typed. Whatever you typed in front (`https://`, `www.`) stays in front.
+
+The parts of an address that are slow to type on a small keyboard have their own keys. They work
+anywhere in the box, and are in its menu too (**Tab** when no sites are showing):
+
+| Key | |
+| --- | --- |
+| Ctrl + H | `https://` in front; again: `http://`; again: neither |
+| Ctrl + W | `www.` in front of the name (again: take it away) |
+| Ctrl + C | `.com` |
+| Ctrl + O | `.org` |
+| Ctrl + N | `.net` |
+| Ctrl + E | The next ending: `.com`, `.org`, `.net`, `.co.uk`, `.io`, `.gov`, `.edu`, `.uk`, `.de`, `.ca`, `.com.au`, `.info`, `.tv`, `.me`, then round again |
+
+An ending key straight after another ending swaps it rather than adding a second one, so
+`google` then **Ctrl + C** then **Ctrl + O** is `google.org`. ZeroOS's own word suggestions (over the
+status bar) stay out of the address box, since they would offer words for a site's name; once you
+type a space it is a search, and they come back. The **S** search box keeps them.
+
 ## Forms
 
 In the page view, text boxes, password boxes, tick boxes, radio buttons, drop-down lists, file
@@ -193,7 +220,7 @@ the page view's; the full view's are in its section above.
 | Enter | Open the link, or use the form control |
 | Esc, Backspace | Back. While a page is loading: stop |
 | N | Forward |
-| G | Type an address (`example.com`, `owner/repo`, `~/Notes`, `/etc/os-release`) or words to search for |
+| G | Type an address (`example.com`, `owner/repo`, `~/Notes`, `/etc/os-release`) or words to search for. It suggests websites as you type, and has keys for `https://`, `www.` and `.com` (see Typing an address) |
 | S | Search the web |
 | V | The full view of this page (and back) |
 | T, W, O, 1 to 9 | Tabs: the list, close this one, open the link in a new one, go to that one |
@@ -250,6 +277,9 @@ shell_open_app("browser", "/home/pi/Documents/notes.md");
   window and talks to it over its DevTools pipe (JSON messages, read with `json.h`): it sends the
   keys and the pointer, and Chromium sends a picture of the page whenever it changes.
   `tests/full_test.cpp` drives a real Chromium when the machine has one.
+- `address.cpp` is the address box's helpers: which websites finish what is typed (bookmarks,
+  history, then a built-in list of well-known sites) and the edits its Ctrl keys make. No LVGL in it
+  either: `tests/address_test.cpp`.
 - `browser.cpp` is the screen. It draws only the lines on screen, so a long README uses a few
   dozen labels, not thousands.
 - Pages are fetched on a worker thread, pictures on a second one and each download on its own,

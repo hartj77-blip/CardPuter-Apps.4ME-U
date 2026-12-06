@@ -5,4 +5,4 @@
 # not a dependency, so the browser itself stays small.
 NAME="Browser"
 SUMMARY="Browse the web on the small screen: pages, pictures, forms, tabs, downloads, search and bookmarks; a full view for sites that need JavaScript"
-APP_VERSION="0.4.6"
+APP_VERSION="0.4.7"

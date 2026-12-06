@@ -15,7 +15,8 @@
 //   Up / Down, J / K  scroll a line      Fn Page Up / Down   a screen
 //   Left / Right   previous / next link or form control
 //   Enter          open the link, type in the box, tick the box, press the button
-//   Esc, Bksp      back      N  forward  G  type an address (or words to search)
+//   Esc, Bksp      back      N  forward  G  type an address (or words to search;
+//                  it suggests websites, and Ctrl H/W/C/O/N/E type https:// www. .com ...)
 //   S  search      C  contents (a List of the headings)   F  find on the page
 //   B  bookmark    L  history            I  pictures on / off
 //   R  reload      H  home (bookmarks)   V  full view / page view
@@ -51,6 +52,7 @@
 #include <sstream>
 #include <thread>
 
+#include "apps/browser/address.h"
 #include "apps/browser/full.h"
 #include "apps/browser/json.h"
 #include "apps/browser/net.h"
@@ -559,7 +561,7 @@ public:
     }
 
     bool on_key(uint32_t key) override {
-        if (input_) return false;   // typing
+        if (input_) return sites_ && site_key(key);   // typing
         if (picker_) return picker_list_.key(key);
         if (full_) return full_key(key);
         if (install_offer_ && (key == LV_KEY_ENTER || key == '\r')) {
@@ -2412,6 +2414,9 @@ private:
         lv_obj_t* in = input_;
         input_ = nullptr;
         input_ta_ = nullptr;
+        sites_ = nullptr;   // went with the box
+        site_list_.clear();
+        site_taken_ = false;
         lv_obj_delete_async(in);
         set_actions();
     }
@@ -2423,6 +2428,156 @@ private:
             std::string u = typed_url(v, home_dir());
             if (!u.empty()) go(u);
         }, cur);
+        address_box();
+    }
+
+    // ---- the address box's websites (address.h)
+    //
+    // Under the address, up to three websites that finish what is typed: the
+    // bookmarks, the sites visited and well-known ones. Tab types the bright
+    // one, Tab again swaps it for the next, Backspace straight after Tab
+    // takes it back. With none showing, the row lists the Ctrl keys that type
+    // https://, www. and the endings (they are in the Tab menu too).
+    //
+    // ZeroOS's word suggestions (its bar over the status bar) would offer
+    // words for a website's name, so they are off here (a LVGL flag the OS
+    // reads, kNoSuggestFlag in its ui/suggest_bar.h), until a space makes it
+    // a search: then they are words again.
+    static constexpr lv_obj_flag_t kNoWordsFlag = LV_OBJ_FLAG_USER_4;
+
+    void address_box() {
+        if (!input_ || !input_ta_) return;
+        site_bookmarks_.clear();
+        site_history_.clear();
+        for (auto& b : bookmarks_) site_bookmarks_.push_back(b.first);
+        for (auto& v : visited_) site_history_.push_back(v.first);
+        shell_set_actions({{"OK", 0, "Enter", nullptr},
+                           {"Cancel", 0, "Esc", nullptr},
+                           {"https:// (again: http://)", 'h', nullptr, [this] { site_edit(cycle_scheme(ta_text(), ta_cursor()), true); }},
+                           {"www.", 'w', nullptr, [this] { site_edit(toggle_www(ta_text(), ta_cursor()), true); }},
+                           {".com", 'c', nullptr, [this] { site_ending(".com"); }},
+                           {".org", 'o', nullptr, [this] { site_ending(".org"); }},
+                           {".net", 'n', nullptr, [this] { site_ending(".net"); }},
+                           {"Next ending (.co.uk, .io ...)", 'e', nullptr,
+                            [this] { site_ending(next_ending(ta_text(), ta_cursor())); }}});
+        lv_obj_update_layout(input_);
+        int below = 18 + int(lv_obj_get_height(input_ta_));
+        lv_obj_set_height(input_, lv_obj_get_height(input_) + 16);
+        sites_ = lv_obj_create(input_);
+        style_plain(sites_);
+        lv_obj_set_size(sites_, 280, 14);
+        lv_obj_align(sites_, LV_ALIGN_TOP_MID, 0, below + 2);
+        lv_obj_remove_flag(sites_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(sites_, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(sites_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(sites_, 7, 0);
+        site_chip_ = lv_obj_create(sites_);
+        style_plain(site_chip_);
+        lv_obj_set_size(site_chip_, LV_SIZE_CONTENT, 13);
+        lv_obj_set_style_pad_hor(site_chip_, 3, 0);
+        lv_obj_set_style_radius(site_chip_, 3, 0);
+        lv_obj_set_style_bg_color(site_chip_, c(kAccent), 0);
+        lv_obj_set_style_bg_opa(site_chip_, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(site_chip_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_center(label(site_chip_, "Tab", &zs_font_12, kOnAccent));
+        for (auto& l : site_labels_) l = label(sites_, "", &zs_font_12, kMuted);
+        lv_obj_add_event_cb(input_ta_, [](lv_event_t* e) {
+            auto* self = static_cast<BrowserApp*>(lv_event_get_user_data(e));
+            if (self->site_internal_ || !self->sites_) return;
+            self->site_taken_ = false;
+            self->refresh_sites();
+        }, LV_EVENT_VALUE_CHANGED, this);
+        refresh_sites();
+    }
+
+    std::string ta_text() const { return input_ta_ ? lv_textarea_get_text(input_ta_) : ""; }
+
+    // The cursor as a byte offset into ta_text() (LVGL counts characters).
+    size_t ta_cursor() const {
+        if (!input_ta_) return 0;
+        const char* t = lv_textarea_get_text(input_ta_);
+        uint32_t chars = lv_textarea_get_cursor_pos(input_ta_);
+        size_t i = 0;
+        while (t[i] && chars > 0) {
+            ++i;
+            while ((static_cast<unsigned char>(t[i]) & 0xC0) == 0x80) ++i;
+            --chars;
+        }
+        return i;
+    }
+
+    // Put `t` in the box. typed: as if typed (the websites follow it);
+    // otherwise Tab is putting a website there and the list stays.
+    void site_edit(const Typed& t, bool typed) {
+        if (!input_ta_) return;
+        site_internal_ = !typed;
+        lv_textarea_set_text(input_ta_, t.text.c_str());
+        uint32_t chars = 0;
+        for (size_t i = 0; i < t.cursor && i < t.text.size(); ++i)
+            if ((static_cast<unsigned char>(t.text[i]) & 0xC0) != 0x80) ++chars;
+        lv_textarea_set_cursor_pos(input_ta_, int32_t(chars));
+        site_internal_ = false;
+        if (typed) {
+            site_taken_ = false;
+            refresh_sites();
+        }
+    }
+
+    void site_ending(const std::string& ending) { site_edit(type_ending(ta_text(), ta_cursor(), ending), true); }
+
+    void refresh_sites() {
+        if (!sites_) return;
+        std::string text = ta_text();
+        // A space: it is a search, so ZeroOS's word suggestions are back.
+        if (text.find(' ') != std::string::npos) lv_obj_remove_flag(input_ta_, kNoWordsFlag);
+        else lv_obj_add_flag(input_ta_, kNoWordsFlag);
+        site_list_ = site_suggestions(text, site_bookmarks_, site_history_);
+        site_sel_ = 0;
+        render_sites();
+    }
+
+    void render_sites() {
+        if (!sites_) return;
+        bool any = !site_list_.empty();
+        if (any) lv_obj_remove_flag(site_chip_, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(site_chip_, LV_OBJ_FLAG_HIDDEN);
+        for (size_t i = 0; i < kMaxSites; ++i) {
+            lv_obj_t* l = site_labels_[i];
+            if (i < site_list_.size()) {
+                // A long one is cut short here (Tab types all of it); the row clips the rest.
+                std::string s = site_list_[i];
+                if (s.size() > 24) s = s.substr(0, 22) + "..";
+                lv_label_set_text(l, s.c_str());
+                lv_obj_set_style_text_color(l, c(int(i) == site_sel_ ? kText : kMuted), 0);
+                lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+            } else if (i == 0 && !any && ta_text().find(' ') == std::string::npos) {
+                lv_label_set_text(l, "Ctrl + H https://  W www.  C .com  E more");
+                lv_obj_set_style_text_color(l, c(kMuted), 0);
+                lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+    }
+
+    // A key while the address box is up, before the box types it.
+    bool site_key(uint32_t key) {
+        if (key == LV_KEY_NEXT && !site_list_.empty()) {   // Tab: type the bright one
+            if (!site_taken_) site_typed_ = ta_text();
+            std::string s = site_list_[site_sel_];
+            site_edit({s, s.size()}, false);
+            site_taken_ = true;
+            if (site_list_.size() == 1) site_list_.clear();   // nothing else: Tab is the menu again
+            else site_sel_ = (site_sel_ + 1) % int(site_list_.size());
+            render_sites();
+            return true;
+        }
+        if (key == LV_KEY_BACKSPACE && site_taken_) {   // straight after Tab: what was typed comes back
+            site_edit({site_typed_, site_typed_.size()}, true);
+            return true;
+        }
+        if (key != LV_KEY_NEXT) site_taken_ = false;
+        return false;
     }
 
     void ask_search() {
@@ -2565,6 +2720,14 @@ private:
     lv_obj_t* view_ = nullptr;
     lv_obj_t* input_ = nullptr;
     lv_obj_t* input_ta_ = nullptr;
+    lv_obj_t* sites_ = nullptr;   // the address box's websites (address_box())
+    lv_obj_t* site_chip_ = nullptr;
+    lv_obj_t* site_labels_[kMaxSites] = {};
+    std::vector<std::string> site_list_, site_bookmarks_, site_history_;
+    int site_sel_ = 0;            // the one Tab types next
+    bool site_taken_ = false;     // the text is one Tab typed (Backspace takes it back)
+    bool site_internal_ = false;  // Tab is changing the text: the list stays
+    std::string site_typed_;      // what was typed before Tab
     lv_obj_t* picker_ = nullptr;
     ListView picker_list_;
     Done done_;

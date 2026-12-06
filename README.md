@@ -38,7 +38,7 @@ apps build on.
 
 ## A look at the apps
 
-Twelve of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+Twenty-four of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
 [try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
 taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
 numbers) is made up. [The apps](#the-apps) lists every one.
@@ -47,25 +47,42 @@ numbers) is made up. [The apps](#the-apps) lists every one.
 <tr>
 <td align="center"><a href="apps/clock/README.md"><img src="docs/screens/clock.png" width="300" alt="Clock: Watch dial, stopwatch and timer"></a><br><b>Clock</b><br>Watch dial, stopwatch and timer</td>
 <td align="center"><a href="apps/files/README.md"><img src="docs/screens/files.png" width="300" alt="Files: Browse, copy and move files"></a><br><b>Files</b><br>Browse, copy and move files</td>
-<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+<td align="center"><a href="apps/notes/README.md"><img src="docs/screens/notes.png" width="300" alt="Notes: Plain-text notes that save as you type"></a><br><b>Notes</b><br>Plain-text notes that save as you type</td>
 </tr>
 <tr>
-<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
-<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/browser/README.md"><img src="docs/screens/browser.png" width="300" alt="Browser: The web as text, or in full with Chromium"></a><br><b>Browser</b><br>The web as text, or in full with Chromium</td>
+<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
 <td align="center"><a href="apps/compass/README.md"><img src="docs/screens/compass.png" width="300" alt="Compass: Compass and spirit level"></a><br><b>Compass</b><br>Compass and spirit level</td>
 </tr>
 <tr>
-<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
-<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
-<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
-</tr>
-<tr>
-<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
-<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
 <td align="center"><a href="apps/recorder/README.md"><img src="docs/screens/recorder.png" width="300" alt="Recorder: Voice notes from the microphone"></a><br><b>Recorder</b><br>Voice notes from the microphone</td>
 </tr>
 <tr>
+<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
 <td align="center"><a href="apps/car2/README.md"><img src="docs/screens/car2.png" width="300" alt="Car v2: Car, with spoken directions as text"></a><br><b>Car v2</b><br>Car, with spoken directions as text</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
+<td align="center"><a href="apps/desktop/README.md"><img src="docs/screens/desktop.png" width="300" alt="Remote Desktop: A PC or Mac over RDP or VNC"></a><br><b>Remote Desktop</b><br>A PC or Mac over RDP or VNC</td>
+<td align="center"><a href="apps/dock/README.md"><img src="docs/screens/dock.png" width="300" alt="Dock: The Raspberry Pi desktop on an HDMI monitor"></a><br><b>Dock</b><br>The Raspberry Pi desktop on an HDMI monitor</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/sync/README.md"><img src="docs/screens/sync.png" width="300" alt="Sync: Notes and recordings on your PC and phone, with Syncthing"></a><br><b>Sync</b><br>Notes and recordings on your PC and phone, with Syncthing</td>
+<td align="center"><a href="apps/tether/README.md"><img src="docs/screens/tether.png" width="300" alt="Tether: Online through your phone"></a><br><b>Tether</b><br>Online through your phone</td>
+<td align="center"><a href="apps/router/README.md"><img src="docs/screens/router.png" width="300" alt="Router: A laptop online through a Tailscale exit node"></a><br><b>Router</b><br>A laptop online through a Tailscale exit node</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
+<td align="center"><a href="apps/net/README.md"><img src="docs/screens/net.png" width="300" alt="Net Tools: Discover devices, scan ports, trace routes"></a><br><b>Net Tools</b><br>Discover devices, scan ports, trace routes</td>
+<td align="center"><a href="apps/mesh/README.md"><img src="docs/screens/mesh.png" width="300" alt="Mesh: Meshtastic chat over LoRa"></a><br><b>Mesh</b><br>Meshtastic chat over LoRa</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/grove/README.md"><img src="docs/screens/grove.png" width="300" alt="Grove: LED strips, and M5Stack's Scroll and Dual Button units"></a><br><b>Grove</b><br>LED strips, and M5Stack's Scroll and Dual Button units</td>
+<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files or LauncherHub's"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files or LauncherHub's</td>
 </tr>
 </table>
 

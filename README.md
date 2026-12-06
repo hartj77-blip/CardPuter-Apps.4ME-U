@@ -23,7 +23,7 @@ SHA-256 in the index before it's installed. [Security and what you are trusting]
 says exactly what you rely on, and [the credits](#licence-and-third-party-code) list every project the
 apps build on.
 
-- [Newest release of the apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest)
+- [Newest release of the apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest) ([beta apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta), for devices on the beta channel)
 - [Report a problem](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/issues)
 - [The OS repository](https://github.com/hartj77-blip/CardPuter-OS.4ME-U)
 - [Try every app in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) ([the emulator's repository](https://github.com/hartj77-blip/emu-cardputer-os.4me-u))
@@ -186,6 +186,7 @@ device, and adds it at the bottom. On a source, Tab then K moves it up, J down a
    - [The index](#the-index)
    - [App levels: staying compatible with ZeroOS](#app-levels-staying-compatible-with-zeroos)
    - [How a release is made](#how-a-release-is-made)
+   - [Beta first](#beta-first)
 9. [Security and what you are trusting](#security-and-what-you-are-trusting)
 10. [Testing](#testing)
 11. [Repository layout](#repository-layout)
@@ -232,7 +233,10 @@ version, pick **Update all** at the top of Apps, or press **Tab > U** (or **Ctrl
 brought, unless another app still needs it.
 
 Apps come from this repository's
-[newest release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest). The
+[newest release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest). A
+Cardputer on the beta channel (`sudo zeroos-update channel beta`) gets the
+[beta apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta) instead:
+changed apps reach it before everyone else ([Beta first](#beta-first)). The
 Apps app needs an internet connection; see
 [Getting online](https://github.com/hartj77-blip/CardPuter-OS.4ME-U#getting-online) in the OS's
 README.
@@ -669,7 +673,7 @@ In practice:
 
 | Situation | What happens |
 | --- | --- |
-| An app changes here | Merging publishes it. Devices see an update for that app only |
+| An app changes here | Merging publishes it to beta devices. Everyone else sees the update once it's promoted ([Beta first](#beta-first)) |
 | The OS raises the level on `main` | Within 3 hours the apps are built for the new level too. Nothing changes for devices yet |
 | That ZeroOS is released | Devices that update find the new builds waiting. **Update all** in Apps installs them |
 | An app no longer builds against OS `main` | CI here goes red on the "main" build. Fix the app before the OS is released |
@@ -690,16 +694,42 @@ pauses timed workflows after 60 days without a commit; running it by hand wakes 
    Cortex-A53, strip them, and pack them with `tools/build.sh`. Building on arm64 trixie rather
    than cross-compiling matters: Remote Desktop's viewer links Debian's VNC and RDP libraries, and RF
    Tools' radio daemon must link Debian's `librtlsdr.so.0`, not Ubuntu's.
-4. **Publish** (`tools/assemble.sh`): put every level's packages together, carry over the level
-   below from the previous release, write one index, check that every package it lists is there
-   and matches its checksum, and publish it as a new release, `apps-<date>-<run>`, marked latest.
-   The release notes list every app and its version. Publishing waits for an OK on the `release`
-   environment. Runs build side by side, but only one publishes at a time: a newer run replaces
-   an older one still waiting for its OK, and a run whose commit is older than the newest release
-   publishes nothing.
+4. **Publish to beta** (`tools/assemble.sh`): put every level's packages together, carry over the
+   level below from the previous beta release, write one index, check that every package it lists
+   is there and matches its checksum, and put it all in the release tagged `beta` (the tag moves
+   to the commit it was built from). The notes say what differs from the apps everyone has, then
+   list every app and its version. Publishing waits for an OK on the `release` environment. Runs
+   build side by side, but only one publishes at a time: a newer run replaces an older one still
+   waiting for its OK, and a run whose commit is older than the beta release publishes nothing.
+5. **Promote** (only when started by hand with *promote* ticked; nothing is built): check every
+   package in `beta` against its index, and copy them, unchanged and still signed, into a new
+   release `apps-<date>-<run>`, marked latest. That is the release every other device reads.
+   It waits for an OK on the `release` environment too.
 
-A release is triggered when a change under `apps/`, `tools/`, `CMakeLists.txt` or the OS pin
+A beta release is triggered when a change under `apps/`, `tools/`, `CMakeLists.txt` or the OS pin
 lands on `main`; every 3 hours if ZeroOS moved on; or by hand.
+
+### Beta first
+
+Apps reach everyone in two steps, so a broken app is caught on a test device first:
+
+1. **Beta.** Every change merged here is built and published to the
+   [`beta` release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta).
+   Only Cardputers switched to the beta channel read it:
+
+   ```sh
+   sudo zeroos-update channel beta     # beta ZeroOS and beta apps
+   sudo zeroos-update channel stable   # back to what everyone has
+   ```
+
+   (Needs ZeroOS with the beta channel; see the OS's
+   [Updates](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/UPDATE.md#beta-channel).)
+2. **Promote.** Once the beta apps work on a device: **Actions > Release > Run workflow**, tick
+   *promote*, and approve. What beta devices ran is copied as it is into a new release marked
+   latest, and every device sees the update.
+
+Before a ZeroOS release that raises the app level, promote the apps (once they're built for the
+new level), so that devices updating ZeroOS find their apps waiting.
 
 ## Security and what you are trusting
 

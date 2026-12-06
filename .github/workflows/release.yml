@@ -1,15 +1,20 @@
 name: Release
 
-# Publishes the apps: every package and zeroos-apps.index become this
-# repository's newest release, which is where the Apps app on a device looks
-# (README.md, "Compatibility").
+# Publishes the apps in two steps (README.md, "Beta first"):
 #
-# It runs by itself:
-#   - when a change to an app lands on main;
-#   - every 3 hours, and then only publishes if ZeroOS has a new release or
-#     a new app level (so the apps are rebuilt for it without anyone asking).
-# Or start it by hand: Actions tab > Release > Run workflow.
-# Nothing is published unless all of CI passes first.
+# 1. Beta: every package and zeroos-apps.index go into the release tagged
+#    "beta", which only devices on the beta channel read
+#    (zeroos-update channel beta). This runs by itself:
+#      - when a change to an app lands on main;
+#      - every 3 hours, and then only publishes if ZeroOS has a new release
+#        or a new app level (so the apps are rebuilt for it without anyone
+#        asking).
+#    Or start it by hand: Actions tab > Release > Run workflow.
+#    Nothing is published unless all of CI passes first.
+# 2. Promote: Run workflow with "promote" ticked copies what is in "beta",
+#    unchanged, into a new release apps-<date>-<run> marked latest, which is
+#    where every other device looks.
+# Both wait for an OK on the release environment.
 on:
   push:
     branches: [main]
@@ -17,6 +22,11 @@ on:
   schedule:
     - cron: '17 */3 * * *'
   workflow_dispatch:
+    inputs:
+      promote:
+        description: Promote the beta apps to everyone (no build)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +37,7 @@ permissions:
 jobs:
   levels:
     name: Which ZeroOS versions to build for
+    if: ${{ !inputs.promote }}
     runs-on: ubuntu-24.04
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
@@ -48,7 +59,10 @@ jobs:
           # The timed run only publishes when ZeroOS moved on.
           needed=1
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            have=$(gh release download --repo "$GITHUB_REPOSITORY" --pattern zeroos-apps.index -O - 2>/dev/null |
+            # What the beta release (or, before there was one, the newest) was built for.
+            from=beta
+            gh release view beta --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || from=
+            have=$(gh release download $from --repo "$GITHUB_REPOSITORY" --pattern zeroos-apps.index -O - 2>/dev/null |
                    sed -n 's/^# built-for //p' || true)
             [ "$have" = "$built_for" ] && needed=0
             echo "newest release was built for: ${have:-nothing}; now: $built_for"
@@ -130,8 +144,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # An older run that finishes after a newer one has published would
-          # otherwise put the older apps back as the latest release.
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .target_commitish 2>/dev/null || true)
+          # otherwise put the older apps back in the beta release. The tag
+          # "beta" is moved to the commit each beta release is built from.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/beta" --jq .object.sha 2>/dev/null ||
+                   gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .target_commitish 2>/dev/null || true)
           status=same
           # Only a commit can be compared; a branch name (older releases) is skipped.
           if [[ "$latest" =~ ^[0-9a-f]{40}$ ]]; then
@@ -147,9 +163,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The previous release, for the builds devices on the level below still need.
-          mkdir -p previous
-          gh release download --dir previous --pattern 'zeroos-app*' 2>/dev/null || echo "no previous release"
+          # The previous beta release (or the newest, before there was one),
+          # for the builds devices on the level below still need.
+          mkdir -p previous stable
+          gh release download beta --dir previous --pattern 'zeroos-app*' 2>/dev/null ||
+            gh release download --dir previous --pattern 'zeroos-app*' 2>/dev/null || echo "no previous release"
+          # What everyone has now, for the notes.
+          gh release download --dir stable --pattern zeroos-apps.index 2>/dev/null || echo "no stable release"
           # download-artifact unpacks a lone match straight into levels/, not
           # levels/level-N/, so with one level the folder is levels itself.
           dirs=(levels/level-*/)
@@ -167,18 +187,74 @@ jobs:
             https://raw.githubusercontent.com/hartj77-blip/CardPuter-OS.4ME-U/main/image/stage-zeroos/files/keys/zeroos-release.pem ||
             rm -f release-key.pem
           tools/sign-release.sh release-key.pem dist/zeroos-apps.index
-      - name: Publish
+      - name: Publish to beta
         if: steps.fresh.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # What differs from the apps everyone has first, then every app
+          # (tools/release-notes.py). stable/ is the newest release's index.
+          {
+            echo "Beta apps, for devices on the beta channel (zeroos-update channel beta)."
+            echo "Everyone else gets them when they are promoted: Actions > Release > Run workflow, promote."
+            echo
+            echo "Compared with the apps everyone has now:"
+            echo
+            python3 tools/release-notes.py dist/zeroos-apps.index stable/zeroos-apps.index
+          } > notes.md
+          cat notes.md
+          if gh release view beta >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/beta" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create beta --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Apps beta" --notes "Starting the beta channel."
+          fi
+          lists=(dist/zeroos-apps.index)
+          [ -f dist/zeroos-apps.index.sig ] && lists+=(dist/zeroos-apps.index.sig)
+          # The packages first, then the signed index that names them, so a
+          # device never reads an index whose package isn't there yet.
+          gh release upload beta dist/zeroos-app-*.deb --clobber
+          gh release upload beta "${lists[@]}" --clobber
+          # Then take away the packages no longer listed.
+          keep=$(cd dist && ls zeroos-app-*.deb zeroos-apps.index*)
+          gh release view beta --json assets --jq '.assets[].name' | while read -r a; do
+            grep -qxF "$a" <<< "$keep" || gh release delete-asset beta "$a" -y
+          done
+          gh release edit beta --prerelease --latest=false \
+            --title "Apps beta $(date -u +%Y-%m-%d) (#${{ github.run_number }})" --notes-file notes.md
+
+  promote:
+    name: Promote the beta apps to everyone
+    if: ${{ inputs.promote }}
+    runs-on: ubuntu-24.04
+    # What is in "beta" is what beta devices have been running: it is copied
+    # as it is (already signed), nothing is rebuilt. It reaches every device,
+    # so it waits for an OK on the release environment too.
+    environment: release
+    concurrency:
+      group: release-promote
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist stable
+          gh release download beta --dir dist --pattern 'zeroos-app*' ||
+            { echo "::error::There is no beta release to promote."; exit 1; }
+          gh release download --dir stable --pattern zeroos-apps.index 2>/dev/null || echo "no stable release"
+          if cmp -s dist/zeroos-apps.index stable/zeroos-apps.index; then
+            echo "::notice::Everyone already has the beta apps; nothing to promote."
+            exit 0
+          fi
+          # Every package the index names must be here and match it.
+          awk -F= '/^file=/ {f=$2} /^sha256=/ {print $2 "  dist/" f}' dist/zeroos-apps.index | sha256sum -c --quiet
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/beta" --jq .object.sha)
           tag="apps-$(date -u +%Y%m%d)-${{ github.run_number }}"
-          # What changed since the previous release first, then every app
-          # (tools/release-notes.py). previous/ is that release's files.
-          python3 tools/release-notes.py dist/zeroos-apps.index previous/zeroos-apps.index > notes.md
+          python3 tools/release-notes.py dist/zeroos-apps.index stable/zeroos-apps.index > notes.md
           cat notes.md
           sig=()
           [ -f dist/zeroos-apps.index.sig ] && sig=(dist/zeroos-apps.index.sig)
           gh release create "$tag" dist/zeroos-app-*.deb dist/zeroos-apps.index "${sig[@]}" \
-            --target "$GITHUB_SHA" --title "Apps $(date -u +%Y-%m-%d) (#${{ github.run_number }})" \
+            --target "$sha" --title "Apps $(date -u +%Y-%m-%d) (#${{ github.run_number }})" \
             --notes-file notes.md --latest

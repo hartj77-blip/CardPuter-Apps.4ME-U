@@ -1,0 +1,32 @@
+# Reticulum (README.md): zeroos-rnsd runs Reticulum and LXMF for the person
+# using the Cardputer and answers the Reticulum app on
+# /run/zeroos-reticulum/ctl.sock. Enabled at install, but it only starts
+# once the app has turned it on (the "on" file in their data folder).
+[Unit]
+Description=ZeroOS: Reticulum and LXMF messaging
+After=network.target
+ConditionPathExists=/usr/lib/zeroos/reticulum/zeroos_rnsd.py
+
+[Service]
+# The person using the Cardputer: the identity and messages are theirs.
+User=1000
+ExecCondition=/usr/bin/test -e %h/.local/share/zeroos/reticulum/on
+# As root: the Cap LoRa-1262's 5 V and antenna switch, if the cap is on.
+ExecStartPre=+/usr/lib/zeroos/reticulum/cap-power %h/.local/share/zeroos/reticulum/cap-on
+ExecStart=/usr/bin/python3 /usr/lib/zeroos/reticulum/zeroos_rnsd.py
+RuntimeDirectory=zeroos-reticulum
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=3
+# 75: a link or radio setting changed; start again with it.
+RestartForceExitStatus=75
+SuccessExitStatus=75
+Nice=5
+OOMScoreAdjust=200
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/home
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

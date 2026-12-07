@@ -5,26 +5,7 @@
 #include <fstream>
 #include <vector>
 
-// stb_image (public domain, third_party/stb_image.h), for PNG only: ZeroOS's
-// LVGL is built without an image decoder.
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_STATIC
-#define STBI_ONLY_PNG
-#define STBI_NO_STDIO
-#define STBI_NO_LINEAR
-#define STBI_NO_HDR
-#define STBI_MAX_DIMENSIONS 4096
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
-#endif
-#include "apps/games/third_party/stb_image.h"
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+#include "apps/games/image.h"
 
 namespace zs::games {
 namespace {
@@ -246,27 +227,17 @@ namespace zs::games {
 
 bool load_border_image(const std::string& path, BorderImage& out, std::string& error) {
     out = BorderImage{};
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        error = "Can't open " + path;
+    std::vector<uint8_t> file;
+    if (!read_bytes(path, file, size_t(32) << 20) || file.empty()) {
+        error = std::ifstream(path).good() ? "The border picture is empty or too big" : "Can't open " + path;
         return false;
     }
-    std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (file.empty() || file.size() > (size_t(32) << 20)) {
-        error = "The border picture is empty or too big";
-        return false;
-    }
-    int w = 0, h = 0, n = 0;
-    uint8_t* px = stbi_load_from_memory(file.data(), int(file.size()), &w, &h, &n, 4);
-    if (!px) {
-        const char* why = stbi_failure_reason();
-        error = std::string("Not a PNG this app can read") + (why ? std::string(" (") + why + ")" : "");
-        return false;
-    }
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    if (!decode_picture(file, w, h, rgba, error)) return false;
     out.w = w;
     out.h = h;
-    out.rgba.assign(px, px + size_t(w) * size_t(h) * 4);
-    stbi_image_free(px);
+    out.rgba = std::move(rgba);
 
     // The window: the see-through area around the middle, if the middle is see-through.
     auto clear = [&](int x, int y) { return out.rgba[(size_t(y) * size_t(w) + size_t(x)) * 4 + 3] < 128; };

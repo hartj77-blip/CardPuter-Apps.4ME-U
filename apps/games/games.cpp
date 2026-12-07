@@ -2,7 +2,9 @@
 // libretro emulator cores (the ones RetroArch uses). See docs/GAMES.md.
 //
 //   Library   a List: Enter a system; menu C Cores
-//   Games     a List: Enter play; menu C Cores, D Delete save
+//   Games     a List: Enter play; menu C Cores, D Delete save, G Get covers.
+//             With covers (cover.h), the focused game's box art shows on
+//             the right
 //   Cores     a List: Enter download (from libretro); menu D Remove (Del too)
 //   Playing   a Game screen: the game has the keys, and no soft-key bar.
 //             W A S D / arrows, K = A, J = B, I = X, U = Y, Q/E = L/R,
@@ -24,12 +26,15 @@
 #include <cctype>
 #include <cstdlib>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "apps/common.h"
 #include "apps/games/border.h"
+#include "apps/games/cover.h"
 #include "apps/games/emu.h"
+#include "apps/games/image.h"
 #include "apps/games/systems.h"
 #include "apps/kit/run.h"
 #include "apps/kit/ui.h"
@@ -67,8 +72,11 @@ public:
         load_settings();
         kit::make_dirs(games_dir());
         kit::make_dirs(borders_dir());
-        for (auto& s : systems())
-            if (!s.hidden) kit::make_dirs(games_dir() + "/" + s.folder);
+        for (auto& s : systems()) {
+            if (s.hidden) continue;
+            kit::make_dirs(games_dir() + "/" + s.folder);
+            kit::make_dirs(covers_dir(games_dir(), s.id));
+        }
         show_library();
         list_timer_ = lv_timer_create(on_list_timer, 30, this);
     }
@@ -90,6 +98,10 @@ public:
             }
             if (int p = emu_.pad().take_joined()) hint(fmt("Gamepad connected: player %d", p));
             watch_tv();
+        }
+        if (page_ == Page::Games) {
+            covers_tick();
+            if (cover_dirty_ && lv_tick_elaps(cover_moved_at_) >= 120) show_cover();
         }
         if (page_ == Page::Cores && dl_.started()) {
             std::vector<std::string> lines;
@@ -123,13 +135,14 @@ public:
         }
         bool used = list_.key(key);
         if (page_ == Page::Games || page_ == Page::Cores) set_actions();   // for the row now in focus
+        if (page_ == Page::Games) cover_moved();
         return used;
     }
 
     bool on_back() override {
         switch (page_) {
             case Page::Library: return false;
-            case Page::Games: show_library(); return true;
+            case Page::Games: stop_covers(true); show_library(); return true;
             case Page::Cores: dl_.reset(); show_library(); return true;
             case Page::Playing: return true;   // handled in on_key
         }
@@ -172,6 +185,9 @@ private:
         if (group) lv_group_remove_all_objs(group);
         rows_.clear();
         list_.reset();
+        cover_box_ = cover_img_ = cover_text_ = title_note_ = nullptr;
+        cover_shown_.clear();
+        cover_dirty_ = false;
     }
 
     // The soft-key bar and the Tab menu for the page (and the row in focus:
@@ -191,6 +207,9 @@ private:
             del.danger = true;
             del.confirm = "Delete the saves for " + game_title(row) + "?";
             a.push_back(del);
+            Action get{"Get covers", 'g', nullptr, [this] { start_covers(); }};
+            get.enabled = sys_ && !fetch_.active && !thumb_repos(sys_->id, "").empty();
+            a.push_back(get);
         } else if (page_ == Page::Cores) {
             const CoreDef* def = core_def(row);
             a.push_back({"Get", 0, "Enter", nullptr});
@@ -207,6 +226,7 @@ private:
     void show_library() {
         page_ = Page::Library;
         clear();
+        cover_cache_.clear();   // pictures added meanwhile show next time
         std::vector<const System*> have;
         for (auto& s : systems())
             if (!games_for(s).empty()) have.push_back(&s);
@@ -237,6 +257,9 @@ private:
     }
 
     // ---- The games for one system
+    // With covers: the list on the left, the focused game's cover on the right.
+    static constexpr int kCoverW = 108;
+
     void show_games(const System& s) {
         page_ = Page::Games;
         sys_ = &s;
@@ -244,10 +267,15 @@ private:
         std::string file;
         std::string core = core_for(s, &file);
         const CoreDef* def = core_def(file);
-        kit::title_row(root_, s.name, core.empty() ? "no core yet" : (def ? def->name : file.c_str()));
-        list_.build(root_, 0, 18, kScreenW, kBodyH - 18);
+        lv_obj_t* t = kit::title_row(root_, s.name, fetch_.active ? fetch_note()
+                                                    : core.empty() ? "no core yet"
+                                                    : (def ? def->name : file.c_str()));
+        title_note_ = lv_obj_get_child(root_, int32_t(lv_obj_get_index(t)) - 1);   // title_row's note
+        auto games = games_for(s);
+        bool covers = has_covers(s, games);
+        list_.build(root_, 0, 18, covers ? kScreenW - kCoverW - 8 : kScreenW, kBodyH - 18);
         int focus = 0;
-        for (auto& g : games_for(s)) {
+        for (auto& g : games) {
             int i = int(rows_.size());
             if (g == game_) focus = i;   // back from playing it
             list_.add(LV_SYMBOL_PLAY, game_title(g), "", [this, i] { picked(i); });
@@ -255,7 +283,236 @@ private:
         }
         list_.finish();
         list_.focus(focus);
+        if (covers) {
+            cover_box_ = lv_obj_create(root_);
+            look::style_panel(cover_box_);
+            lv_obj_remove_flag(cover_box_, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_pad_all(cover_box_, 0, 0);
+            lv_obj_set_style_border_width(cover_box_, 0, 0);
+            lv_obj_set_style_bg_color(cover_box_, lv_color_black(), 0);
+            lv_obj_set_pos(cover_box_, kScreenW - kCoverW - 4, 20);
+            lv_obj_set_size(cover_box_, kCoverW, kBodyH - 22);
+            cover_img_ = lv_image_create(cover_box_);
+            lv_obj_add_flag(cover_img_, LV_OBJ_FLAG_HIDDEN);
+            cover_text_ = label(cover_box_, "", &zs_font_12, kMuted);
+            lv_obj_set_width(cover_text_, kCoverW - 12);
+            lv_label_set_long_mode(cover_text_, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_align(cover_text_, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_center(cover_text_);
+            show_cover();
+        }
         set_actions();
+    }
+
+    // Does any of these games have a cover? (One look at the folder, not one a game.)
+    bool has_covers(const System& s, const std::vector<std::string>& games) {
+        std::set<std::string> have;
+        for (const std::string& f : kit::list_files(covers_dir(games_dir(), s.id))) {
+            size_t dot = f.find_last_of('.');
+            if (dot == std::string::npos || dot == 0) continue;
+            std::string ext = f.substr(dot + 1);
+            for (auto& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            if (ext == "png" || ext == "jpg" || ext == "jpeg") have.insert(f.substr(0, dot));
+        }
+        for (auto& g : games)
+            if (have.count(game_title(g))) return true;
+        return false;
+    }
+
+    // The focus moved: the cover follows once it stops (holding Down through
+    // a long list doesn't read every picture on the way).
+    void cover_moved() {
+        if (!cover_box_) return;
+        cover_dirty_ = true;
+        cover_moved_at_ = lv_tick_get();
+    }
+
+    void show_cover() {
+        cover_dirty_ = false;
+        if (!cover_box_ || !sys_) return;
+        int i = list_.focused();
+        std::string game = i >= 0 && size_t(i) < rows_.size() ? rows_[size_t(i)] : "";
+        if (game == cover_shown_) return;
+        cover_shown_ = game;
+        const Cover* cv = nullptr;
+        if (!game.empty()) {
+            for (auto& e : cover_cache_)
+                if (e.first == game) cv = &e.second;
+            if (!cv) {
+                Cover loaded;
+                std::string path = find_cover(covers_dir(games_dir(), sys_->id), game_title(game));
+                if (!path.empty()) load_cover(path, kCoverW, kBodyH - 22, loaded);
+                if (cover_cache_.size() >= 24) cover_cache_.erase(cover_cache_.begin());
+                cover_cache_.emplace_back(game, std::move(loaded));
+                cv = &cover_cache_.back().second;
+            }
+        }
+        if (!cv || cv->empty()) {
+            lv_obj_add_flag(cover_img_, LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(cover_text_, game.empty() ? "" : game_title(game).c_str());
+            lv_obj_center(cover_text_);
+            lv_obj_remove_flag(cover_text_, LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
+        cover_pix_ = cv->px;   // a copy: the cache may drop its own
+        cover_dsc_ = {};
+        cover_dsc_.header.magic = LV_IMAGE_HEADER_MAGIC;
+        cover_dsc_.header.cf = LV_COLOR_FORMAT_RGB565;
+        cover_dsc_.header.w = uint32_t(cv->w);
+        cover_dsc_.header.h = uint32_t(cv->h);
+        cover_dsc_.header.stride = uint32_t(cv->w * 2);
+        cover_dsc_.data = reinterpret_cast<const uint8_t*>(cover_pix_.data());
+        cover_dsc_.data_size = uint32_t(cover_pix_.size() * 2);
+        lv_image_cache_drop(&cover_dsc_);
+        lv_image_set_src(cover_img_, &cover_dsc_);
+        lv_obj_center(cover_img_);
+        lv_obj_remove_flag(cover_img_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(cover_text_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_invalidate(cover_box_);
+    }
+
+    // ---- Get covers: the missing ones, from libretro-thumbnails (cover.h),
+    // one game at a time, trying each name it may have there.
+    struct Fetch {
+        bool active = false;
+        const System* sys = nullptr;
+        std::vector<std::string> games;   // without a cover
+        size_t at = 0;                    // the game being looked for
+        std::vector<std::string> urls;    // its names to try
+        size_t url_at = 0;
+        int links = 0;                    // links followed for it
+        int found = 0;
+    };
+
+    std::string fetch_note() const {
+        return fmt("covers %d of %d", int(std::min(fetch_.at + 1, fetch_.games.size())), int(fetch_.games.size()));
+    }
+
+    std::string fetch_part() const { return covers_dir(games_dir(), fetch_.sys->id) + "/.download.part"; }
+
+    void start_covers() {
+        if (!sys_ || fetch_.active) return;
+        if (thumb_repos(sys_->id, "").empty()) {
+            shell_toast("No covers to get for these games");
+            return;
+        }
+        fetch_ = Fetch{};
+        fetch_.sys = sys_;
+        std::string dir = covers_dir(games_dir(), sys_->id);
+        for (auto& g : games_for(*sys_))
+            if (find_cover(dir, game_title(g)).empty()) fetch_.games.push_back(g);
+        if (fetch_.games.empty()) {
+            shell_toast("Every game here has a cover");
+            return;
+        }
+        if (!kit::simulated() && !kit::have("curl")) {
+            shell_toast("Get covers needs curl: sudo apt install curl");
+            return;
+        }
+        kit::make_dirs(dir);
+        fetch_.active = true;
+        begin_cover_game();
+        set_actions();
+    }
+
+    void begin_cover_game() {
+        if (fetch_.at >= fetch_.games.size()) {
+            finish_covers();
+            return;
+        }
+        fetch_.urls = cover_urls(fetch_.sys->id, fetch_.games[fetch_.at]);
+        fetch_.url_at = 0;
+        fetch_.links = 0;
+        if (title_note_) lv_label_set_text(title_note_, fetch_note().c_str());
+        try_cover_url();
+    }
+
+    void try_cover_url() {
+        if (fetch_.url_at >= fetch_.urls.size()) {   // not there under any name
+            ++fetch_.at;
+            begin_cover_game();
+            return;
+        }
+        std::remove(fetch_part().c_str());
+        kit::RunOpts o;
+        o.cwd = covers_dir(games_dir(), fetch_.sys->id);
+        // A picture, not code: still https only, from the fixed GitHub
+        // address, following no redirects, and no bigger than 16 MB.
+        cover_job_.start({"curl", "-fsS", "--proto", "=https", "--max-redirs", "0", "--max-time", "60",
+                          "--max-filesize", "16777216", "-o", fetch_part(), "--", fetch_.urls[fetch_.url_at]},
+                         std::move(o));
+    }
+
+    void covers_tick() {
+        if (!fetch_.active || !cover_job_.started()) return;
+        std::vector<std::string> lines;
+        cover_job_.drain(lines);
+        if (cover_job_.running()) return;
+        kit::Done done = cover_job_.status();
+        int code = cover_job_.exit_code();
+        cover_job_.reset();
+        if (done == kit::Done::Missing) {
+            stop_covers(false);
+            shell_toast("Get covers needs curl: sudo apt install curl");
+            return;
+        }
+        if (done == kit::Done::Failed && code != 22) {   // 22: the server said no (not there)
+            stop_covers(false);
+            shell_toast("Couldn't reach GitHub for covers: online?");
+            show_games(*sys_);
+            return;
+        }
+        std::vector<uint8_t> bytes;
+        if (done == kit::Done::Ok) read_bytes(fetch_part(), bytes, size_t(16) << 20);
+        const std::string& game = fetch_.games[fetch_.at];
+        if (is_png(bytes)) {
+            std::string to = cover_file(covers_dir(games_dir(), fetch_.sys->id), game_title(game));
+            if (std::rename(fetch_part().c_str(), to.c_str()) == 0) ++fetch_.found;
+            for (auto it = cover_cache_.begin(); it != cover_cache_.end(); ++it)
+                if (it->first == game) {
+                    cover_cache_.erase(it);
+                    break;
+                }
+            ++fetch_.at;
+            begin_cover_game();
+            return;
+        }
+        std::remove(fetch_part().c_str());
+        std::string link = thumb_link(bytes);
+        if (!link.empty() && fetch_.links < 2) {   // another name's picture: get that one
+            ++fetch_.links;
+            const std::string& url = fetch_.urls[fetch_.url_at];
+            fetch_.urls[fetch_.url_at] = url.substr(0, url.find_last_of('/') + 1) + url_escape(link);
+        } else {
+            ++fetch_.url_at;
+        }
+        try_cover_url();
+    }
+
+    void finish_covers() {
+        int found = fetch_.found, missed = int(fetch_.games.size()) - found;
+        stop_covers(false);
+        if (found == 0)
+            shell_toast("No covers found: libretro names games as No-Intro does (see the README)");
+        else if (missed == 0)
+            shell_toast(fmt("%d cover%s found", found, found == 1 ? "" : "s"));
+        else
+            shell_toast(fmt("%d cover%s found, %d not found", found, found == 1 ? "" : "s", missed));
+        if (page_ == Page::Games && sys_) {
+            int i = list_.focused();
+            if (i >= 0 && size_t(i) < rows_.size()) game_ = rows_[size_t(i)];   // keep the focus
+            show_games(*sys_);
+        }
+    }
+
+    // Stop getting covers (leaving the page, or playing a game).
+    void stop_covers(bool say) {
+        if (!fetch_.active) return;
+        cover_job_.reset();
+        if (fetch_.sys) std::remove(fetch_part().c_str());
+        bool had = fetch_.found > 0;
+        fetch_ = Fetch{};
+        if (say) shell_toast(had ? "Stopped getting covers (the ones found are kept)" : "Stopped getting covers");
     }
 
     // A game's battery save and save states (emu.cpp names them so).
@@ -297,6 +554,7 @@ private:
     }
 
     void show_cores() {
+        stop_covers(true);
         int keep = page_ == Page::Cores ? list_.focused() : -1;
         page_ = Page::Cores;
         clear();
@@ -397,6 +655,7 @@ private:
                 shell_toast("No core for this system yet: get one in Cores (menu)");
                 return;
             }
+            stop_covers(true);
             show_starting();
         } else if (page_ == Page::Cores) {
             const CoreDef* c = core_def(row);
@@ -925,6 +1184,17 @@ private:
 
     kit::Job dl_;
     std::string dl_name_;
+
+    // Covers (Games page)
+    lv_obj_t *cover_box_ = nullptr, *cover_img_ = nullptr, *cover_text_ = nullptr, *title_note_ = nullptr;
+    lv_image_dsc_t cover_dsc_{};
+    std::vector<uint16_t> cover_pix_;
+    std::vector<std::pair<std::string, Cover>> cover_cache_;   // game -> its cover (or none), oldest first
+    std::string cover_shown_;
+    bool cover_dirty_ = false;
+    uint32_t cover_moved_at_ = 0;
+    Fetch fetch_;
+    kit::Job cover_job_;
     std::vector<std::string> sim_downloaded_;
 };
 }  // namespace

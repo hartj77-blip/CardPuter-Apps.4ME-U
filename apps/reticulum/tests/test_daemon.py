@@ -35,6 +35,10 @@ class Node:
         s.update(settings or {})
         with open(os.path.join(self.data, "settings.json"), "w") as f:
             json.dump(s, f)
+        # Before its first announce a new address works out a stamp, which by
+        # default takes 2^25 hashes on average: seconds or minutes, by luck.
+        # Every run here makes new addresses, so these two ask for cheap ones.
+        extra = extra + ["[stamps]", "  destination_cost = 1", "  destination_value = 1"]
         self.env = dict(os.environ, ZEROOS_RNS_DATA=self.data, ZEROOS_RNS_SOCKET=self.sock,
                         ZEROOS_RNS_SHARE="no", ZEROOS_RNS_EXTRA="|".join(extra), HOME=self.dir)
         self.log = open(os.path.join(self.dir, "log"), "w")

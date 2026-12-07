@@ -10,6 +10,7 @@ go back to the home screen: open Terminal again and you're where you left off.
 | `exit` | Close this shell (the last one closes the terminal) |
 | Alt+N | A new window |
 | Alt+Left / Alt+Right | Previous / next window |
+| Fn + L (Page up) | Scroll back through what went off the top of the screen. Fn + M (Page down) comes back down; Esc or Q returns to the prompt. Needs ZeroOS 0.9.14 or newer |
 
 tmux's own keys (Ctrl+B, then a key) work as well. The bar along the bottom lists the windows.
 

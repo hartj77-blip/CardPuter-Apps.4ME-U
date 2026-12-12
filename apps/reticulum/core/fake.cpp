@@ -6,6 +6,7 @@
 #include <ctime>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "apps/reticulum/core/client.h"
@@ -21,11 +22,17 @@ struct FPeer {
     bool fav;
 };
 struct FMsg {
+    FMsg(std::string id_, std::string peer_, std::string text_, std::string state_, std::string note_,
+         std::string method_, bool out_, double at_, bool unread_, int rounds_ = 0)
+        : id(std::move(id_)), peer(std::move(peer_)), text(std::move(text_)), state(std::move(state_)),
+          note(std::move(note_)), method(std::move(method_)), out(out_), at(at_), unread(unread_), rounds(rounds_) {}
     std::string id, peer, text, state, note, method;
     bool out;
     double at;
     bool unread;
     int rounds = 0;      // ours: rounds until it's delivered
+    std::string extra;   // theirs: a picture, a file, a reaction, in words
+    bool verified = true;
 };
 
 std::string num(double v) {
@@ -53,6 +60,8 @@ public:
         m("a1", 0, false, "Are you on the ridge yet?", 3900, "received", false);
         m("a2", 0, true, "Nearly. The Cap reaches the hilltop node from here", 3700, "delivered", false);
         m("a3", 0, false, "Great, see you at the hut", 3500, "received", false);
+        m("a3p", 0, false, "", 3480, "received", false);
+        msgs_.back().extra = "Picture, 48 KB (not shown here)";
         m("a4", 0, true, "Leaving now", 300, "delivered", false);
         m("a5", 0, false, "Saved you a seat by the stove", 90, "received", true);
         m("b1", 2, false, "Testing the long link over the valley: 3 hops", 7200, "received", false);
@@ -60,6 +69,11 @@ public:
         m("c1", 3, true, "Battery check at 18:00?", 86000, "failed", false);
         msgs_.back().note = "No answer from them";
         msgs_.back().method = "";
+        // From an address whose announce hasn't been heard: its key isn't
+        // known, so its signature couldn't be checked.
+        msgs_.push_back({"d1", "71c3e9a2f5b8d04e6a1c7f3b9e2d5a80", "Hi! We met at the trailhead, this is Jo",
+                         "received", "", "propagation node", false, now - 1800, true});
+        msgs_.back().verified = false;
     }
 
     bool ask(const std::string& request, std::string& reply) override {
@@ -232,7 +246,7 @@ private:
             FPeer* p = find(m.peer);
             if (i) out += ",";
             out += "{\"peer\":" + json_quote(m.peer) + ",\"name\":" + json_quote(p ? p->name : "") + ",\"text\":" +
-                   json_quote(m.text) + ",\"at\":" + num(m.at) + ",\"out\":" + (m.out ? "1" : "0") + ",\"state\":" +
+                   json_quote(m.text.empty() ? m.extra : m.text) + ",\"at\":" + num(m.at) + ",\"out\":" + (m.out ? "1" : "0") + ",\"state\":" +
                    json_quote(m.state) + ",\"unread\":" + std::to_string(unread[m.peer]) + "}";
         }
         return out + "]}";
@@ -264,7 +278,8 @@ private:
                    ",\"text\":" + json_quote(m.text) + ",\"title\":\"\",\"at\":" + num(m.at) + ",\"state\":" +
                    json_quote(m.state) + ",\"note\":" + json_quote(m.note) + ",\"method\":" + json_quote(m.method) +
                    (m.out ? ",\"rssi\":null,\"snr\":null" : ",\"rssi\":-97,\"snr\":6.5") + ",\"unread\":" +
-                   (m.unread ? "1" : "0") + "}";
+                   (m.unread ? "1" : "0") + ",\"extra\":" + json_quote(m.extra) + ",\"verified\":" +
+                   (m.verified ? "1" : "0") + "}";
         }
         return out + "]}";
     }

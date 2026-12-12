@@ -76,6 +76,15 @@ RESTART_KEYS = {"auto", "hub_on", "hub", "cap", "usb", "usb_port", "freq", "bw",
 BANDWIDTHS = [7800, 10400, 15600, 20800, 31250, 41700, 62500, 125000, 250000, 500000]
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 LOOK_FOR_S = 120              # how long a message waits for an unknown address
+PROP_FRESH_S = 86400          # "auto" prefers propagation nodes heard this recently
+
+# LXMF fields (LXMF/LXMF.py) the app describes, and the ones that are for
+# the other program, not the person: a message with only those is dropped.
+F_TELEMETRY, F_TELEMETRY_STREAM, F_ICON, F_FILES, F_IMAGE, F_AUDIO = 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+F_COMMANDS, F_RESULTS, F_TICKET = 0x09, 0x0A, 0x0C
+F_REPLY_TO, F_REPLY_QUOTE, F_REACTION = 0x30, 0x31, 0x40
+NOT_FOR_PEOPLE = {F_ICON, F_COMMANDS, F_RESULTS, F_TICKET, F_TELEMETRY_STREAM}
+REACTION_TO, REACTION_CONTENT = 0x00, 0x01
 
 
 def hexh(b):
@@ -114,6 +123,74 @@ def valid(key, v):
     return None
 
 
+def size_text(n):
+    if n < 1024:
+        return "%d B" % n
+    if n < 1024 * 1024:
+        return "%d KB" % round(n / 1024)
+    return "%.1f MB" % (n / 1048576)
+
+
+def text_of(v):
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    return v if isinstance(v, str) else ""
+
+
+def short_quote(q):
+    q = " ".join(q.split())
+    return "\"%s\"" % (q[:40] + "..." if len(q) > 40 else q)
+
+
+def describe_fields(fields, quote=lambda lxm: "", has_text=False):
+    """What a message carries besides its text, in words, one thing a line:
+    the app can't show pictures, sound or files, but says they came.
+    quote(hash hex) gives the text of a message here, ours or theirs, for a
+    reaction or a reply. Sideband can put its location on every message:
+    that is only mentioned on one with no text. None when the message holds
+    only what is for the other program (a command, a ticket, its icon)."""
+    if not isinstance(fields, dict) or not fields:
+        return ""
+    lines = []
+    unknown = False
+    for key, v in fields.items():
+        try:
+            if key == F_IMAGE:
+                lines.append("Picture, %s (not shown here)" % size_text(len(v[1])))
+            elif key == F_AUDIO:
+                lines.append("Voice message, %s (not played here)" % size_text(len(v[1])))
+            elif key == F_FILES:
+                for f in v:
+                    lines.append("File %s, %s (not kept here)" % (text_of(f[0])[:40] or "?", size_text(len(f[1]))))
+            elif key == F_REACTION:
+                to = v.get(REACTION_TO)
+                q = quote(to.hex()) if isinstance(to, bytes) else ""
+                lines.append("Reacted %s" % (text_of(v.get(REACTION_CONTENT))[:16] or "?") +
+                             (" to " + short_quote(q) if q.strip() else ""))
+            elif key == F_REPLY_TO and F_REPLY_QUOTE not in fields:
+                q = quote(v.hex()) if isinstance(v, bytes) else ""
+                if q.strip():
+                    lines.insert(0, "Replying to " + short_quote(q))
+            elif key == F_REPLY_QUOTE:
+                q = text_of(v)
+                if q.strip():
+                    lines.insert(0, "Replying to " + short_quote(q))
+            elif key == F_TELEMETRY:
+                if not has_text:
+                    lines.append("Location or sensor readings (not shown here)")
+            elif key not in NOT_FOR_PEOPLE:
+                unknown = True
+        except (TypeError, IndexError, KeyError, AttributeError):
+            unknown = True
+    # A field this app doesn't know is only worth a word on a message with
+    # nothing else to read (a thread or renderer field rides on plain text).
+    if unknown and not lines and not has_text:
+        lines.append("Something this app can't show")
+    if not lines:
+        return None
+    return "\n".join(dict.fromkeys(lines))
+
+
 def find_rnode(port):
     """The USB RNode's serial port: the one set, or the first USB serial device."""
     if port:
@@ -126,6 +203,17 @@ def find_rnode(port):
         if os.path.exists(p):
             return p
     return None
+
+
+def pick_prop(props, now):
+    """The propagation node "auto" uses: the nearest heard in the last day
+    (an unknown distance counts as farthest), else the one heard last."""
+    if not props:
+        return None
+    fresh = [p for p in props if now - p["heard_at"] < PROP_FRESH_S]
+    if fresh:
+        return min(fresh, key=lambda p: (p["hops"] < 0, p["hops"], -p["heard_at"]))["hash"]
+    return max(props, key=lambda p: p["heard_at"])["hash"]
 
 
 class Daemon:
@@ -241,8 +329,7 @@ class Daemon:
         p = self.settings["prop"]
         h = None
         if p == "auto":
-            props = self.store.props()
-            h = props[0]["hash"] if props else None
+            h = pick_prop(self.store.props(), time.time())
         elif p != "off":
             h = p
         current = hexh(getattr(self.router, "outbound_propagation_node", None))
@@ -263,9 +350,12 @@ class Daemon:
                 every = self.settings["announce_every"] * 60
                 if every and now - self.announced_at > every:
                     self.announce()
-                if self.prop and now - last_sync_try > 3600:
+                if now - last_sync_try > 3600:
                     last_sync_try = now
-                    self.sync()
+                    if self.settings["prop"] == "auto":
+                        self.choose_prop()      # the nearest may have gone quiet
+                    if self.prop:
+                        self.sync()
                 self.watch_sync()
                 if self.settings["usb"] and not self.usb_port and find_rnode(self.settings["usb_port"]):
                     self.restart_soon("an RNode was plugged in")
@@ -313,12 +403,35 @@ class Daemon:
         if self.store.have_lxm(lxm):
             return
         peer = hexh(message.source_hash)
+        # LXMF passes on messages whose signature doesn't match the key of
+        # the address they claim to be from: anyone could have written them.
+        # Those go. One from an address whose key isn't known yet can't be
+        # checked: it's kept, marked, and we ask for their key.
+        verified = 1
+        if not message.signature_validated:
+            if message.unverified_reason == LXMF.LXMessage.SOURCE_UNKNOWN:
+                verified = 0
+                try:
+                    RNS.Transport.request_path(message.source_hash)
+                except Exception:
+                    pass
+            else:
+                RNS.log("zeroos-rnsd: dropped a message claiming to be from %s: its signature isn't theirs" % peer,
+                        RNS.LOG_WARNING)
+                return
+        text = message.content_as_string() or ""
+        title = message.title_as_string() or ""
+        extra = describe_fields(message.fields, self.store.text_of_lxm, bool(text.strip() or title.strip()))
+        if extra is None:
+            if not text.strip() and not title.strip():
+                return            # a command or ticket for the program, nothing to read
+            extra = ""
         method = {LXMF.LXMessage.OPPORTUNISTIC: "single packet", LXMF.LXMessage.DIRECT: "direct link",
                   LXMF.LXMessage.PROPAGATED: "propagation node", LXMF.LXMessage.PAPER: "paper"}.get(message.method, "")
         at = message.timestamp if message.timestamp and abs(message.timestamp - time.time()) < 86400 * 365 else time.time()
-        self.store.add({"id": secrets.token_hex(8), "peer": peer, "out": 0, "text": message.content_as_string() or "",
-                        "title": message.title_as_string() or "", "at": at, "state": "received",
-                        "method": method, "rssi": message.rssi, "snr": message.snr, "unread": 1, "lxm": lxm})
+        self.store.add({"id": secrets.token_hex(8), "peer": peer, "out": 0, "text": text, "title": title,
+                        "extra": extra, "verified": verified, "at": at, "state": "received", "method": method,
+                        "rssi": message.rssi, "snr": message.snr, "unread": 1, "lxm": lxm})
         with self.lock:
             self.revs["chats"] += 1
 

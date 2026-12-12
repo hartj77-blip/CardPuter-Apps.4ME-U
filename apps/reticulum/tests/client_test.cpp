@@ -86,9 +86,10 @@ void fake_tests() {
     CHECK(s.link("hub") && !s.link("hub")->on);
     CHECK(s.settings.sf == 8 && s.settings.freq == 867200000);
     std::vector<Chat> chats = c.chats();
-    CHECK(chats.size() == 3);
-    CHECK(c.total_unread() == 1);
+    CHECK(chats.size() == 4);
+    CHECK(c.total_unread() == 2);
     CHECK(chats[0].name == "Ada (Sideband)" && chats[0].unread == 1);
+    CHECK(chats[1].name.empty() && chats[1].unread == 1);   // Jo, not heard yet
     CHECK(c.peers().size() == 5);
     CHECK(c.peers()[0].fav);
     CHECK(c.props().size() == 1);
@@ -98,23 +99,30 @@ void fake_tests() {
     int before = c.rev_messages();
     c.watch_chat(ada);
     CHECK(c.rev_messages() > before);
-    CHECK(c.messages().size() == 5);
-    CHECK(c.messages()[4].unread && c.messages()[4].has_signal && c.messages()[4].rssi == -97);
+    CHECK(c.messages().size() == 6);
+    CHECK(c.messages()[5].unread && c.messages()[5].has_signal && c.messages()[5].rssi == -97);
+    // A picture: no text, what it was in words.
+    CHECK(c.messages()[3].text.empty() && c.messages()[3].extra == "Picture, 48 KB (not shown here)");
+    CHECK(c.messages()[2].extra.empty() && c.messages()[2].verified);
     c.read(ada);
     c.pump(true);
-    CHECK(c.total_unread() == 0);
+    CHECK(c.total_unread() == 1);
+    // Jo's address wasn't heard: the message couldn't be checked.
+    c.watch_chat(chats[1].peer);
+    CHECK(c.messages().size() == 1 && !c.messages()[0].verified);
+    c.watch_chat(ada);
 
     // Sending: on its way, then delivered, then a reply comes.
     c.send(ada, "On my way, \xc3\xbc" "ber the ridge");
     c.pump(true);
     std::vector<Message> m = c.messages();
-    CHECK(m.size() == 6 && m.back().out && m.back().state == "sending");
+    CHECK(m.size() == 7 && m.back().out && m.back().state == "sending");
     CHECK(m.back().text == "On my way, \xc3\xbc" "ber the ridge");
     for (int i = 0; i < 5; ++i) c.pump(true);
     m = c.messages();
-    CHECK(m.size() == 7);
-    CHECK(m[5].state == "delivered");
-    CHECK(m[6].text == "Got it! See you soon" && !m[6].out);
+    CHECK(m.size() == 8);
+    CHECK(m[6].state == "delivered");
+    CHECK(m[7].text == "Got it! See you soon" && !m[7].out);
 
     // Refusals come back as notices; settings that restart are counted.
     c.send(ada, "");

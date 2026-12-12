@@ -4,7 +4,8 @@
 # there. Installs the app with the real zeroos-apps and apt, then runs the
 # installed daemon (Debian's python3 and python3-cryptography, the Reticulum
 # and LXMF the package ships) as the home-screen user: two daemons hear each
-# other and swap messages (test_daemon.py). The installed Cap LoRa-1262 driver
+# other and swap messages (test_daemon.py), and messages coming in are kept,
+# described or dropped as they should be (test_receive.py). The installed Cap LoRa-1262 driver
 # is tried against the pretend radio (test_cap1262.py), and Debian's spidev
 # and gpiod must load. Then removes the app again.
 #
@@ -48,12 +49,17 @@ $L/cap-power /home/pi/.local/share/zeroos/reticulum/cap-on && ok "cap-power: not
 
 # The tests as pi, from a copy pi can read.
 T=$(mktemp -d)
-cp "$HERE/test_daemon.py" "$HERE/test_cap1262.py" "$T/"
+cp "$HERE/test_daemon.py" "$HERE/test_receive.py" "$HERE/test_cap1262.py" "$T/"
 chown -R pi: "$T"
 if runuser -u pi -- env HOME=/home/pi ZEROOS_RNS_CAP1262=$L/cap1262.py python3 -I "$T/test_cap1262.py" > /tmp/rns-cap.log 2>&1; then
     ok "the installed Cap LoRa-1262 driver"
 else
     bad "the Cap LoRa-1262 driver"; tail -30 /tmp/rns-cap.log | sed 's/^/     /'
+fi
+if runuser -u pi -- env HOME=/home/pi ZEROOS_RNS_DAEMON=$L/zeroos_rnsd.py python3 -I "$T/test_receive.py" > /tmp/rns-receive.log 2>&1; then
+    ok "the installed daemon keeps, describes and drops incoming messages"
+else
+    bad "incoming messages"; tail -40 /tmp/rns-receive.log | sed 's/^/     /'
 fi
 if runuser -u pi -- env HOME=/home/pi ZEROOS_RNS_DAEMON=$L/zeroos_rnsd.py python3 -I "$T/test_daemon.py" > /tmp/rns-daemon.log 2>&1; then
     ok "two installed daemons talk (Reticulum $(cd $L/vendor && python3 -c 'import RNS; print(RNS.__version__)' 2>/dev/null))"

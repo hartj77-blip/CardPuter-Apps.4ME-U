@@ -5,7 +5,7 @@
 # prepare.sh fetches at pinned versions: Debian doesn't package them.
 NAME="Reticulum"
 SUMMARY="Encrypted messages over Reticulum (LXMF): Wi-Fi, an internet hub, a USB RNode or the Cap LoRa-1262"
-APP_VERSION="1.0.1"
+APP_VERSION="1.0.2"
 HOMEPAGE="https://reticulum.network"
 # cryptography: Reticulum's keys; serial: a USB RNode; spidev and gpiod: the
 # Cap LoRa-1262; i2c-tools: the cap's antenna switch.

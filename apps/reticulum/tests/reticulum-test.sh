@@ -3,6 +3,9 @@
 #   test_cap1262.py  the Cap LoRa-1262 driver against a pretend SX1262: the
 #                    RNode framing and LoRa numbers, the chip's registers, two
 #                    interfaces talking through a shared pretend air
+#   test_receive.py  messages coming in: forged ones dropped, unknown senders
+#                    marked, pictures, files and reactions said in words, the
+#                    propagation node "auto" picks
 #   test_daemon.py   two zeroos-rnsd daemons joined by a TCP link, with the
 #                    real Reticulum and LXMF the package ships: announces,
 #                    messages both ways, the app's ops, a settings restart
@@ -31,5 +34,6 @@ sh -n "$ROOT/files/zeroos-reticulum-cap-power"
 
 cd "$ROOT/tests"
 "$PY" -I test_cap1262.py
+ZEROOS_RNS_VENDOR=$T/vendor "$PY" -I test_receive.py
 ZEROOS_RNS_VENDOR=$T/vendor "$PY" -I test_daemon.py
 echo "ok   reticulum daemon"

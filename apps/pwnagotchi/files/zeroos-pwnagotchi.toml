@@ -10,7 +10,7 @@ main.lang = "en"
 
 # The web face EinkView mirrors and the dashboard open from. Auth off: the
 # firewall (zeroos-pwnagotchi-firewall) keeps :8080 to loopback + Tailscale
-# until "Allow on this network", so there is no login to add here.
+# until "Allow network", so there is no login to add here.
 ui.web.enabled = true
 ui.web.address = "0.0.0.0"
 ui.web.auth = false
@@ -19,9 +19,18 @@ ui.web.port = 8080
 # No e-paper HAT on the Cardputer: the LCD shows the web face instead.
 ui.display.enabled = false
 
+# Pwnagotchi's own log/data RAM disks (zram + bind mounts over
+# /etc/pwnagotchi/log and /var/tmp/pwnagotchi) are for Raspberry Pi images on
+# SD cards; ZeroOS manages its own storage, so leave the folders on disk.
+fs.memory.enabled = false
+
 # Plugins that need accounts, the internet or extra packages, off so a first
 # run on the device doesn't fail on them. Turn them back on once the base hunt
 # works (see README).
 main.plugins.grid.enabled = false
 main.plugins.auto-update.enabled = false
 main.plugins.ohcapi.enabled = false
+# fix_services reloads brcmfmac (the Cardputer's built-in Wi-Fi) and can
+# reboot the device; auto_backup needs a backup_location set up first.
+main.plugins.fix_services.enabled = false
+main.plugins.auto_backup.enabled = false

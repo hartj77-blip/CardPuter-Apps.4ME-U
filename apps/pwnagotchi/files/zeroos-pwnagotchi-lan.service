@@ -1,4 +1,4 @@
-# "Allow on this network" in the Pwnagotchi app: open the dashboard (:8080) to the
+# "Allow network" in the Pwnagotchi app: open the dashboard (:8080) to the
 # network the Cardputer is on. Stopping it, or stopping Pwnagotchi, closes it again
 # so only this device and your tailnet can reach it. Runs as root (default) to
 # change the firewall.

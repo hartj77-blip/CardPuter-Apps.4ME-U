@@ -1,10 +1,11 @@
 NAME="Pwnagotchi"
 SUMMARY="Wi-Fi handshake hunter with a face (needs a monitor-mode USB adapter); web face on :8080"
 APP_VERSION="0.1.0"
-# What's in Debian. bettercap and pwngrid are NOT packaged at pwnagotchi-
-# compatible versions and are fetched in prepare.sh / installed separately;
-# see README "What's left".
-DEPENDS="python3, python3-flask, python3-pil, python3-numpy, python3-scapy, python3-toml, python3-dbus, python3-flask-cors, python3-requests, python3-yaml, iw, wireless-tools, iproute2, network-manager, nftables, rsync"
+# What's in Debian: the modules Pwnagotchi imports on its way to the web face
+# (prepare.sh points identity.py at python3-pycryptodome's Cryptodome name).
+# openssl makes the unit's key pair on first run (see the launch script).
+# bettercap and pwngrid are NOT packaged yet; see README "What's left".
+DEPENDS="python3, python3-flask, python3-flask-cors, python3-flaskext.wtf, python3-pil, python3-scapy, python3-toml, python3-tomlkit, python3-dbus, python3-requests, python3-yaml, python3-websockets, python3-pycryptodome, python3-file-read-backwards, python3-prctl, openssl, iw, wireless-tools, iproute2, network-manager, nftables, rsync"
 NEEDS="a monitor-mode USB Wi-Fi adapter, bettercap"
 STOP_ON_REMOVE="zeroos-pwnagotchi-lan.service pwnagotchi.service"
 payload() {
@@ -26,5 +27,8 @@ payload() {
     install -D -m 0644 "$F/zeroos-pwnagotchi.toml"        "$D/usr/share/zeroos/pwnagotchi/zeroos-pwnagotchi.toml"
     # Let ZeroShell (pi) start and stop the service without root (like Bjorn).
     install -D -m 0644 "$F/91-zeroos-pwnagotchi.rules"    "$D/etc/polkit-1/rules.d/91-zeroos-pwnagotchi.rules"
+    # Tells ZeroShell it works in the background: its icon in the status bar,
+    # and Close App in Alt + Tab stops it (ZeroOS 0.9.13 and later).
+    install -D -m 0644 "$F/background"                    "$D/usr/lib/zeroos/background/pwnagotchi"
     install -D -m 0644 "$F/THIRD_PARTY.md"                "$D/usr/share/doc/zeroos-app-pwnagotchi/THIRD_PARTY.md"
 }

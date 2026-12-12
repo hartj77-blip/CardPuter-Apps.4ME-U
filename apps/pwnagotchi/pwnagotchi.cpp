@@ -1,5 +1,5 @@
-// Pwnagotchi: the deep-reinforcement-learning Wi-Fi "tamagotchi"
-// (jayofelony/pwnagotchi) run on the Cardputer Zero. It hunts WPA handshakes
+// Pwnagotchi: the Wi-Fi "tamagotchi" (jayofelony/pwnagotchi, its noai
+// branch: no learning model, the same face and hunt) run on the Cardputer Zero. It hunts WPA handshakes
 // over the air, which needs a Wi-Fi interface in monitor mode. The Cardputer's
 // built-in radio (brcmfmac) can't do monitor mode, so Pwnagotchi here needs a
 // USB Wi-Fi adapter whose chipset supports monitor mode and injection
@@ -13,11 +13,11 @@
 // fetches.
 //
 //   No adapter -> asks for a monitor-mode USB Wi-Fi adapter
-//   Off        -> Turn on Pwnagotchi (asks first: it transmits)
+//   Off        -> Turn on (asks first: it transmits)
 //   Starting   -> the service is coming up
-//   Running    -> Show on screen (the face, on this device), Open dashboard,
-//                 Open on monitor (Dock), Allow on this network / Block,
-//                 Turn off Pwnagotchi.
+//   Running    -> Show on screen (the face, on this device), Dashboard,
+//                 On monitor (Dock), Allow network / Block network,
+//                 Turn off.
 //
 // Only use it on networks you own or are allowed to test. See README.md.
 #include "apps/common.h"
@@ -40,6 +40,10 @@ bool simulated() {
     if (s < 0) s = hal().system().simulated ? 1 : 0;
     return s == 1;
 }
+// systemctl on a real device; true on exit 0. Start and stop go in with
+// --no-block: systemctl then only queues the job and returns at once, and the
+// once-a-second poll() shows the result (waiting here held up the screen
+// until ZeroShell missed its watchdog, seen with Ragnar on a device).
 bool sysctl(const char* verb, const char* unit) {
     std::string cmd = std::string("systemctl ") + verb + " " + unit + " >/dev/null 2>&1";
     return std::system(cmd.c_str()) == 0;
@@ -117,7 +121,7 @@ private:
             starting_ = true;
             if (simulated()) {
                 sim_running_ = true;
-            } else if (!sysctl("start", "pwnagotchi.service")) {
+            } else if (!sysctl("start --no-block", "pwnagotchi.service")) {
                 starting_ = false;
                 shell_toast("Couldn't start. See journalctl -u pwnagotchi");
             }
@@ -128,7 +132,7 @@ private:
 
     void stop() {
         if (simulated()) { sim_running_ = false; sim_lan_ = false; }
-        else sysctl("stop", "pwnagotchi.service");
+        else sysctl("stop --no-block", "pwnagotchi.service");
         starting_ = false;
         shell_toast("Pwnagotchi off");
         dirty_ = true;
@@ -137,7 +141,7 @@ private:
     void set_lan(bool on) {
         if (simulated()) {
             sim_lan_ = on;
-        } else if (!sysctl(on ? "start" : "stop", "zeroos-pwnagotchi-lan.service")) {
+        } else if (!sysctl(on ? "start --no-block" : "stop --no-block", "zeroos-pwnagotchi-lan.service")) {
             shell_toast("Couldn't change it. Update ZeroOS and try again");
             return;
         }
@@ -254,7 +258,7 @@ private:
             const char* hint =
                 !st_.adapter  ? "Plug in a USB Wi-Fi adapter that does monitor mode (Atheros AR9271, MediaTek MT7612U...). The built-in radio can't. See the README."
                 : st_.failed  ? "It stopped soon after starting. Check journalctl -u pwnagotchi; bettercap or the adapter may be missing (see the README)."
-                : st_.running ? "The face is at http://localhost:8080, and on your Tailscale network. Allow on this network to reach it from other devices here."
+                : st_.running ? "The face is at http://localhost:8080, and on your Tailscale network. Allow network to reach it from other devices here."
                 : starting_   ? "Bringing up the service, bettercap and the web face..."
                               : "A Wi-Fi handshake hunter with a face. Turn it on, then watch it on the screen. Only on networks you own or may test.";
             lv_obj_t* h = label(panel, hint, &zs_font_12, kMuted);
@@ -266,18 +270,18 @@ private:
         if (!st_.adapter && !st_.running && !starting_) {
             list_.add(LV_SYMBOL_REFRESH, "Check again", "", [this] { dirty_ = true; });
         } else if (!st_.running && !starting_) {
-            list_.add(LV_SYMBOL_POWER, "Turn on Pwnagotchi", "", [this] { start(); });
+            list_.add(LV_SYMBOL_POWER, "Turn on", "", [this] { start(); });
         } else {
-            list_.add(LV_SYMBOL_POWER, "Turn off Pwnagotchi", "", [this] { stop(); });
+            list_.add(LV_SYMBOL_POWER, "Turn off", "", [this] { stop(); });
         }
         if (st_.running) {
             list_.add(LV_SYMBOL_EYE_OPEN, "Show on screen", "", [this] { enter_view(); });
-            list_.add(LV_SYMBOL_HOME, "Open dashboard", "", [this] { open_dashboard(); });
-            list_.add(LV_SYMBOL_IMAGE, "Open on monitor", "", [this] { open_on_monitor(); });
+            list_.add(LV_SYMBOL_HOME, "Dashboard", "", [this] { open_dashboard(); });
+            list_.add(LV_SYMBOL_IMAGE, "On monitor", "", [this] { open_on_monitor(); });
             if (st_.lan)
-                list_.add(LV_SYMBOL_CLOSE, "Block on network", "", [this] { set_lan(false); });
+                list_.add(LV_SYMBOL_CLOSE, "Block network", "", [this] { set_lan(false); });
             else
-                list_.add(LV_SYMBOL_WIFI, "Allow on this network", "", [this] { set_lan(true); });
+                list_.add(LV_SYMBOL_WIFI, "Allow network", "", [this] { set_lan(true); });
         }
         list_.finish();
     }

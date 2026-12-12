@@ -6,7 +6,7 @@
 #   lock    only this device (loopback) and your Tailscale network may reach
 #           :8080; everyone else is dropped. (Pwnagotchi start.)
 #   open    remove the block, so the network the Cardputer is on may reach it
-#           too. ("Allow on this network".)
+#           too. ("Allow network".)
 #   clear   remove the rule entirely. (Pwnagotchi stop.)
 #
 # A dedicated nftables table, so it never touches other rules. Best-effort:

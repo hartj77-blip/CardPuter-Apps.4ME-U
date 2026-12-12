@@ -63,7 +63,9 @@ struct Chat {
 
 struct Message {
     std::string id, peer, text, title, state, note, method;
+    std::string extra;        // what came besides the text, in words, a line each
     bool out = false, unread = false, has_signal = false;
+    bool verified = true;     // false: the sender's key wasn't known, so unchecked
     double at = 0, rssi = 0, snr = 0;
 };
 

@@ -168,6 +168,8 @@ class TwoDaemons(unittest.TestCase):
         self.assertEqual([m["text"] for m in got], ["Hello Bob, über LoRa"])
         self.assertEqual(got[0]["out"], 0)
         self.assertEqual(got[0]["unread"], 1)
+        self.assertEqual(got[0]["verified"], 1)   # Alice's announce was heard: her signature checked
+        self.assertEqual(got[0]["extra"], "")
         chats = self.bob.ask(op="chats")["chats"]
         self.assertEqual(chats[0]["peer"], alice)
         self.assertEqual(chats[0]["name"], "Alice")

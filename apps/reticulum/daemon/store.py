@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS messages (
     rssi REAL,
     snr REAL,
     unread INTEGER NOT NULL DEFAULT 0,
-    lxm TEXT NOT NULL DEFAULT ''   -- the LXMF message hash, to drop repeats
+    lxm TEXT NOT NULL DEFAULT '',  -- the LXMF message hash, to drop repeats
+    extra TEXT NOT NULL DEFAULT '',     -- what came besides the text, in words
+    verified INTEGER NOT NULL DEFAULT 1 -- 0: the sender's key wasn't known, so unchecked
 );
 CREATE INDEX IF NOT EXISTS messages_peer ON messages (peer, at);
 CREATE INDEX IF NOT EXISTS messages_lxm ON messages (lxm);
@@ -49,6 +51,11 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Columns added since the first version (app 1.0.2).
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}
+        for col, decl in (("extra", "TEXT NOT NULL DEFAULT ''"), ("verified", "INTEGER NOT NULL DEFAULT 1")):
+            if col not in have:
+                self.db.execute("ALTER TABLE messages ADD COLUMN %s %s" % (col, decl))
         self.db.commit()
 
     def close(self):
@@ -116,20 +123,30 @@ class Store:
 
     def props(self):
         with self.lock:
-            return [dict(r) for r in self.db.execute("SELECT * FROM props ORDER BY hops ASC, heard_at DESC")]
+            # Nearest first; an unknown distance (-1) counts as farthest.
+            return [dict(r) for r in self.db.execute(
+                "SELECT * FROM props ORDER BY hops < 0, hops ASC, heard_at DESC")]
 
     # ---- Messages
     def add(self, m):
-        keys = ["id", "peer", "out", "text", "title", "at", "state", "note", "method", "rssi", "snr", "unread", "lxm"]
+        keys = ["id", "peer", "out", "text", "title", "at", "state", "note", "method", "rssi", "snr", "unread", "lxm",
+                "extra", "verified"]
+        default = {"title": "", "note": "", "method": "", "lxm": "", "extra": "", "rssi": None, "snr": None, "verified": 1}
         with self.lock:
             self.db.execute("INSERT INTO messages (%s) VALUES (%s)" % (", ".join(keys), ", ".join("?" * len(keys))),
-                            [m.get(k, "" if k in ("title", "note", "method", "lxm") else None if k in ("rssi", "snr") else 0)
-                             for k in keys])
+                            [m.get(k, default.get(k, 0)) for k in keys])
             self.db.commit()
 
     def have_lxm(self, lxm):
         with self.lock:
             return self.db.execute("SELECT 1 FROM messages WHERE lxm = ?", (lxm,)).fetchone() is not None
+
+    def text_of_lxm(self, lxm):
+        """The text of the message with this LXMF hash, ours or theirs ("" if
+        it isn't here)."""
+        with self.lock:
+            r = self.db.execute("SELECT text, extra FROM messages WHERE lxm = ?", (lxm,)).fetchone()
+            return (r["text"] or r["extra"]) if r else ""
 
     def update(self, mid, **fields):
         if not fields:
@@ -152,7 +169,7 @@ class Store:
     def chats(self):
         with self.lock:
             rows = self.db.execute("""
-                SELECT m.peer AS peer, m.text AS text, m.at AS at, m.out AS out, m.state AS state,
+                SELECT m.peer AS peer, CASE WHEN m.text = '' THEN m.extra ELSE m.text END AS text, m.at AS at, m.out AS out, m.state AS state,
                        (SELECT COUNT(*) FROM messages u WHERE u.peer = m.peer AND u.unread = 1) AS unread,
                        COALESCE(p.name, '') AS name
                 FROM messages m LEFT JOIN peers p ON p.hash = m.peer

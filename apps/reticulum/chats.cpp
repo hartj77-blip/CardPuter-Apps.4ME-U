@@ -270,10 +270,21 @@ void ReticulumApp::fill_chat() {
         lv_obj_set_style_border_width(row, 0, 0);
         lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
         if (!m.title.empty()) label(row, one_line(m.title, 44).c_str(), &zs_font_12, kInfo);
-        std::string text = (m.out ? std::string("You") : them) + ": " + m.text + state_mark(m);
-        lv_obj_t* l = label(row, text.c_str(), &zs_font_12, m.out ? kMuted : kText);
+        // A picture, a file, a reaction... in words, under the text, or in
+        // its place when there is none.
+        const std::string who = (m.out ? std::string("You") : them) + ": ";
+        const bool words_only = m.text.empty() && !m.extra.empty();
+        std::string text = who + (words_only ? m.extra : m.text) + state_mark(m);
+        lv_obj_t* l = label(row, text.c_str(), &zs_font_12, words_only ? kInfo : m.out ? kMuted : kText);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(l, w);
+        if (!words_only && !m.extra.empty()) {
+            lv_obj_t* x = label(row, m.extra.c_str(), &zs_font_12, kInfo);
+            lv_label_set_long_mode(x, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(x, w);
+        }
+        if (!m.out && !m.verified)
+            label(row, LV_SYMBOL_WARNING " Unchecked: may not be from them", &zs_font_12, kWarn);
         if (m.out && m.state == "failed") {
             lv_obj_t* f = label(row, (std::string(LV_SYMBOL_WARNING " Not sent: ") + m.note).c_str(), &zs_font_12, kBad);
             lv_label_set_long_mode(f, LV_LABEL_LONG_WRAP);
@@ -359,7 +370,14 @@ void ReticulumApp::build_message_info() {
     t += std::string(m->out ? "To " : "From ") + peer_name(m->peer) + "\n";
     t += clock_text(now() + 86400, m->at) + "\n\n";
     if (!m->title.empty()) t += m->title + "\n";
-    t += m->text + "\n\n";
+    if (!m->text.empty()) t += m->text + "\n";
+    if (!m->extra.empty()) t += m->extra + "\n";
+    t += "\n";
+    if (!m->out) {
+        t += m->verified ? "Signed with their key: it's from them.\n"
+                         : "Not checked: their key wasn't known when it came, so it may not be from them. "
+                           "Anyone can put any address on a message; once they announce, new ones are checked.\n";
+    }
     if (m->out) {
         const char* s = m->state == "sending" ? "On its way"
                         : m->state == "sent" ? "Sent (no receipt comes this way)"

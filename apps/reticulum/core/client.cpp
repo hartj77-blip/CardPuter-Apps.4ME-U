@@ -331,6 +331,8 @@ void Client::round() {
             me.state = m["state"].str();
             me.note = m["note"].str();
             me.method = m["method"].str();
+            me.extra = m["extra"].str();
+            me.verified = m["verified"].integer(1) != 0;
             me.out = m["out"].integer() != 0;
             me.unread = m["unread"].integer() != 0;
             me.at = m["at"].num();

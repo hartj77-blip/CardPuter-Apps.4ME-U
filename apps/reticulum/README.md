@@ -20,6 +20,10 @@ What it does, in short:
   while the app is closed.
 - **Delivery marks** that say what really happened: on its way, sent, delivered (their device
   confirmed it), or not sent and why, with **Send again**.
+- **Every message checked** against the sender's key: one whose signature isn't theirs (forged) is
+  dropped, and one from someone whose key isn't known yet is marked **Unchecked**.
+- **Pictures, voice messages, files and reactions** from Sideband, MeshChat and others are named in the chat
+  ("Picture, 48 KB"), so nothing arrives as a blank message. The app can't show or play them.
 - **Peers**: everyone whose announce was heard, how far (direct or hops) and on which link;
   favourites, your own names for them, finding a path.
 - **Propagation nodes**: messages wait on one for you while you're away, and yours wait there for
@@ -66,8 +70,19 @@ A message to someone whose announce hasn't been heard waits: the app asks the ne
 every 15 seconds for two minutes. With a propagation node set, a message that can't be delivered
 directly is left there for them.
 
+Messages from them can carry a line in blue: what came besides the text, which the app names but
+can't show: a picture, a voice message or a file (with its size), their location, a reaction ("Reacted
+👍 to ...") or the message they're replying to. Messages for the other program only, such as
+Sideband asking for your location, aren't shown.
+
+Every message's signature is checked against the sender's key. One that doesn't match was written
+by someone else and is dropped (**Network**, **Log** says so). One from someone whose key isn't known
+yet (they haven't announced where you could hear) can't be checked: it's kept, with
+**Unchecked: may not be from them** in yellow, and the app asks the network for their key, so their
+next messages are checked.
+
 **Up** and **Down** (with nothing typed) pick a message, and **Enter** shows its details: when,
-which way it went, the signal it came with over LoRa. **Tab** in a chat has **About them** (I),
+which way it went, whether it was checked, the signal it came with over LoRa. **Tab** in a chat has **About them** (I),
 **Send again** (S, for one that wasn't sent), **Find them again** (F: ask for a new path) and
 **Delete this chat** (D, asks first).
 
@@ -90,7 +105,7 @@ them; their next announce doesn't change it), **Find a path** and **Forget** (yo
 | **Cap LoRa-1262** | On or off. **On the air** once the radio is going |
 | **USB RNode** | On or off. Uses the first USB serial device; it starts by itself when you plug one in |
 | **LoRa settings** | Frequency, bandwidth, spreading factor, coding rate and power, for the cap and a USB RNode |
-| **Propagation node** | **Auto** (the nearest one heard), **Off**, one you've heard, or an address |
+| **Propagation node** | **Auto** (the nearest one heard in the last day, or the last one heard if none), **Off**, one you've heard, or an address |
 | **Get messages from it** | Asks the propagation node for messages waiting for you. Done every hour by itself |
 | **Auto announce** | Every 30 minutes to once a day, or only when you ask. Every 3 hours from the start |
 | **Pass on others' traffic** | Makes the Cardputer a transport node, carrying traffic between other people's links. Off from the start: it costs battery and airtime |
@@ -156,7 +171,8 @@ Removing the app keeps them. Delete the folder to start again with a new address
 
 - **zeroos-rnsd** (`daemon/zeroos_rnsd.py`) runs Reticulum and an LXMF router as you
   (`files/zeroos-reticulum.service`, `User=1000`). It keeps every message and peer
-  (`daemon/store.py`), announces, syncs with the propagation node, restarts Reticulum when a link
+  (`daemon/store.py`), checks each message's signature and names what it carries besides text,
+  announces, syncs with the propagation node, restarts Reticulum when a link
   or radio setting changes (exit 75: systemd starts it again), and answers the app. The service is
   enabled at install but only starts once the app has turned Reticulum on (the `on` file in your
   data folder).
@@ -181,8 +197,9 @@ Removing the app keeps them. Delete the folder to start again with a new address
 
 ### In the simulator
 
-With no daemon, the app runs against `core/fake.cpp`: five made-up peers, three chats, the links
-and settings, and Ada, who answers what you send her.
+With no daemon, the app runs against `core/fake.cpp`: five made-up peers, four chats (one with a
+picture in it, one unchecked from someone not heard yet), the links and settings, and Ada, who
+answers what you send her.
 
 ## How it is tested
 
@@ -190,9 +207,10 @@ and settings, and Ada, who answers what you send her.
 | --- | --- |
 | `tests/client_test.cpp` (ctest) | The JSON reader against what Python writes (escapes, emoji, malformed input); the client against the pretend daemon: chats, peers, sending and delivery, settings and restarts, notices; and over a real Unix socket to a stand-in daemon that hangs up once |
 | `tests/test_cap1262.py` | The driver against a pretend SX1262: RNode's framing and reassembly, preamble, low data rate and airtime numbers, the registers set at start, power limits, CRC errors, a false preamble, and two interfaces swapping packets (one split in two) through a pretend air that only joins radios with the same settings |
+| `tests/test_receive.py` | Real LXMF messages, packed and unpacked as they come off the air, handed to the daemon: a forged one (signed by someone else, claiming another's address) is dropped; one from an unknown sender is kept and marked unchecked; pictures, voice, files, reactions and replies are named, and a command for the program is dropped; which propagation node **Auto** picks; an older database gains the new columns |
 | `tests/test_daemon.py` | Two real daemons, Alice and Bob, joined by TCP: they hear each other's announces, swap messages both ways with delivery confirmed, refuse bad requests, wait for an unknown address, keep favourites and names, and restart on a settings change (and with the cap on, load the driver and say there's no radio) |
-| `tests/reticulum-test.sh` | Runs the two above with the pinned Reticulum and LXMF, unpacked as the package does |
-| `tests/reticulum-live.sh` (CI, Debian trixie arm64) | Installs the package with the real apt, then runs both Python tests against the installed daemon and driver on Debian's own Python, as the home-screen user, and removes the package |
+| `tests/reticulum-test.sh` | Runs the three above with the pinned Reticulum and LXMF, unpacked as the package does |
+| `tests/reticulum-live.sh` (CI, Debian trixie arm64) | Installs the package with the real apt, then runs the three Python tests against the installed daemon and driver on Debian's own Python, as the home-screen user, and removes the package |
 
 ## To confirm on hardware
 

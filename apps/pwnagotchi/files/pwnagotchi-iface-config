@@ -1,0 +1,36 @@
+#!/bin/sh
+# ExecStartPre for pwnagotchi.service: pick the USB adapter and write it into
+# Pwnagotchi's config as main.iface. Fails (non-zero) if no adapter is attached,
+# so the service stops with a clear reason instead of hunting on a radio that
+# can't go to monitor mode.
+set -eu
+
+IFACE=$(/usr/lib/zeroos/pwnagotchi-iface) || {
+    echo "pwnagotchi: no monitor-mode USB Wi-Fi adapter found." >&2
+    echo "pwnagotchi: plug one in (Atheros AR9271, MediaTek MT7612U, ...); the built-in radio can't do monitor mode." >&2
+    exit 1
+}
+echo "pwnagotchi: adapter $IFACE, monitor interface ${IFACE}mon"
+
+CONF=/etc/pwnagotchi/config.toml
+mkdir -p "$(dirname "$CONF")" /etc/pwnagotchi/log
+# Seed it from the ZeroOS overlay on first run, before adding main.iface:
+# otherwise the file this writes would stop launch from seeding it.
+[ -f "$CONF" ] || cp /usr/lib/zeroos/pwnagotchi/zeroos-pwnagotchi.toml "$CONF"
+# Keep everything the user/ZeroOS set; replace only main.iface. Pwnagotchi
+# rewrites the file from dotted keys (main.iface = ...) into tables ([main]
+# iface = ...) on its first start, so edit it as TOML, not as lines.
+python3 - "$CONF" "$IFACE" <<'PY'
+import sys
+import tomlkit
+
+path, iface = sys.argv[1], sys.argv[2]
+with open(path) as fp:
+    doc = tomlkit.parse(fp.read())
+if "main" not in doc:
+    doc["main"] = tomlkit.table()
+doc["main"]["iface"] = iface + "mon"
+with open(path + ".tmp", "w") as fp:
+    fp.write(tomlkit.dumps(doc))
+PY
+mv "$CONF.tmp" "$CONF"

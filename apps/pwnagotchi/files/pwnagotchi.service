@@ -1,0 +1,39 @@
+# Pwnagotchi, headless on ZeroOS. Unlike Bjorn/Ragnar this is NOT a sandboxed
+# DynamicUser: putting a Wi-Fi adapter into monitor mode and driving bettercap
+# needs root and the net-admin capabilities, which is how pwnagotchi always
+# runs.
+#
+# It needs a monitor-mode USB Wi-Fi adapter (the built-in radio can't) and
+# bettercap running alongside (bettercap.service, see README "What's left").
+# The Pwnagotchi app turns this on and off; it is not started at boot.
+[Unit]
+Description=Pwnagotchi (Wi-Fi handshake hunter, web face on :8080)
+Documentation=https://pwnagotchi.org
+Wants=network-online.target
+After=network-online.target bettercap.service
+Requires=bettercap.service
+Conflicts=bjorn.service ragnar.service
+
+[Service]
+Type=simple
+# Find the plugged-in USB adapter and write it into the config as main.iface;
+# fail early (with a clear journal line) if none is attached.
+ExecStartPre=/usr/lib/zeroos/pwnagotchi-iface-config
+ExecStart=/usr/lib/zeroos/pwnagotchi/launch
+# Keep the dashboard off the LAN by default (loopback + Tailscale only) until
+# "Allow network" starts zeroos-pwnagotchi-lan.service.
+ExecStartPost=+/usr/lib/zeroos/pwnagotchi-firewall lock
+# On stop, drop the firewall rule and hand the adapter back to NetworkManager.
+ExecStopPost=+/usr/lib/zeroos/pwnagotchi-firewall clear
+ExecStopPost=+/usr/lib/zeroos/pwnagotchi-restore-iface
+# Low priority: it uses spare CPU only, so the screen, music and video stay
+# smooth while it runs (bettercap's own unit sets its priority itself).
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=10
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+# ZeroOS: this app works in the background (ZeroShell's ui/background.h). While
+# pwnagotchi.service runs, the status bar shows the app's icon, and Close App
+# (Del in the Alt + Tab strip) stops both units. The main unit first.
+pwnagotchi.service zeroos-pwnagotchi-lan.service

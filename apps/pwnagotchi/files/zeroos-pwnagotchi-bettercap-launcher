@@ -1,0 +1,18 @@
+#!/bin/sh
+# ExecStart for bettercap.service: put the USB adapter into monitor mode and
+# run bettercap with Pwnagotchi's caplet on it. Pwnagotchi drives bettercap's
+# REST API (127.0.0.1:8081) to do the actual hunting.
+set -eu
+
+mkdir -p /etc/pwnagotchi/log /etc/pwnagotchi/handshakes
+
+MON=$(/usr/lib/zeroos/pwnagotchi-monitor start) || {
+    echo "bettercap: no monitor-mode adapter; not starting" >&2
+    exit 1
+}
+# monitor prints the interface name on its last line.
+MON=$(printf '%s\n' "$MON" | tail -n 1)
+[ -n "$MON" ] || MON="$(/usr/lib/zeroos/pwnagotchi-iface)mon"
+
+echo "bettercap: hunting on $MON"
+exec /usr/bin/bettercap -no-colors -caplet pwnagotchi-auto -iface "$MON"

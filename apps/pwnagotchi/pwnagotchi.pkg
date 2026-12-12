@@ -1,0 +1,53 @@
+NAME="Pwnagotchi"
+SUMMARY="Wi-Fi handshake hunter with a face (needs a monitor-mode USB adapter); web face on :8080"
+APP_VERSION="0.2.0"
+# What's in Debian: the modules Pwnagotchi imports on its way to the web face
+# (prepare.sh points identity.py at python3-pycryptodome's Cryptodome name),
+# openssl for the unit's key pair, and the libraries bettercap and pwngrid link
+# (libpcap, libusb, libnl). bettercap and pwngrid themselves are Go binaries
+# built by prepare.sh and shipped in this package (see payload()).
+DEPENDS="python3, python3-flask, python3-flask-cors, python3-flaskext.wtf, python3-pil, python3-scapy, python3-toml, python3-tomlkit, python3-dbus, python3-requests, python3-yaml, python3-websockets, python3-pycryptodome, python3-file-read-backwards, python3-prctl, openssl, iw, wireless-tools, iproute2, network-manager, nftables, rsync, libpcap0.8, libusb-1.0-0, libnl-3-200, libnl-route-3-200"
+NEEDS="a monitor-mode USB Wi-Fi adapter"
+STOP_ON_REMOVE="zeroos-pwnagotchi-lan.service pwnagotchi.service bettercap.service pwngrid-peer.service"
+payload() {
+    # The vendored Pwnagotchi tree (prepare.sh fetched it and wrote the
+    # headless config and launch script under $WORK/pwnagotchi).
+    install -d "$D/usr/lib/zeroos/pwnagotchi"
+    cp -a "$WORK/pwnagotchi/." "$D/usr/lib/zeroos/pwnagotchi/"
+    find "$D/usr/lib/zeroos/pwnagotchi" -type d -exec chmod 0755 {} +
+    find "$D/usr/lib/zeroos/pwnagotchi" -type f -exec chmod 0644 {} +
+    chmod 0755 "$D/usr/lib/zeroos/pwnagotchi/launch"
+
+    install -D -m 0644 "$F/pwnagotchi.service"            "$D/etc/systemd/system/pwnagotchi.service"
+    install -D -m 0644 "$F/zeroos-pwnagotchi-lan.service" "$D/etc/systemd/system/zeroos-pwnagotchi-lan.service"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-firewall"    "$D/usr/lib/zeroos/pwnagotchi-firewall"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-iface"       "$D/usr/lib/zeroos/pwnagotchi-iface"
+    install -D -m 0755 "$F/pwnagotchi-iface-config"       "$D/usr/lib/zeroos/pwnagotchi-iface-config"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-restore-iface" "$D/usr/lib/zeroos/pwnagotchi-restore-iface"
+    # The ZeroOS config overlay (seeded on install, never clobbered after).
+    install -D -m 0644 "$F/zeroos-pwnagotchi.toml"        "$D/usr/share/zeroos/pwnagotchi/zeroos-pwnagotchi.toml"
+    # Let ZeroShell (pi) start and stop the service without root (like Bjorn).
+    install -D -m 0644 "$F/91-zeroos-pwnagotchi.rules"    "$D/etc/polkit-1/rules.d/91-zeroos-pwnagotchi.rules"
+    # Tells ZeroShell it works in the background: its icon in the status bar,
+    # and Close App in Alt + Tab stops it (ZeroOS 0.9.13 and later).
+    install -D -m 0644 "$F/background"                    "$D/usr/lib/zeroos/background/pwnagotchi"
+    # bettercap and pwngrid (Go binaries built by prepare.sh) and the caplets
+    # bettercap loads. One install of this package pulls the whole stack.
+    install -D -m 0755 "$WORK/bin/bettercap"             "$D/usr/bin/bettercap"
+    install -D -m 0755 "$WORK/bin/pwngrid"               "$D/usr/bin/pwngrid"
+    for cap in "$WORK"/caplets/*.cap; do
+        install -D -m 0644 "$cap" "$D/usr/share/bettercap/caplets/$(basename "$cap")"
+    done
+    # bettercap's service (pulled in by pwnagotchi.service) and its launcher,
+    # which puts the USB adapter into monitor mode first.
+    install -D -m 0644 "$F/bettercap.service"            "$D/etc/systemd/system/bettercap.service"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-bettercap-launcher" "$D/usr/lib/zeroos/pwnagotchi-bettercap-launcher"
+    install -D -m 0755 "$F/zeroos-pwnagotchi-monitor"    "$D/usr/lib/zeroos/pwnagotchi-monitor"
+    # pwngrid's service: installed, but not enabled and not required by
+    # pwnagotchi.service (the grid plugin is off; see zeroos-pwnagotchi.toml).
+    install -D -m 0644 "$F/pwngrid-peer.service"         "$D/etc/systemd/system/pwngrid-peer.service"
+    install -D -m 0644 "$F/THIRD_PARTY.md"                "$D/usr/share/doc/zeroos-app-pwnagotchi/THIRD_PARTY.md"
+    # The upstream licences for the vendored Go code.
+    install -D -m 0644 "$WORK/src/bettercap/LICENSE.md"  "$D/usr/share/doc/zeroos-app-pwnagotchi/bettercap-LICENSE.md"
+    install -D -m 0644 "$WORK/src/pwngrid/LICENSE.md"    "$D/usr/share/doc/zeroos-app-pwnagotchi/pwngrid-LICENSE.md"
+}

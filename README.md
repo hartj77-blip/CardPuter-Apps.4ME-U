@@ -6,7 +6,7 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 33 apps, from a clock to a software-defined radio, including a
+repository, one folder per app: 34 apps, from a clock to a software-defined radio, including a
 **Jellyfin client** for your own music, movies and shows and a **Tailscale and Headscale client**
 to reach your devices from anywhere (plus Battery, kept only for ZeroOS older than 0.9.1, where it
 isn't yet part of Settings). You install
@@ -38,7 +38,7 @@ apps build on.
 
 ## A look at the apps
 
-Twenty-five of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+Twenty-five of the 34, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
 [try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
 taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
 numbers) is made up. [The apps](#the-apps) lists every one.
@@ -369,6 +369,7 @@ the app. It all goes again when you remove the app.
 | [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic over LoRa, with no phone signal or internet: channel and private chats with delivery marks, replies and reactions, every message kept and searchable, nodes with traceroute (and, with Wi-Fi, nodes from across your region through Meshtastic's server), a map of who is where, channels shared and joined by QR code. Phones can use the radio at the same time | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
 | [Reticulum](apps/reticulum/README.md) | `reticulum` | Encrypted messages over Reticulum (LXMF), with anyone on Sideband, NomadNet or MeshChat: over your local network, an internet hub, the Cap LoRa-1262 (its own driver, on the air the same as an RNode) or a USB RNode, all at once. Delivery marks, peers heard with how far they are, propagation nodes that keep messages for you, your address as a QR code. Shares the cap with Mesh, one at a time | nothing for the local network or a hub; the Cap LoRa-1262 or a USB RNode for LoRa | Reticulum 1.6.2 and LXMF 1.3.2 (in the package), python3-cryptography, python3-serial, python3-spidev, python3-libgpiod |
 | [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port: 10 effects (rainbow, fire, police lights, colour wipe and more), any colour you mix, LEDs painted one by one, saved scenes, and timers to turn it off after a while or on and off every day. And M5Stack's Unit Scroll (a wheel: Up/Down or volume, push for Enter, its light shows the battery) and Unit Dual Button (Esc and Space) as keys in every app | an LED strip on the Grove port, a Unit Scroll (in the Cap LoRa-1262's Grove port or the Zero's), or a Unit Dual Button (the Zero's port) | its own LED service and controls service |
+| [Pwnagotchi](apps/pwnagotchi/README.md) | `pwnagotchi` | jayofelony's Pwnagotchi run headless: a character that hunts Wi-Fi handshakes, its face on the LCD and its web dashboard on port 8080. Bundles bettercap and pwngrid, so one install pulls the whole stack. **Not yet run on hardware** ([what's left](apps/pwnagotchi/README.md#whats-left)). Only on networks you own or may test | a USB Wi-Fi adapter that does monitor mode (Atheros AR9271, MediaTek MT7612U or MT7601U, Ralink RT2800) | bettercap and pwngrid (built in), python3, flask, scapy, pycryptodome, libpcap |
 | [RF Tools](apps/rf/README.md) | `rf` | Nine tools for a USB software-defined radio: Spectrum, Scanner, Sensors (433 MHz weather stations), Aircraft (ADS-B), APRS, FT8, Logbook, SDR Server and Station | an RTL-SDR dongle (RTL-SDR Blog V4 first) | rtl-sdr, rtl-433, multimon-ng, Hamlib, sox |
 
 Power the Cardputer off before you plug anything into the Grove or expansion port: neither is
@@ -453,6 +454,7 @@ ones to know about for battery life.
 | Car v2 | USB stick mode or iPod mode, until you turn it off | Enter on the row again in Car v2 |
 | Car v2 (always, once installed) | `zeroos-car2-wifi`, as Car's (it stands aside while Car's runs); and `zeroos-car2-voice`, which does nothing until Directions is on, then listens to what the Cardputer plays, at low priority | `sudo systemctl disable --now zeroos-car2-wifi zeroos-car2-voice`, or remove Car v2 (Directions off is enough for the second) |
 | Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off. At a low priority, so it only uses spare CPU. Its icon shows in the status bar while it runs (ZeroOS 0.9.13 and later) | **Turn off** in the app, or **Close App** in the Alt + Tab strip (Alt + Tab to it, **Del**) |
+| Pwnagotchi | The hunt (with your USB adapter in monitor mode) and its web dashboard on port 8080, until you turn it off. At a low priority; its icon shows in the status bar while it runs (ZeroOS 0.9.13 and later) | **Turn off** in the app, or **Close App** in the Alt + Tab strip (Alt + Tab to it, **Del**) |
 
 ## Troubleshooting
 
@@ -622,7 +624,7 @@ An app's optional `prepare.sh` runs before packing to fetch or build what `paylo
 IR Remote builds its code database from Flipper-IRDB, Remote fetches Tailscale's signing key,
 Mesh fetches Meshtastic's key and checks it against a pinned fingerprint, Maps builds its map,
 search index and house numbers from OpenStreetMap (three states' extracts, merged with osmium), Car and Car v2 build iPod mode's kernel driver and
-program, and Bjorn and Ragnar fetch their source at a pinned commit.
+program, and Bjorn, Ragnar and Pwnagotchi fetch their source at a pinned commit.
 
 A settings file that belongs to another package (Maps replaces gpsd's `/etc/default/gpsd`) goes in
 the package under `/usr/share/zeroos/app-overrides/<id>/`. Installing copies it into place and
@@ -952,7 +954,7 @@ place of the old one (AI was once called `zclaw`). The same folds one app into a
    | --- | --- |
    | 10 to 91 | Terminal 10, Remote 20, Remote Desktop 25, Sync 30, Files 40, Notes 50, Recorder 55, AI 60, Browser 65, Media 70, Jellyfin 72, Grove 75, DigiCam 80, Car 90, Car v2 91 |
    | 110 to 190 | Tether 110, Router 115, Pi-hole 118, IR Remote 120, Maps 135, Mesh 140, Compass 150, Battery 160, Clock 170, Dock 180, System 190 |
-   | 200 to 230 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230 |
+   | 200 to 232 | the OS's Settings 210, Update 220 and Apps 230; Net Tools 220, Bjorn 228, Ragnar 230, Pwnagotchi 232 |
    | 300 and up | Dev Tools 300 to 330, ESP Flasher 340, Libretro 400, RF Tools 500 |
 
 3. In `<id>.pkg`, set `NAME`, `SUMMARY` and `APP_VERSION="1.0.0"`, and `DEPENDS` for any Debian
@@ -1144,6 +1146,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [esptool](https://github.com/espressif/esptool) 4.7.0 by Espressif, from [PyPI](https://pypi.org/project/esptool/4.7.0/) (checked against its SHA-256), with its flasher stubs for every ESP32 chip | ESP Flasher writes, reads and erases boards with it, unchanged (`apps/flasher/prepare.sh`; only the `esptool` package is kept) | GPL-2.0-or-later (licence text in `/usr/share/doc/zeroos-app-flasher/`) |
 | [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
 | [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
+| [Pwnagotchi](https://github.com/jayofelony/pwnagotchi) 2.9.5.8 by evilsocket, jayofelony and contributors (commit `43fc990`, the `noai` branch) | Pwnagotchi, run headless with small changes so it runs on Debian's Python packages and never renames or reboots the device (`apps/pwnagotchi/prepare.sh`) | GPL-3.0. See [apps/pwnagotchi/files/THIRD_PARTY.md](apps/pwnagotchi/files/THIRD_PARTY.md) |
+| [bettercap](https://github.com/jayofelony/bettercap) (commit `16a9918`, the `pcapng` branch) and [pwngrid](https://github.com/jayofelony/pwngrid) (commit `913a03f`) by evilsocket and jayofelony, with the [Pwnagotchi caplets](https://github.com/jayofelony/caplets) (commit `3c90f78`) | Pwnagotchi's radio and peer-grid binaries. Built from source by `apps/pwnagotchi/prepare.sh` and shipped in the Pwnagotchi package; the caplets keep bettercap's API on loopback | GPL-3.0. See [apps/pwnagotchi/files/THIRD_PARTY.md](apps/pwnagotchi/files/THIRD_PARTY.md) |
 | [Reticulum](https://github.com/markqvist/Reticulum) 1.6.2 and [LXMF](https://github.com/markqvist/LXMF) 1.3.2 by Mark Qvist, from PyPI ([rns](https://pypi.org/project/rns/1.6.2/), [lxmf](https://pypi.org/project/lxmf/1.3.2/), each checked against its SHA-256) | Reticulum's daemon runs them, unchanged (`apps/reticulum/prepare.sh`) | Reticulum License: MIT-style, with two restrictions on use (licence texts in `/usr/share/doc/zeroos-app-reticulum/`) |
 | [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
 

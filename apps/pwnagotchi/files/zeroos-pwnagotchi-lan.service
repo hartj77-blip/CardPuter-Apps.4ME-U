@@ -1,0 +1,17 @@
+# "Allow network" in the Pwnagotchi app: open the dashboard (:8080) to the
+# network the Cardputer is on. Stopping it, or stopping Pwnagotchi, closes it again
+# so only this device and your tailnet can reach it. Runs as root (default) to
+# change the firewall.
+[Unit]
+Description=Pwnagotchi: allow the dashboard (:8080) from this network
+After=pwnagotchi.service
+BindsTo=pwnagotchi.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/zeroos/pwnagotchi-firewall open
+ExecStop=/usr/lib/zeroos/pwnagotchi-firewall lock
+
+[Install]
+WantedBy=pwnagotchi.service

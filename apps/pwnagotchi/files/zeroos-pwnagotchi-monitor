@@ -1,0 +1,49 @@
+#!/bin/sh
+# Create or tear down a monitor-mode interface on the USB Wi-Fi adapter.
+#
+# Pwnagotchi and bettercap both hunt on a monitor interface. The Cardputer's
+# built-in radio can't do monitor mode, so we make one on the plugged-in USB
+# adapter (found by pwnagotchi-iface) and name it "<adapter>mon". This is both
+# pwnagotchi's main.mon_start_cmd and the first thing the bettercap launcher
+# runs, so it must be safe to call twice.
+#
+#   zeroos-pwnagotchi-monitor [start|stop]   (default start)
+set -u
+
+BASE=$(/usr/lib/zeroos/pwnagotchi-iface 2>/dev/null) || {
+    echo "monitor: no USB Wi-Fi adapter" >&2
+    exit 1
+}
+MON="${BASE}mon"
+PHY=$(cat "/sys/class/net/$BASE/phy80211/name" 2>/dev/null || true)
+
+case "${1:-start}" in
+    start)
+        if [ -e "/sys/class/net/$MON" ]; then
+            ip link set "$MON" up 2>/dev/null || true
+            exit 0
+        fi
+        # Take the adapter away from NetworkManager, then add a monitor vif on
+        # its phy (keeps the managed one around; falls back to retyping it).
+        nmcli device set "$BASE" managed no 2>/dev/null || true
+        ip link set "$BASE" down 2>/dev/null || true
+        if [ -n "$PHY" ] && iw phy "$PHY" interface add "$MON" type monitor 2>/dev/null; then
+            :
+        else
+            iw dev "$BASE" set type monitor 2>/dev/null || {
+                echo "monitor: couldn't put $BASE into monitor mode" >&2
+                exit 1
+            }
+            MON="$BASE"
+        fi
+        ip link set "$MON" up 2>/dev/null || true
+        echo "$MON"
+        ;;
+    stop)
+        if [ -e "/sys/class/net/$MON" ] && [ "$MON" != "$BASE" ]; then
+            ip link set "$MON" down 2>/dev/null || true
+            iw dev "$MON" del 2>/dev/null || true
+        fi
+        ;;
+esac
+exit 0

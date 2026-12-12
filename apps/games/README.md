@@ -55,7 +55,7 @@ cores come from Debian with it. For the other consoles, open **Cores** from the 
 then **C**, or **Ctrl + C**) and press **Enter** on one to download it from libretro's nightly
 builds (buildbot.libretro.com, about 1 to 3 MB each). Downloaded cores go in `~/Games/cores`;
 **Remove** in the menu (**D**), or **Del**, removes one after asking. Removing the Libretro app keeps
-your games, saves and downloaded cores.
+your games, saves, covers and downloaded cores.
 
 **How safe is a downloaded core?** A core is a program that Libretro runs with your user's rights,
 so the download is kept narrow: https only, from the fixed address `buildbot.libretro.com`,
@@ -70,6 +70,36 @@ the safer choice where one exists.
 The library, a console's games and the cores are lists: type to find a row, or press its number
 (1 to 9). The bar along the bottom of the screen shows the keys. In a console's games, **Delete
 save** in the menu (**D**) deletes the focused game's battery save and save states, after asking.
+
+## Covers
+
+Once a console has covers, its list of games is narrower and the focused game's box art shows on
+the right. A game without one shows its name there instead.
+
+Covers live in `~/Games/covers/<console>/` (the folder names from the table above), named like the
+game file without its extension: `Metroid Fusion (USA).png` for `Metroid Fusion (USA).gba`. PNG
+or JPEG (`.png`, `.jpg`, `.jpeg`), any size up to 4096 x 4096; it's shrunk to fit and keeps its shape.
+
+**Get covers.** In a console's games, **Get covers** in the menu (**G**) downloads the missing
+ones from [libretro-thumbnails](https://github.com/libretro-thumbnails), the box art RetroArch
+shows. The top right counts the games as it goes (`covers 3 of 20`); leaving the page or starting
+a game stops it, and the covers found so far stay. A picture of your own is never replaced: only
+games with no cover are looked up.
+
+It finds a game by its file's name, so name your files as the
+[No-Intro](https://no-intro.org) (cartridges) and [Redump](http://redump.org) (discs) lists do,
+as most collections already are: `Tetris (World) (Rev 1).gb`, `Sonic The Hedgehog (USA, Europe).md`.
+For a name with no `(...)` tags it also tries the common regions (`Tetris (World)`,
+`Tetris (USA)`, `Tetris (USA, Europe)`, `Tetris (Europe)`, `Tetris (Japan)`), and for an `.m3u`
+its first disc. A Game Boy game is looked for with Game Boy Color art too, and the other way
+round. In a name, `&`, `*`, `/`, `:`, `` ` ``, `<`, `>`, `?`, `\` and `|` are each `_`, as in RetroArch. A game it can't find,
+put a picture in yourself.
+
+The downloads come over https from `raw.githubusercontent.com` (GitHub, where libretro keeps the
+thumbnails), following no redirects, at most 16 MB each, into your `~/Games/covers`. They are
+pictures, read by the app's own PNG reader, never run. GitHub's copy is used rather than libretro's
+own thumbnail server (`thumbnails.libretro.com`), which answered "not found" for every cover tried
+when this was made (2026-12-07).
 
 You can also copy any `<name>_libretro.so` built for arm64 into `~/Games/cores` yourself. Games
 uses a core it knows for a console (see the table above). A copy in `~/Games/cores` is used
@@ -237,7 +267,8 @@ This app is named after what it runs. It is ZeroOS's own frontend for
 | [mGBA](https://mgba.io) | Game Boy Advance core that comes with the app, Debian's `libretro-mgba` | MPL-2.0 |
 | Downloaded cores | [libretro's nightly builds](https://buildbot.libretro.com/nightly/linux/) | Each core's own licence, listed in its [core info file](https://github.com/libretro/libretro-core-info) |
 | Borders | Suggested from libretro's [overlay-borders](https://github.com/libretro/overlay-borders), not shipped | That repository's |
-| [stb_image.h](https://github.com/nothings/stb) | Reading PNG border pictures, vendored ([third_party](third_party/README.md)) | Public domain or MIT |
+| [stb_image.h](https://github.com/nothings/stb) | Reading PNG and JPEG border pictures and covers, vendored ([third_party](third_party/README.md)) | Public domain or MIT |
+| Covers | Downloaded when you ask from [libretro-thumbnails](https://github.com/libretro-thumbnails) (the RetroArch box art collection), not shipped. Game names as [No-Intro](https://no-intro.org) and [Redump](http://redump.org) give them | The box art belongs to its publishers; libretro-thumbnails collects it for use in frontends |
 
 The app loads each core from its own file at run time (`dlopen`) and contains none of their code. RetroArch is
 libretro's own frontend; see [Why not RetroArch itself?](#why-not-retroarch-itself).

@@ -115,6 +115,30 @@ int main() {
     is("any piece size gives the same", through(tone(1000, 0.5), 7) == through(tone(1000, 0.5), 4410) ? "yes" : "no",
        "yes");
 
+    // When the recognizer is loaded (Wake): pieces of 0.1 s, as the listener
+    // feeds them; 3 loud ones in a row needed, over a loudness of 250.
+    {
+        std::vector<short> quiet(1600, 0), loud(1600);
+        for (size_t i = 0; i < loud.size(); ++i) loud[i] = short(i % 2 ? 2000 : -2000);
+        auto wakes = [&](std::initializer_list<int> pieces) {   // 1 loud, 0 quiet
+            Wake w(3, 250);
+            std::string got;
+            for (int p : pieces) got += w.feed((p ? loud : quiet).data(), 1600) ? "W" : ".";
+            return got;
+        };
+        is("silence doesn't load it", wakes({0, 0, 0, 0, 0}), ".....");
+        is("a click (one piece) doesn't", wakes({0, 1, 0, 0, 0}), ".....");
+        is("a beep (two pieces) doesn't", wakes({1, 1, 0, 0, 0}), ".....");
+        is("sound that keeps on does, at its third piece", wakes({0, 1, 1, 1, 1}), "...WW");
+        is("a gap starts the count again", wakes({1, 1, 0, 1, 1, 1}), ".....W");
+        Wake w(3, 250);
+        w.feed(quiet.data(), 1600);
+        for (int i = 0; i < 3; ++i) w.feed(loud.data(), 1600);
+        is("what woke it is kept, to be heard first", std::to_string(w.kept().size()), "4800");
+        w.reset();
+        is("and let go of after", std::to_string(w.kept().size()), "0");
+    }
+
     if (fails) return 1;
     std::printf("car2-directions-test: all passed\n");
     return 0;

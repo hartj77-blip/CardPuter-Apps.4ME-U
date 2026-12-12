@@ -14,7 +14,8 @@
 // Cardputer, and a short one for a car stereo's screen, a line each.
 //
 // The recognizer takes about 130 MB, so it is only loaded while there is
-// sound, and let go after --forget-after seconds without any (300). Loading
+// sound (kWakeAfter pieces of it in a row: a click or a beep doesn't count),
+// and let go after --forget-after seconds without any (300). Loading
 // takes a few seconds; the sound meanwhile waits in the pipe (made big
 // enough for 30 s) and is heard after, so the direction that woke it isn't
 // lost. Otherwise, if the Cardputer can't keep up, the sound waiting is
@@ -48,6 +49,7 @@ using Clock = std::chrono::steady_clock;
 constexpr int kRate = 16000;                  // what the recognizer hears
 constexpr size_t kChunk = kRate / 10;         // 0.1 s of it, in samples
 constexpr int kLoud = 250;                    // root mean square above which there is sound
+constexpr int kWakeAfter = 3;                 // loud pieces in a row (0.3 s) that load the recognizer
 constexpr int kBehind = 3;                    // seconds waiting: skip them
 constexpr int kCatchUp = 20;                  // ... but just after loading, this many
 constexpr int kCaughtUp = 1;                  // under this many: caught up
@@ -282,11 +284,13 @@ int main(int argc, char** argv) {
     fcntl(0, F_SETPIPE_SZ, 1 << 20);   // seconds of sound; the pipe's own is 64 KB
     bool catching_up = false;          // just loaded: hearing what came meanwhile
     auto loud_at = Clock::now();
+    Wake wake(kWakeAfter, kLoud);
     for (;;) {
         pollfd p{0, POLLIN, 0};
         int r = poll(&p, 1, 1000);
         if (r < 0) continue;
         if (r == 0) {   // nothing plays
+            wake.reset();   // a second of nothing: what came before doesn't add up with what comes after
             if (l.rec && Clock::now() - loud_at > std::chrono::seconds(forget_after)) l.unload();
             continue;
         }
@@ -318,15 +322,22 @@ int main(int argc, char** argv) {
         if (rate == kRate && channels == 1) heard.insert(heard.end(), samples, samples + piece / 2);
         else resample.feed(samples, piece / 2 / size_t(channels), heard);
         if (heard.size() < kChunk) continue;
-        int level = loudness(heard.data(), heard.size());
-        if (level > kLoud) {
-            loud_at = Clock::now();
-            if (!l.rec) {
+        if (!l.rec) {
+            // Not loaded: only sound that keeps on loads it, and then the
+            // pieces that woke it are heard first.
+            if (wake.feed(heard.data(), heard.size())) {
+                loud_at = Clock::now();
                 if (!l.load()) return 1;
                 catching_up = true;
+                std::vector<short> first = wake.kept();
+                wake.reset();
+                l.feed(first.data(), first.size());
             }
+            heard.clear();
+            continue;
         }
-        if (l.rec) l.feed(heard.data(), heard.size());
+        if (loudness(heard.data(), heard.size()) > kLoud) loud_at = Clock::now();
+        l.feed(heard.data(), heard.size());
         heard.clear();
         if (l.rec && Clock::now() - loud_at > std::chrono::seconds(forget_after)) l.unload();
     }

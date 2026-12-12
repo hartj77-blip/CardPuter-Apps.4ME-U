@@ -37,6 +37,11 @@ ExecStart=/usr/bin/python3 -OO /var/lib/bjorn/Bjorn.py
 # zeroos-bjorn-lan.service. The + runs the helper with full privileges.
 ExecStartPost=+/usr/lib/zeroos/bjorn-firewall lock
 ExecStopPost=+/usr/lib/zeroos/bjorn-firewall clear
+# Low priority: the scans use spare CPU only, so the screen, music and
+# video stay smooth while it runs (the nmap and Python children inherit it).
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
 Restart=on-failure
 RestartSec=5
 

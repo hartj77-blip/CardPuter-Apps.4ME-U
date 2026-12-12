@@ -269,6 +269,38 @@ inline int loudness(const short* s, size_t n) {
     return int(std::sqrt(sum / double(n)));
 }
 
+// --- When to load the recognizer (about 130 MB). Not at the first loud
+// piece: a click, a key's beep or the bump as the sound starts is one piece.
+// Only after `need` loud pieces in a row (speech and music keep on), and with
+// the pieces that woke it kept, so the start of a direction is still heard.
+// Fed the recognizer's pieces (0.1 s each) while it is not loaded.
+class Wake {
+public:
+    explicit Wake(int need, int loud_above) : need_(need < 1 ? 1 : need), loud_(loud_above) {}
+
+    // True once there has been enough sound: then kept() is what to hear first.
+    bool feed(const short* s, size_t n) {
+        if (loudness(s, n) > loud_) {
+            ++run_;
+            kept_.insert(kept_.end(), s, s + n);
+        } else {
+            run_ = 0;
+            kept_.clear();
+        }
+        return run_ >= need_;
+    }
+    const std::vector<short>& kept() const { return kept_; }
+    void reset() {
+        run_ = 0;
+        kept_.clear();
+    }
+
+private:
+    int need_, loud_;
+    int run_ = 0;
+    std::vector<short> kept_;
+};
+
 // 44.1 kHz stereo (what iPod mode sends the car) to 16 kHz mono (what the
 // recognizer hears): the two sides averaged, a low-pass filter so nothing
 // above 7.5 kHz folds back as noise, then every 2.75625th sample, read

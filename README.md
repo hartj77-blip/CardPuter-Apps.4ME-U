@@ -6,7 +6,7 @@ for the M5Stack Cardputer Zero.
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's
 enough to get online, keep the OS up to date and install things. Everything else is in this
-repository, one folder per app: 32 apps, from a clock to a software-defined radio, including a
+repository, one folder per app: 33 apps, from a clock to a software-defined radio, including a
 **Jellyfin client** for your own music, movies and shows and a **Tailscale and Headscale client**
 to reach your devices from anywhere (plus Battery, kept only for ZeroOS older than 0.9.1, where it
 isn't yet part of Settings). You install
@@ -23,7 +23,7 @@ SHA-256 in the index before it's installed. [Security and what you are trusting]
 says exactly what you rely on, and [the credits](#licence-and-third-party-code) list every project the
 apps build on.
 
-- [Newest release of the apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest)
+- [Newest release of the apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest) ([beta apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta), for devices on the beta channel)
 - [Report a problem](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/issues)
 - [The OS repository](https://github.com/hartj77-blip/CardPuter-OS.4ME-U)
 - [Try every app in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/) ([the emulator's repository](https://github.com/hartj77-blip/emu-cardputer-os.4me-u))
@@ -38,7 +38,7 @@ apps build on.
 
 ## A look at the apps
 
-Twelve of the 32, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+Twenty-five of the 33, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
 [try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
 taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
 numbers) is made up. [The apps](#the-apps) lists every one.
@@ -47,25 +47,45 @@ numbers) is made up. [The apps](#the-apps) lists every one.
 <tr>
 <td align="center"><a href="apps/clock/README.md"><img src="docs/screens/clock.png" width="300" alt="Clock: Watch dial, stopwatch and timer"></a><br><b>Clock</b><br>Watch dial, stopwatch and timer</td>
 <td align="center"><a href="apps/files/README.md"><img src="docs/screens/files.png" width="300" alt="Files: Browse, copy and move files"></a><br><b>Files</b><br>Browse, copy and move files</td>
-<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+<td align="center"><a href="apps/notes/README.md"><img src="docs/screens/notes.png" width="300" alt="Notes: Plain-text notes that save as you type"></a><br><b>Notes</b><br>Plain-text notes that save as you type</td>
 </tr>
 <tr>
-<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
-<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/browser/README.md"><img src="docs/screens/browser.png" width="300" alt="Browser: The web as text, or in full with Chromium"></a><br><b>Browser</b><br>The web as text, or in full with Chromium</td>
+<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
 <td align="center"><a href="apps/compass/README.md"><img src="docs/screens/compass.png" width="300" alt="Compass: Compass and spirit level"></a><br><b>Compass</b><br>Compass and spirit level</td>
 </tr>
 <tr>
-<td align="center"><a href="apps/sysmon/README.md"><img src="docs/screens/sysmon.png" width="300" alt="System: CPU, memory, storage, temperature"></a><br><b>System</b><br>CPU, memory, storage, temperature</td>
-<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
-<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
-</tr>
-<tr>
-<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
-<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+<td align="center"><a href="apps/media/README.md"><img src="docs/screens/media.png" width="300" alt="Media: A classic MP3 player look, with skins"></a><br><b>Media</b><br>A classic MP3 player look, with skins</td>
+<td align="center"><a href="apps/jellyfin/README.md"><img src="docs/screens/jellyfin.png" width="300" alt="Jellyfin: Jellyfin client: your music, movies and shows"></a><br><b>Jellyfin</b><br>Jellyfin client: your music, movies and shows</td>
 <td align="center"><a href="apps/recorder/README.md"><img src="docs/screens/recorder.png" width="300" alt="Recorder: Voice notes from the microphone"></a><br><b>Recorder</b><br>Voice notes from the microphone</td>
 </tr>
 <tr>
+<td align="center"><a href="apps/camera/README.md"><img src="docs/screens/camera.png" width="300" alt="DigiCam: A 2000s point-and-shoot camera"></a><br><b>DigiCam</b><br>A 2000s point-and-shoot camera</td>
+<td align="center"><a href="apps/car/README.md"><img src="docs/screens/car.png" width="300" alt="Car: Your music in the car, over one cable"></a><br><b>Car</b><br>Your music in the car, over one cable</td>
 <td align="center"><a href="apps/car2/README.md"><img src="docs/screens/car2.png" width="300" alt="Car v2: Car, with spoken directions as text"></a><br><b>Car v2</b><br>Car, with spoken directions as text</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/remote/README.md"><img src="docs/screens/remote.png" width="300" alt="Remote: Tailscale and Headscale client: SSH, remote desktop"></a><br><b>Remote</b><br>Tailscale and Headscale client: SSH, remote desktop</td>
+<td align="center"><a href="apps/desktop/README.md"><img src="docs/screens/desktop.png" width="300" alt="Remote Desktop: A PC or Mac over RDP or VNC"></a><br><b>Remote Desktop</b><br>A PC or Mac over RDP or VNC</td>
+<td align="center"><a href="apps/dock/README.md"><img src="docs/screens/dock.png" width="300" alt="Dock: The Raspberry Pi desktop on an HDMI monitor"></a><br><b>Dock</b><br>The Raspberry Pi desktop on an HDMI monitor</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/sync/README.md"><img src="docs/screens/sync.png" width="300" alt="Sync: Notes and recordings on your PC and phone, with Syncthing"></a><br><b>Sync</b><br>Notes and recordings on your PC and phone, with Syncthing</td>
+<td align="center"><a href="apps/tether/README.md"><img src="docs/screens/tether.png" width="300" alt="Tether: Online through your phone"></a><br><b>Tether</b><br>Online through your phone</td>
+<td align="center"><a href="apps/router/README.md"><img src="docs/screens/router.png" width="300" alt="Router: A laptop online through a Tailscale exit node"></a><br><b>Router</b><br>A laptop online through a Tailscale exit node</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/pihole/README.md"><img src="docs/screens/pihole.png" width="300" alt="Pi-hole: Ad blocking for your whole network"></a><br><b>Pi-hole</b><br>Ad blocking for your whole network</td>
+<td align="center"><a href="apps/net/README.md"><img src="docs/screens/net.png" width="300" alt="Net Tools: Discover devices, scan ports, trace routes"></a><br><b>Net Tools</b><br>Discover devices, scan ports, trace routes</td>
+<td align="center"><a href="apps/mesh/README.md"><img src="docs/screens/mesh.png" width="300" alt="Mesh: Meshtastic chat over LoRa"></a><br><b>Mesh</b><br>Meshtastic chat over LoRa</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/reticulum/README.md"><img src="docs/screens/reticulum.png" width="300" alt="Reticulum: Encrypted messages with Sideband, NomadNet and MeshChat users"></a><br><b>Reticulum</b><br>Encrypted messages with Sideband, NomadNet and MeshChat users</td>
+<td align="center"><a href="apps/grove/README.md"><img src="docs/screens/grove.png" width="300" alt="Grove: LED strips, and M5Stack's Scroll and Dual Button units"></a><br><b>Grove</b><br>LED strips, and M5Stack's Scroll and Dual Button units</td>
+<td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
+</tr>
+<tr>
+<td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files or LauncherHub's"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files or LauncherHub's</td>
 </tr>
 </table>
 
@@ -166,6 +186,7 @@ device, and adds it at the bottom. On a source, Tab then K moves it up, J down a
    - [The index](#the-index)
    - [App levels: staying compatible with ZeroOS](#app-levels-staying-compatible-with-zeroos)
    - [How a release is made](#how-a-release-is-made)
+   - [Beta first](#beta-first)
 9. [Security and what you are trusting](#security-and-what-you-are-trusting)
 10. [Testing](#testing)
 11. [Repository layout](#repository-layout)
@@ -188,8 +209,9 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects, Jellyfin's requests and cover art, Libretro's borders and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, address box, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects and its Scroll and Dual Button keys, Jellyfin's requests and cover art, Libretro's borders, covers and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, Reticulum's client and Cap LoRa-1262 driver, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
+| Reticulum for real: two of its daemons, with the real Reticulum and LXMF, hear each other and swap messages over a TCP link, from the source and again installed on Debian trixie arm64 ([what it checks](apps/reticulum/README.md#how-it-is-tested)) | Yes, in CI |
 | Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | Jellyfin against a stand-in server: signing in, lists, search, covers and signing out over real HTTP ([what it checks](apps/jellyfin/README.md#how-it-is-built-and-tested)) | Yes, in CI |
 | The apps on a real Cardputer Zero | Mostly not yet. Owners have run some; most have only been run in the simulator and CI |
@@ -211,7 +233,10 @@ version, pick **Update all** at the top of Apps, or press **Tab > U** (or **Ctrl
 brought, unless another app still needs it.
 
 Apps come from this repository's
-[newest release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest). The
+[newest release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/latest). A
+Cardputer on the beta channel (`sudo zeroos-update channel beta`) gets the
+[beta apps](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta) instead:
+changed apps reach it before everyone else ([Beta first](#beta-first)). The
 Apps app needs an internet connection; see
 [Getting online](https://github.com/hartj77-blip/CardPuter-OS.4ME-U#getting-online) in the OS's
 README.
@@ -303,7 +328,7 @@ the app. It all goes again when you remove the app.
 | [Terminal](apps/terminal/README.md) | `terminal` | A Linux terminal on the built-in screen (53 x 14), in tmux, so sessions keep running when you leave | nothing (tmux is in ZeroOS) |
 | [Files](apps/files/README.md) | `files` | Browse the device's files; rename, copy, move and delete them. Opens text in Notes, plays music, plays video on a monitor, sends a file with Taildrop | nothing |
 | [Notes](apps/notes/README.md) | `notes` | Plain-text notes in `~/Notes` that save as you type: a list of notes, find in a note, share with Taildrop | nothing |
-| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen. The page view shows pages as text with their pictures (PNG, JPEG, GIF), forms, file uploads and sign-ins, RSS and Atom feeds, Markdown and local files; tabs, downloads to `~/Downloads`, DuckDuckGo search, bookmarks and history, the ZeroOS docs. Keeps pages to read offline. The full view (V) shows sites that need JavaScript and CSS as Chromium draws them, with a pointer and typing into the page; Reddit is read through it as text: posts, and threads with their comments | nothing for the page view (pages are fetched with curl, which is in ZeroOS). The full view needs Chromium (about 220 MB): Browser offers to install it, or the Dock app brings it |
+| [Browser](apps/browser/README.md) | `browser` | Browse the web on the small screen. The page view shows pages as text with their pictures (PNG, JPEG, GIF), forms, file uploads and sign-ins, RSS and Atom feeds, Markdown and local files; tabs, downloads to `~/Downloads`, DuckDuckGo search, an address box that suggests websites as you type and has keys for `https://`, `www.` and `.com`, bookmarks and history, the ZeroOS docs. Keeps pages to read offline. The full view (V) shows sites that need JavaScript and CSS as Chromium draws them, with a pointer and typing into the page; Reddit is read through it as text: posts, and threads with their comments | nothing for the page view (pages are fetched with curl, which is in ZeroOS). The full view needs Chromium (about 220 MB): Browser offers to install it, or the Dock app brings it |
 | [Clock](apps/clock/README.md) | `clock` | Time and date on a watch dial, from the battery-backed clock; a stopwatch with laps and a timer that rings, both keep going when you leave the app | sox (the timer's beeps) |
 | [System](apps/sysmon/README.md) | `sysmon` | CPU, memory and what uses it, storage, temperature, versions | nothing |
 | [Compass](apps/compass/README.md) | `compass` | Compass and spirit level (standard model; the Lite has no motion sensor) | nothing |
@@ -316,7 +341,7 @@ the app. It all goes again when you remove the app.
 | [Jellyfin](apps/jellyfin/README.md) | `jellyfin` | A Jellyfin client: music, movies and shows from every library on your Jellyfin server, in Jellyfin's own look: cover art, home screen rows (Continue Watching, Next Up, what is new), poster grids, a search that finds as you type, a now-playing bar. Videos play full screen on the Cardputer, or on a TV on the HDMI port with the Cardputer as the remote (**M** switches), with a choice of audio language and subtitles | mpv, libmpv |
 | [Recorder](apps/recorder/README.md) | `recorder` | Voice notes from the microphone: record, play back, rename, delete | sox |
 | [DigiCam](apps/camera/README.md) | `camera` | A 2000s point-and-shoot digital camera: photos up to 8 MP with scene modes, white balance, colour effects, self-timer and date stamp, Motion JPEG movies with sound, playback with an index and magnify, and a QR code reader that can join Wi-Fi. Standard model only | rpicam-apps-lite |
-| [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
+| [Libretro](apps/games/README.md) | `games` | NES, Game Boy and GBA games on the built-in screen or a TV on the HDMI port; SNES, Mega Drive, PlayStation and more with downloadable libretro cores. Two (up to four) players with USB or Bluetooth gamepads. Borders around the picture, box art beside the list of games, fast forward, and carry on where you left off. Bring your own games | libretro cores for Nestopia, Gambatte and mGBA; curl, unzip |
 | [Car](apps/car/README.md) | `car` | Music in the car: over one USB cable that also charges (the Cardputer as a USB stick of your music, as a stick of whatever it plays now, or as an iPod), Bluetooth audio with the car's buttons, or your phone's music through the Cardputer to the aux | mtools, dosfstools, fdisk, lame |
 | [Car v2](apps/car2/README.md) | `car2` | Car without USB live sound, and with **Directions as text**: what Waze or Google Maps on your phone says, written down on the now playing card and, in iPod mode, on the car stereo's screen. English, heard on the Cardputer itself, nothing sent anywhere. Installs beside Car | mtools, dosfstools, fdisk; ships [Vosk](https://alphacephei.com/vosk/) and its small English model (about 45 MB) |
 
@@ -342,7 +367,8 @@ the app. It all goes again when you remove the app.
 | [IR Remote](apps/ir/README.md) | `ir` | A universal remote with about 4,500 remotes for AV and home: TVs, projectors, displays, screens, receivers, players, cable boxes, video conferencing, switchers, lighting and more, a remote per kind, Universal or per brand (pick TVs, then Sony: it finds the code once, then every button just works) and remotes you teach it | nothing (the IR LED and receiver are built in) | v4l-utils, ir-keytable, the code database |
 | [Maps](apps/maps/README.md) | `maps` | An offline map of New York, New Jersey and Connecticut (one map: routes cross the state lines) with spoken turn-by-turn directions: find an address, a street, a town, gas, food or parking (or Home), see the route first, then it follows your position with the next turn, your speed, the road's speed limit and when you'll get there. Also your position, satellites, saved spots and GPX track recording (what was the GPS app). Made from OpenStreetMap data; Navit plans the routes | the Cap LoRa-1262 (it has GPS), a Grove GPS unit, or a USB GPS | gpsd, Navit, Xvfb, espeak-ng, the map, search, house numbers and routing data (about 600 MB) |
 | [Mesh](apps/mesh/README.md) | `mesh` | Meshtastic over LoRa, with no phone signal or internet: channel and private chats with delivery marks, replies and reactions, every message kept and searchable, nodes with traceroute (and, with Wi-Fi, nodes from across your region through Meshtastic's server), a map of who is where, channels shared and joined by QR code. Phones can use the radio at the same time | the Cap LoRa-1262 | meshtasticd (from Meshtastic's repository) |
-| [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port: 10 effects (rainbow, fire, police lights, colour wipe and more), any colour you mix, LEDs painted one by one, saved scenes, and timers to turn it off after a while or on and off every day | an LED strip on the Grove port | its own LED service |
+| [Reticulum](apps/reticulum/README.md) | `reticulum` | Encrypted messages over Reticulum (LXMF), with anyone on Sideband, NomadNet or MeshChat: over your local network, an internet hub, the Cap LoRa-1262 (its own driver, on the air the same as an RNode) or a USB RNode, all at once. Delivery marks, peers heard with how far they are, propagation nodes that keep messages for you, your address as a QR code. Shares the cap with Mesh, one at a time | nothing for the local network or a hub; the Cap LoRa-1262 or a USB RNode for LoRa | Reticulum 1.6.2 and LXMF 1.3.2 (in the package), python3-cryptography, python3-serial, python3-spidev, python3-libgpiod |
+| [Grove](apps/grove/README.md) | `grove` | Light a NeoPixel (WS2812 / SK6812) LED strip on the Grove port: 10 effects (rainbow, fire, police lights, colour wipe and more), any colour you mix, LEDs painted one by one, saved scenes, and timers to turn it off after a while or on and off every day. And M5Stack's Unit Scroll (a wheel: Up/Down or volume, push for Enter, its light shows the battery) and Unit Dual Button (Esc and Space) as keys in every app | an LED strip on the Grove port, a Unit Scroll (in the Cap LoRa-1262's Grove port or the Zero's), or a Unit Dual Button (the Zero's port) | its own LED service and controls service |
 | [RF Tools](apps/rf/README.md) | `rf` | Nine tools for a USB software-defined radio: Spectrum, Scanner, Sensors (433 MHz weather stations), Aircraft (ADS-B), APRS, FT8, Logbook, SDR Server and Station | an RTL-SDR dongle (RTL-SDR Blog V4 first) | rtl-sdr, rtl-433, multimon-ng, Hamlib, sox |
 
 Power the Cardputer off before you plug anything into the Grove or expansion port: neither is
@@ -378,6 +404,7 @@ Terminal, SSH, or another computer.
 | `~/Games/` | Your games (a folder per console), saves, downloaded cores | you, Libretro |
 | `~/Games/states/` | Save states, and `<game>.resume.state` to carry on where you left off | Libretro |
 | `~/Games/borders/` | PNG border pictures (`<game>.png`, `<console>.png` or `default.png`) | you; Libretro reads it |
+| `~/Games/covers/<console>/` | Box art, `<game>.png` or `.jpg` | you, Libretro's Get covers |
 | `~/Games/settings` | Libretro's border, picture, carry-on and TV settings | Libretro |
 | `~/Code/` | Your projects | Dev Tools |
 | `~/Firmware/` | ESP32 firmware you downloaded, and back-ups of boards' flash | ESP Flasher |
@@ -393,6 +420,7 @@ Terminal, SSH, or another computer.
 | `~/.local/share/zeroos/mesh/` | Your Meshtastic messages and what you've read (mode 700) | Mesh |
 | `~/.config/zeroos/mesh-quick.txt` | Mesh's quick replies, one per line | Mesh |
 | `~/.config/zeroos/mesh.conf` | Mesh's settings (mode 600) | Mesh |
+| `~/.local/share/zeroos/reticulum/` | Your Reticulum identity (your address and its private key, mode 600), messages, peers and settings | Reticulum |
 | `~/.config/zeroos/car-usb` | Which USB mode Car has on | Car |
 | `~/.config/zeroos/car2-usb`, `~/.config/zeroos/car2-directions` | Which USB mode Car v2 has on, and whether Directions as text is on | Car v2 |
 | `~/Documents/Mesh/` | Chats you saved as text | Mesh |
@@ -414,7 +442,8 @@ ones to know about for battery life.
 | Media, Jellyfin, Recorder | The track or note that's playing | Stop in the app, or the media keys |
 | Maps | A track you're recording (and the expansion port's power, for the GPS) | **R** in Maps |
 | Mesh | The radio (`meshtasticd`, and `zeroos-meshd`, which keeps messages that arrive meanwhile and shares your position if you asked it to) and the expansion port's power | **Turn off mesh** in Mesh |
-| Grove | The LED strip stays lit. With a daily on time set, its service runs all the time to keep it | Open Grove, press **Space**; **Timers** for the daily times |
+| Reticulum | `zeroos-reticulum` (Reticulum and LXMF), so messages arrive and announces go out, and the Cap LoRa-1262 if it's on; again after a restart if it was on | **Turn off Reticulum** in Reticulum's **Network** tab |
+| Grove | The LED strip stays lit. With a daily on time set, its service runs all the time to keep it. A Scroll or Dual Button turned on keeps working as keys (and a Scroll in the cap's port keeps the cap powered) | Open Grove, press **Space**; **Timers** for the daily times; **Use the Scroll** or **Use the Dual Button** off |
 | Remote | Tailscale, by default for 15 minutes after you last used it | Settings > Remote & sync > Tailscale |
 | Sync | Syncthing, by default only while charging | Settings > Remote & sync > Sync |
 | Router | Routing for the laptop, until you turn it off | Turn it off in Router |
@@ -423,7 +452,7 @@ ones to know about for battery life.
 | Car (always, once installed) | `zeroos-car-wifi`: while Bluetooth is on, it checks every 5 seconds whether a phone is playing music, to turn Wi-Fi off and on | `sudo systemctl disable --now zeroos-car-wifi`, or remove Car |
 | Car v2 | USB stick mode or iPod mode, until you turn it off | Enter on the row again in Car v2 |
 | Car v2 (always, once installed) | `zeroos-car2-wifi`, as Car's (it stands aside while Car's runs); and `zeroos-car2-voice`, which does nothing until Directions is on, then listens to what the Cardputer plays, at low priority | `sudo systemctl disable --now zeroos-car2-wifi zeroos-car2-voice`, or remove Car v2 (Directions off is enough for the second) |
-| Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off | **Turn off** in the app |
+| Bjorn, Ragnar | The recon service and its web dashboard on port 8000, until you turn it off. At a low priority, so it only uses spare CPU. Its icon shows in the status bar while it runs (ZeroOS 0.9.13 and later) | **Turn off** in the app, or **Close App** in the Alt + Tab strip (Alt + Tab to it, **Del**) |
 
 ## Troubleshooting
 
@@ -645,7 +674,7 @@ In practice:
 
 | Situation | What happens |
 | --- | --- |
-| An app changes here | Merging publishes it. Devices see an update for that app only |
+| An app changes here | Merging publishes it to beta devices. Everyone else sees the update once it's promoted ([Beta first](#beta-first)) |
 | The OS raises the level on `main` | Within 3 hours the apps are built for the new level too. Nothing changes for devices yet |
 | That ZeroOS is released | Devices that update find the new builds waiting. **Update all** in Apps installs them |
 | An app no longer builds against OS `main` | CI here goes red on the "main" build. Fix the app before the OS is released |
@@ -666,16 +695,42 @@ pauses timed workflows after 60 days without a commit; running it by hand wakes 
    Cortex-A53, strip them, and pack them with `tools/build.sh`. Building on arm64 trixie rather
    than cross-compiling matters: Remote Desktop's viewer links Debian's VNC and RDP libraries, and RF
    Tools' radio daemon must link Debian's `librtlsdr.so.0`, not Ubuntu's.
-4. **Publish** (`tools/assemble.sh`): put every level's packages together, carry over the level
-   below from the previous release, write one index, check that every package it lists is there
-   and matches its checksum, and publish it as a new release, `apps-<date>-<run>`, marked latest.
-   The release notes list every app and its version. Publishing waits for an OK on the `release`
-   environment. Runs build side by side, but only one publishes at a time: a newer run replaces
-   an older one still waiting for its OK, and a run whose commit is older than the newest release
-   publishes nothing.
+4. **Publish to beta** (`tools/assemble.sh`): put every level's packages together, carry over the
+   level below from the previous beta release, write one index, check that every package it lists
+   is there and matches its checksum, and put it all in the release tagged `beta` (the tag moves
+   to the commit it was built from). The notes say what differs from the apps everyone has, then
+   list every app and its version. Publishing waits for an OK on the `release` environment. Runs
+   build side by side, but only one publishes at a time: a newer run replaces an older one still
+   waiting for its OK, and a run whose commit is older than the beta release publishes nothing.
+5. **Promote** (only when started by hand with *promote* ticked; nothing is built): check every
+   package in `beta` against its index, and copy them, unchanged and still signed, into a new
+   release `apps-<date>-<run>`, marked latest. That is the release every other device reads.
+   It waits for an OK on the `release` environment too.
 
-A release is triggered when a change under `apps/`, `tools/`, `CMakeLists.txt` or the OS pin
+A beta release is triggered when a change under `apps/`, `tools/`, `CMakeLists.txt` or the OS pin
 lands on `main`; every 3 hours if ZeroOS moved on; or by hand.
+
+### Beta first
+
+Apps reach everyone in two steps, so a broken app is caught on a test device first:
+
+1. **Beta.** Every change merged here is built and published to the
+   [`beta` release](https://github.com/hartj77-blip/CardPuter-Apps.4ME-U/releases/tag/beta).
+   Only Cardputers switched to the beta channel read it:
+
+   ```sh
+   sudo zeroos-update channel beta     # beta ZeroOS and beta apps
+   sudo zeroos-update channel stable   # back to what everyone has
+   ```
+
+   (Needs ZeroOS with the beta channel; see the OS's
+   [Updates](https://github.com/hartj77-blip/CardPuter-OS.4ME-U/blob/main/docs/UPDATE.md#beta-channel).)
+2. **Promote.** Once the beta apps work on a device: **Actions > Release > Run workflow**, tick
+   *promote*, and approve. What beta devices ran is copied as it is into a new release marked
+   latest, and every device sees the update.
+
+Before a ZeroOS release that raises the app level, promote the apps (once they're built for the
+new level), so that devices updating ZeroOS find their apps waiting.
 
 ## Security and what you are trusting
 
@@ -711,12 +766,14 @@ the package is made, the driver with one small fix of ours (`ipod/driver.patch` 
 Pi's archive, checked against SHA-256s pinned there; the Go program's own dependencies are fixed by
 its `go.sum`. Car v2 also ships [Vosk](https://alphacephei.com/vosk/)'s released library and small
 English model, downloaded unchanged when the package is made and checked against SHA-256s pinned in
-`apps/car2/prepare.sh`.
+`apps/car2/prepare.sh`. Reticulum ships Reticulum and LXMF as published on PyPI, unchanged, checked
+against SHA-256s pinned in `apps/reticulum/prepare.sh`; ESP Flasher does the same with esptool.
 
 **Downloads from elsewhere.** Libretro downloads extra emulator cores
 from libretro's nightly builds (`buildbot.libretro.com`) when you ask it to, over HTTPS, with no
 checksum to check against: they are native code that runs inside ZeroShell. The cores that come
-with Libretro are Debian's.
+with Libretro are Debian's. Its **Get covers** downloads box art from libretro-thumbnails on GitHub
+(`raw.githubusercontent.com`), over HTTPS: pictures, which are only read, never run.
 
 **Extra permissions some apps add**, all removed with the app:
 
@@ -725,6 +782,7 @@ with Libretro are Debian's.
 | Net Tools | File capabilities on `arp-scan` (`cap_net_raw`) and `tcpdump` (`cap_net_raw,cap_net_admin`), which become `root:netdev 0750`, so members of `netdev` can scan and capture. Nothing runs as root. Removing the app puts both back to `root:root 0755` | Discover and Capture need raw sockets. Version 2.0 used a sudo rule instead, which amounted to passwordless root (`sudo tcpdump -z` runs any program); 2.1 removes it, so upgrade |
 | Router | A polkit rule letting your user start and stop `zeroos-router@ethernet` and `zeroos-router@usb` | Router turns routing on and off without asking for a password |
 | Pi-hole | A `pihole` system user, which Pi-hole's FTL runs as, with the capabilities Pi-hole's own unit gives it (ports below 1024, raw sockets, network admin, nice, chown and setting the clock). A polkit rule letting your user start `zeroos-pihole@ethernet`, `@wifi`, `@off`, `@password` and `zeroos-pihole-gravity` (start only). A copy of FTL's command-line password in `/run/zeroos/pihole-cli-pw`, readable by your user only: it reads the numbers and pauses blocking, and can't change Pi-hole's settings. The web admin listens on port 80 on the network Pi-hole answers on, behind a password | It is Pi-hole as Pi-hole installs itself. The app turns it on and off without asking for a password |
+| Reticulum | A polkit rule letting your user start, stop and restart `zeroos-reticulum`, and stop `meshtasticd` (to give the Cap LoRa-1262 to Reticulum). A root step before each start, while the cap is on, that powers the cap and sets its antenna switch, as Mesh's does | The app turns Reticulum on and off, and takes the cap from Mesh, without asking for a password |
 | RF Tools | A udev rule giving your user the RTL-SDR dongle, and a modprobe rule keeping the kernel's DVB-T driver off it | So the radio daemon runs as you, not as root |
 | Car | Loads the `uinput` and `libcomposite` kernel modules at boot, and adds WirePlumber settings (Bluetooth audio without a login; no hands-free role for phones; PipeWire kept off iPod mode's sound card) | The car's buttons become key presses; the Cardputer can act as a USB stick; Bluetooth audio works from a service, and a phone's calls stay on the phone |
 | Car v2 | The same as Car, without USB live sound; and a polkit rule that lets the UI user start and stop its USB service, and a service that runs as the UI user, listening to what the Cardputer plays while Directions as text is on. What it hears stays on the Cardputer: only the last direction is kept, in memory (`/run`), and only for a short time | Car v2 has its own USB service, so it can't use Car's permission; the directions are heard from the sound the user's own programs play |
@@ -754,12 +812,13 @@ against the pin only.
 | --- | --- | --- |
 | Every changed app has a new version | `tools/check-versions.sh`: compares each app folder with `main`; a change to a kit file counts for every app that uses it. README and test changes don't count | An app that changed without a new version, which devices would never be offered |
 | Simulator and headless builds | Builds every app into the SDL and headless ZeroShell | Code that doesn't compile |
-| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, its Reddit reader, forms, pictures, layout and addresses, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Car v2's phone player, which heard words are directions and how they are written, and its sound resampler; Remote Desktop's host list; Grove's LED effects, settings and timers, and its strip service (dry run: timers, daily on and off times, the saved state); Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
-| App script tests | `apps/<id>/tests/*-test.sh`: Browser's requests against a stand-in web site (pages, cookies, forms, uploads, a sign-in, downloads); Car's USB stick, live sound, keys and Wi-Fi scripts; Car v2's USB stick, keys, Wi-Fi and directions scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Pi-hole's helper against stand-ins for FTL, systemctl and Pi-hole's API; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
+| Unit tests | `ctest`: AI's requests, replies and settings (no network); Browser's Markdown, HTML and feed parsing, its Reddit reader, forms, pictures, layout and addresses, the websites its address box suggests and its keys for `https://`, `www.` and `.com`, what it tells curl, and its full view driving a real Chromium (skipped on a machine without one); Car's reading of a phone's Bluetooth player and USB live sound's made-up stick; Car v2's phone player, which heard words are directions and how they are written, and its sound resampler; Remote Desktop's host list; Grove's LED effects, settings and timers, and its strip service (dry run: timers, daily on and off times, the saved state), its Scroll and Dual Button keys, wheel counting and button debouncing, and its controls service (dry run: settings and the saved state); Jellyfin's requests and replies, cover art and background threads; the kit's TV video (the mode, mpv's arguments and messages, the HDMI claim, a whole video on a stand-in TV); Libretro's borders, cover names, addresses and pictures, which gamepad plays which player and where the picture goes on a TV; Maps' map builder, drawing, search and reading of Navit's answers, and a real route planned by Navit across a made-up town; Media's Winamp skin reader; Mesh's protocol (byte for byte against Google's protobuf library), its client against a stand-in Meshtastic radio, and its radio daemon end to end; how Pi-hole's screen reads its helper; Reticulum's JSON reader and its client, against a pretend daemon and over a real socket; RF Tools' DSP, and an integration test of its radio daemon against a simulated radio | Logic that broke |
+| App script tests | `apps/<id>/tests/*-test.sh`: Browser's requests against a stand-in web site (pages, cookies, forms, uploads, a sign-in, downloads); Car's USB stick, live sound, keys and Wi-Fi scripts; Car v2's USB stick, keys, Wi-Fi and directions scripts; IR Remote's code database; the Jellyfin app against a stand-in server; Pi-hole's helper against stand-ins for FTL, systemctl and Pi-hole's API; Reticulum's Cap LoRa-1262 driver against a pretend radio, and two of its daemons with the real Reticulum and LXMF swapping messages; Router's routing script against stand-ins; Sync's device addresses and USB backup | A broken helper script |
 | Open every app | `tools/screenshots.sh`: drives the headless build through the home screen and every app, and every tool inside Net Tools and RF Tools, and saves a screenshot of each (uploaded as an artifact). Libretro plays a test-pattern core; AI gets a canned answer; RF Tools runs against a simulated radio | An app that crashes or hangs when opened |
 | Apps as modules | Builds every app as a module and loads each into a ZeroShell that has none built in | A module with a missing symbol or the wrong app level |
 | Install every app for real | On arm64 Debian trixie with Raspberry Pi's repository added, as on the device: builds the real packages, installs them all side by side with the real apt, then removes each and checks nothing is left | A dependency that doesn't exist, two apps that clash, leftovers after removal |
 | Pi-hole for real | `apps/pihole/tests/pihole-live.sh build/apps`, in the same container: installs Pi-hole, starts Pi-hole's own FTL as the `pihole` user, downloads the real blocklist, then checks DNS answers, where it listens, pausing, the helper run as the home-screen user and the web admin's password | Pi-hole that doesn't start, doesn't block, or listens where it shouldn't |
+| Reticulum for real | `apps/reticulum/tests/reticulum-live.sh build/apps`, in the same container: installs Reticulum, then runs its driver test and two of its daemons, as installed, on Debian's own Python as the home-screen user | A Reticulum or LXMF that doesn't work with Debian's Python or cryptography, a missing dependency |
 
 The packages from that last job are attached to every pull request as the `zeroos-apps`
 artifact, so you can try a change on a device before it merges:
@@ -1069,7 +1128,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [LVGL](https://github.com/lvgl/lvgl) 9.2.2 | Every app, through ZeroShell | MIT |
 | [quirc](https://github.com/dlbeer/quirc) 1.2 | DigiCam's QR reader | ISC |
 | The JPEG standard, [ITU-T T.81](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (its Annex K quantisation and Huffman tables), the AAN fast DCT (Arai, Agui and Nakajima, 1988) as in the [Independent JPEG Group](https://ijg.org)'s `jfdctflt.c`, [Exif 2.3](https://www.cipa.jp/std/documents/e/DC-008-2012_E.pdf), and Microsoft's [AVI RIFF reference](https://learn.microsoft.com/en-us/windows/win32/directshow/avi-riff-file-reference) | DigiCam's own JPEG encoder and decoder and its movie files, written from these (no code copied) | Standards and references |
-| [stb_image.h](https://github.com/nothings/stb) v2.34 | Libretro's PNG border pictures (vendored), Media's `.wsz` skins (its inflate), Browser's pictures in pages and Jellyfin's cover art (fetched at build time, same commit) | Public domain or MIT, see [apps/games/third_party](apps/games/third_party/README.md) |
+| [stb_image.h](https://github.com/nothings/stb) v2.34 | Libretro's border pictures and covers, PNG and JPEG (vendored), Media's `.wsz` skins (its inflate), Browser's pictures in pages and Jellyfin's cover art (fetched at build time, same commit) | Public domain or MIT, see [apps/games/third_party](apps/games/third_party/README.md) |
 | [curl](https://curl.se/) (part of ZeroOS, run as a program) | Browser's requests and downloads | curl licence (MIT-like) |
 | [Chromium](https://www.chromium.org/) (not shipped: installed from Debian if you want Browser's full view, and run as a program over its [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/)) | Browser's full view | BSD-3 and others |
 | [ft8_lib](https://github.com/kgoba/ft8_lib) by Kārlis Goba, with [KISS FFT](https://github.com/mborgerding/kissfft) by Mark Borgerding | RF Tools' FT8 | MIT and BSD-3, see [apps/rf/files/THIRD_PARTY.md](apps/rf/files/THIRD_PARTY.md) |
@@ -1085,6 +1144,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [esptool](https://github.com/espressif/esptool) 4.7.0 by Espressif, from [PyPI](https://pypi.org/project/esptool/4.7.0/) (checked against its SHA-256), with its flasher stubs for every ESP32 chip | ESP Flasher writes, reads and erases boards with it, unchanged (`apps/flasher/prepare.sh`; only the `esptool` package is kept) | GPL-2.0-or-later (licence text in `/usr/share/doc/zeroos-app-flasher/`) |
 | [Bjorn](https://github.com/infinition/Bjorn) by infinition (commit `61a4758`), with `cgi.py` and `telnetlib.py` from [CPython](https://github.com/python/cpython) 3.12.8 | Bjorn, run headless with two small changes | MIT; PSF. See [apps/bjorn/files/THIRD_PARTY.md](apps/bjorn/files/THIRD_PARTY.md) |
 | [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
+| [Reticulum](https://github.com/markqvist/Reticulum) 1.6.2 and [LXMF](https://github.com/markqvist/LXMF) 1.3.2 by Mark Qvist, from PyPI ([rns](https://pypi.org/project/rns/1.6.2/), [lxmf](https://pypi.org/project/lxmf/1.3.2/), each checked against its SHA-256) | Reticulum's daemon runs them, unchanged (`apps/reticulum/prepare.sh`) | Reticulum License: MIT-style, with two restrictions on use (licence texts in `/usr/share/doc/zeroos-app-reticulum/`) |
 | [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
 
 ### Data and designs
@@ -1095,7 +1155,8 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [Webamp](https://github.com/captbaritone/webamp)'s documentation of the Winamp skin layout (`skinSprites.ts` and its CSS) | Where Media finds each sprite in a classic Winamp skin. No Winamp skins are shipped; you bring your own, for example from the [Winamp Skin Museum](https://skins.webamp.org) | MIT |
 | [OpenStreetMap](https://www.openstreetmap.org) data © OpenStreetMap contributors, New York, New Jersey and Connecticut extracts and outlines from [Geofabrik](https://download.geofabrik.de) | The map in Maps | ODbL-1.0, see [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | [StevenBlack's unified hosts](https://github.com/StevenBlack/hosts) list, downloaded by Pi-hole on the device (not shipped) | Pi-hole's default blocklist, as Pi-hole's installer sets it | MIT |
-| [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262 | GPL-3.0 |
+| [Meshtastic](https://github.com/meshtastic/firmware)'s board config for the Cardputer Zero | Mesh's settings for the Cap LoRa-1262, and the pins Reticulum's cap driver uses | GPL-3.0 |
+| [RNode firmware](https://github.com/markqvist/RNode_Firmware) by Mark Qvist, and Semtech's [SX1262 datasheet](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262) | Reticulum's Cap LoRa-1262 driver is written from them: RNode's over-the-air format, the radio's commands and errata (no code copied) | GPL-3.0; reference |
 | [Meshtastic's protobuf definitions](https://github.com/meshtastic/protobufs) | Mesh's protocol code is written from them, and its tests' messages are made from them (`apps/mesh/tests/vectors.h`) | GPL-3.0 |
 
 ### Programs the apps install
@@ -1130,6 +1191,7 @@ or key.
 | [Tailscale](https://tailscale.com) or your own [Headscale](https://headscale.net) | Remote, Router |
 | [Cloudflare DNS](https://1.1.1.1) (`1.1.1.1`), or the upstream DNS servers you choose in Pi-hole's web admin; GitHub, for the blocklist | Pi-hole |
 | [DuckDuckGo Lite](https://lite.duckduckgo.com/lite/) | Browser's search |
+| A Reticulum internet hub you choose (lists on [directory.rns.recipes](https://directory.rns.recipes) and [rmap.world](https://rmap.world)), only when you turn **Internet hub** on | Reticulum |
 | [Reddit](https://www.reddit.com) (its own site, loaded by Chromium when you open a Reddit address) | Browser's Reddit reader |
 | [LauncherHub](https://api.launcherhub.net/firmwares?category=cardputer) (`api.launcherhub.net`), the firmware catalog of [M5Launcher](https://github.com/bmorcelli/Launcher) by bmorcelli; the firmware files themselves from [M5Stack's M5Burner](https://docs.m5stack.com/en/download) storage or their authors' GitHub releases; [M5Launcher's releases](https://github.com/bmorcelli/Launcher/releases) on GitHub | ESP Flasher. The firmware is other people's, downloaded unchanged; see [Is the firmware safe?](apps/flasher/README.md#is-the-firmware-safe) |
 
@@ -1141,8 +1203,15 @@ or key.
 - M5Stack's [CardputerZero device tree](https://github.com/m5stack/m5stack-linux-dtoverlays/tree/main/modules/CardputerZero)
   and [Cardputer Zero docs](https://docs.m5stack.com/en/CardputerZero), for the Grove port's wiring,
   its UART/I2C switch (`grove_fun`) and its 5 V switch (`grove_5v_out`).
+- M5Stack's [M5Unit-Scroll](https://github.com/m5stack/M5Unit-Scroll) library (MIT) for the Unit
+  Scroll's registers, and its docs for the [Unit Scroll](https://docs.m5stack.com/en/unit/UNIT-Scroll)
+  and the [Unit Dual Button](https://docs.m5stack.com/en/unit/dual_button) (which button is on
+  which wire), for Grove's controls. No code is copied from the library.
 - [libretro's overlay borders](https://github.com/libretro/overlay-borders), suggested in the
   [Libretro guide](apps/games/README.md) as borders you can add.
+- [libretro-thumbnails](https://github.com/libretro-thumbnails), the box art Libretro's Get covers
+  downloads when you ask (not shipped), named as the [No-Intro](https://no-intro.org) and
+  [Redump](http://redump.org) game lists name games.
 - The [ADIF](https://adif.org) logbook format and the ITU Region 2 band plan, for RF Tools.
 - The [GPX 1.1](https://www.topografix.com/GPX/1/1/) format, for GPS tracks.
 - [M5Launcher](https://github.com/bmorcelli/Launcher)'s source (`src/onlineLauncher.cpp`, its boards' `OTA_TAG`s

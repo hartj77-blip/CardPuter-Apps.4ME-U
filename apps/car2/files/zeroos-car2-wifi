@@ -23,14 +23,22 @@ OFF=$STATE/wifi-off        # we turned Wi-Fi off
 KEEP=$STATE/wifi-keep      # you turned it back on: leave it until the music stops
 QUIET=$STATE/quiet         # checks in a row without the phone playing
 GRACE=${ZEROOS_CAR_WIFI_GRACE:-6}   # x 5 s: pauses between songs don't count
-INTERVAL=5
+INTERVAL=${ZEROOS_CAR_WIFI_INTERVAL:-5}
+# While Car's own watcher runs, how often to look whether it still does: it
+# decides then, and asking systemd every 5 s for nothing costs more than
+# all the rest of this.
+ASIDE=${ZEROOS_CAR_WIFI_ASIDE:-60}
+aside=0
 RFKILL=${ZEROOS_CAR_WIFI_RFKILL:-/sys/class/rfkill}   # the tests' made-up one
 
 # Bluetooth is switched on (what "rfkill list bluetooth" calls not soft
 # blocked). Read from /sys: no program is started to find out.
 bt_on() {
     for r in "$RFKILL"/rfkill*; do
-        [ "$(cat "$r/type" 2>/dev/null)" = bluetooth ] && [ "$(cat "$r/soft" 2>/dev/null)" = 0 ] && return 0
+        t="" s=""
+        read -r t 2>/dev/null < "$r/type"
+        read -r s 2>/dev/null < "$r/soft"
+        [ "$t" = bluetooth ] && [ "$s" = 0 ] && return 0
     done
     return 1
 }
@@ -65,8 +73,10 @@ other_running() { systemctl -q is-active "${ZEROOS_CAR_WIFI_OTHER:-zeroos-car-wi
 check() {
     if other_running; then
         [ -e "$OFF" ] || [ -e "$KEEP" ] && restore   # what this one did, undone
+        aside=1
         return 0
     fi
+    aside=0
     if phone_playing; then
         rm -f "$QUIET"
         if [ -e "$OFF" ] && wifi_on; then
@@ -93,6 +103,9 @@ case "${1:-run}" in
     run)
         # After a restart (or a crash) with Wi-Fi off because of us: back on.
         restore
-        while :; do check; sleep "$INTERVAL"; done ;;
+        while :; do
+            check
+            if [ "$aside" = 1 ]; then sleep "$ASIDE"; else sleep "$INTERVAL"; fi
+        done ;;
     *) echo "usage: zeroos-car2-wifi [run|once|restore]" >&2; exit 2 ;;
 esac

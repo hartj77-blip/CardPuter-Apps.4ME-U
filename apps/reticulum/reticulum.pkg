@@ -1,0 +1,35 @@
+# Reticulum (README.md): LXMF messaging over Reticulum, the same network
+# Sideband, NomadNet and MeshChat use: over Wi-Fi and the local network, an
+# internet hub, a USB RNode, or the Cap LoRa-1262 (our own driver, on air the
+# same as an RNode). zeroos-rnsd (daemon/) runs Reticulum and LXMF, which
+# prepare.sh fetches at pinned versions: Debian doesn't package them.
+NAME="Reticulum"
+SUMMARY="Encrypted messages over Reticulum (LXMF): Wi-Fi, an internet hub, a USB RNode or the Cap LoRa-1262"
+APP_VERSION="1.0.1"
+HOMEPAGE="https://reticulum.network"
+# cryptography: Reticulum's keys; serial: a USB RNode; spidev and gpiod: the
+# Cap LoRa-1262; i2c-tools: the cap's antenna switch.
+DEPENDS="python3, python3-cryptography, python3-serial, python3-spidev, python3-libgpiod, i2c-tools"
+# Enabled, but it only starts once the app has turned Reticulum on.
+ENABLE="zeroos-reticulum.service"
+STOP_ON_REMOVE="zeroos-reticulum.service"
+payload() {
+    local L=$D/usr/lib/zeroos/reticulum
+    for f in zeroos_rnsd.py store.py cap1262.py; do
+        install -D -m 0644 "$(dirname "$F")/daemon/$f" "$L/$f"
+    done
+    chmod 0755 "$L/zeroos_rnsd.py"
+    # Reticulum and LXMF, unpacked where zeroos-rnsd looks (vendor/).
+    install -d "$L/vendor"
+    for w in "$WORK/rns-1.6.2-py3-none-any.whl" "$WORK/lxmf-1.3.2-py3-none-any.whl"; do
+        python3 -m zipfile -e "$w" "$L/vendor/"
+    done
+    rm -rf "$L"/vendor/*.dist-info/RECORD
+    find "$L/vendor" -type d -exec chmod 0755 {} +
+    find "$L/vendor" -type f -exec chmod 0644 {} +
+    install -D -m 0755 "$F/zeroos-reticulum-cap-power" "$L/cap-power"
+    install -D -m 0644 "$F/zeroos-reticulum.service" "$D/etc/systemd/system/zeroos-reticulum.service"
+    install -D -m 0644 "$F/93-zeroos-reticulum.rules" "$D/etc/polkit-1/rules.d/93-zeroos-reticulum.rules"
+    install -D -m 0644 "$F/LICENSE.reticulum" "$D/usr/share/doc/zeroos-app-reticulum/LICENSE.reticulum"
+    install -D -m 0644 "$F/LICENSE.lxmf" "$D/usr/share/doc/zeroos-app-reticulum/LICENSE.lxmf"
+}

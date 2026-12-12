@@ -6,7 +6,7 @@
 # mode's driver and client into $WORK/ipod.
 NAME="Car v2"
 SUMMARY="Car with spoken directions as text (from Waze or Google Maps on your phone), on the Cardputer and the car's screen; without USB live sound"
-APP_VERSION="2.0.1"
+APP_VERSION="2.0.2"
 # pw-record (pipewire-bin): iPod mode's sound and what Directions as text
 # listens to. aplay (alsa-utils): iPod mode's player. libatomic1: the
 # speech recognizer's library needs it.

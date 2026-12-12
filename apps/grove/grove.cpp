@@ -1,6 +1,7 @@
-// Grove: use things plugged into the Grove port (apps/grove/README.md).
-// For now, a NeoPixel (WS2812 / SK6812) LED strip such as M5Stack's Grove
-// RGB LED strip. More Grove devices go in the list on the first page.
+// Grove: use things plugged into the Grove port (apps/grove/README.md):
+// a NeoPixel (WS2812 / SK6812) LED strip such as M5Stack's Grove RGB LED
+// strip, and M5Stack's Unit Scroll and Unit Dual Button as keys. The first
+// page lists them.
 //
 // LED strip page: a list of settings rows (Left / Right or Enter change
 // the one in focus), and Space turns the lights on or off. The soft-key bar
@@ -10,6 +11,9 @@
 // root service, because the Grove pins need SMI and DMA for the strip's
 // timing. This page tells it what to show over a socket; the lights keep
 // going after you leave. The preview on screen runs the same effect code.
+//
+// The Scroll and Dual Button pages set up zeroos-grove-inputd (inputd/), the
+// root service that reads the units and types their keys, the same way.
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -24,6 +28,7 @@
 
 #include "apps/common.h"
 #include "apps/kit/ui.h"
+#include "controls.h"
 #include "leds.h"
 #include "platform/keys.h"
 #include "ui/list_view.h"
@@ -35,12 +40,15 @@ namespace zs {
 namespace {
 using namespace theme;
 
-constexpr const char* kSocket = "/run/zeroos-grove-ledd.sock";
+constexpr const char* kLeddSocket = "/run/zeroos-grove-ledd.sock";
+constexpr const char* kInputdSocket = "/run/zeroos-grove-inputd.sock";
+constexpr const char* kInputdState = "/var/lib/zeroos-grove-inputd/state";
 
-// One line out, one line back, to zeroos-grove-ledd. Never blocks: a
-// missing service just leaves connected() false, and it tries again.
+// One line out, one line back, to zeroos-grove-ledd (or -inputd). Never
+// blocks: a missing service just leaves connected() false, and it tries again.
 class LeddClient {
 public:
+    explicit LeddClient(const char* path) : path_(path) {}
     ~LeddClient() { drop(); }
     bool connected() const { return fd_ >= 0; }
 
@@ -54,7 +62,7 @@ public:
         if (fd < 0) return false;
         sockaddr_un a{};
         a.sun_family = AF_UNIX;
-        std::strncpy(a.sun_path, kSocket, sizeof a.sun_path - 1);
+        std::strncpy(a.sun_path, path_, sizeof a.sun_path - 1);
         if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) {
             close(fd);
             return false;
@@ -98,6 +106,7 @@ private:
         fd_ = -1;
         in_.clear();
     }
+    const char* path_;
     int fd_ = -1;
     std::string in_;
     time_t next_try_ = 0;
@@ -161,6 +170,10 @@ public:
         root_ = root;
         load();
         load_scenes();
+        // The units' settings as the service keeps them (it says again on their pages).
+        std::string line;
+        std::getline(std::ifstream(kInputdState), line);
+        controls::apply_line(line, &controls_);
         show_devices();
     }
 
@@ -173,6 +186,10 @@ public:
             return;
         }
         if (page_kind_ == Page::Devices || page_kind_ == Page::Prompt) return;
+        if (page_kind_ == Page::Scroll || page_kind_ == Page::Buttons) {
+            controls_tick();
+            return;
+        }
         if (client_.ensure()) {
             client_.send_line("status");
             adopt_ = true;   // take on what the strip is already doing
@@ -207,7 +224,9 @@ public:
     bool on_back() override {
         switch (page_kind_) {
         case Page::Devices: return false;
-        case Page::Strip: show_devices(); return true;
+        case Page::Strip:
+        case Page::Scroll:
+        case Page::Buttons: show_devices(); return true;
         case Page::Prompt:
             prompt_ = Prompt::None;
             back_from_prompt();
@@ -217,7 +236,7 @@ public:
     }
 
 private:
-    enum class Page { Devices, Strip, Mix, Paint, Scenes, Timers, Prompt };
+    enum class Page { Devices, Strip, Mix, Paint, Scenes, Timers, Prompt, Scroll, Buttons };
     enum class Prompt { None, Hex1, Hex2, SceneName };
 
     // ---- First page: what's on the port --------------------------------
@@ -226,15 +245,214 @@ private:
         page_kind_ = Page::Devices;
         shell_set_actions({{"Open", 0, "Enter", nullptr}});
         page_ = make_page();
-        list_.build(page_, 4, 4, kScreenW - 8, 48);
+        list_.build(page_, 4, 4, kScreenW - 8, 72);
         list_.add(LV_SYMBOL_CHARGE, "LED strip (NeoPixel)", "", [this] { show_strip(); });
+        list_.add(LV_SYMBOL_UP, "Scroll unit (wheel)", on_off(controls_.scroll), [this] { show_scroll(); });
+        list_.add(LV_SYMBOL_OK, "Dual Button unit", on_off(controls_.buttons), [this] { show_buttons(); });
         list_.finish();
         lv_obj_t* note = label(page_,
                                "Power the Cardputer off before plugging in.\n"
-                               "Grove pins: GPIO 14 and 15 (UART mode), 5 V.\n"
-                               "More Grove devices will be listed here.",
+                               "One thing at a time in the Zero's Grove port.",
                                &zs_font_12, kMuted);
-        lv_obj_set_pos(note, 8, 56);
+        lv_obj_set_pos(note, 8, 80);
+    }
+
+    static std::string on_off(bool on) { return on ? "On" : "Off"; }
+
+    // ---- Scroll and Dual Button: keys, typed by zeroos-grove-inputd ------
+    // A list of settings rows and a status line saying what the service sees.
+    void controls_page(Page kind) {
+        clear();
+        page_kind_ = kind;
+        shell_set_actions({{"Change", 0, "Enter", nullptr}});
+        page_ = make_page();
+        list_.build(page_, 4, 4, kScreenW - 8, kBodyH - 4 - 34);
+    }
+    void finish_controls_page() {
+        list_.finish();
+        status_text_.clear();
+        status_ = label(page_, "", &zs_font_12, kMuted);
+        lv_obj_set_width(status_, kScreenW - 16);
+        lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
+        lv_obj_set_pos(status_, 8, kBodyH - 32);
+        controls_status_.clear();
+        controls_adopt_ = true;
+        controls_tick();
+    }
+
+    static std::vector<std::string> key_titles() {
+        std::vector<std::string> v;
+        for (controls::Key k : controls::kAllKeys) {
+            switch (k) {
+            case controls::Key::Enter: v.push_back("Enter"); break;
+            case controls::Key::Esc: v.push_back("Esc (back)"); break;
+            case controls::Key::Space: v.push_back("Space"); break;
+            case controls::Key::Tab: v.push_back("Tab (menu)"); break;
+            case controls::Key::Backspace: v.push_back("Backspace"); break;
+            case controls::Key::None: v.push_back("Nothing"); break;
+            }
+        }
+        return v;
+    }
+    static int key_index(controls::Key k) {
+        int i = 0;
+        for (controls::Key c : controls::kAllKeys) {
+            if (c == k) return i;
+            ++i;
+        }
+        return 0;
+    }
+
+    void show_scroll() {
+        controls_page(Page::Scroll);
+        auto& cs = controls_;
+        list_.add_choice(LV_SYMBOL_POWER, "Use the Scroll", {"Off", "On"}, cs.scroll, [this](int i) {
+            controls_.scroll = i == 1;
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_USB, "Plugged into", {"LoRa cap's port", "Zero's own port"},
+                         cs.scroll_port == controls::Port::Grove, [this](int i) {
+                             controls_.scroll_port = i ? controls::Port::Grove : controls::Port::Cap;
+                             send_controls();
+                         });
+        int at = 0;
+        for (int i = 0; i < 3; ++i)
+            if (controls::kAllWheels[i] == cs.wheel) at = i;
+        list_.add_choice(LV_SYMBOL_LOOP, "Wheel turns", {"Up / Down", "Left / Right", "Volume"}, at, [this](int i) {
+            controls_.wheel = controls::kAllWheels[i];
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_SHUFFLE, "Direction", {"Normal", "Reversed"}, cs.flip, [this](int i) {
+            controls_.flip = i == 1;
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_DOWN, "Wheel push", key_titles(), key_index(cs.push), [this](int i) {
+            controls_.push = controls::kAllKeys[i];
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_BATTERY_FULL, "Its light", {"Battery level", "Off"},
+                         cs.light == controls::Light::Off, [this](int i) {
+                             controls_.light = i ? controls::Light::Off : controls::Light::Battery;
+                             send_controls();
+                         });
+        finish_controls_page();
+    }
+
+    void show_buttons() {
+        controls_page(Page::Buttons);
+        auto& cs = controls_;
+        list_.add_choice(LV_SYMBOL_POWER, "Use the Dual Button", {"Off", "On"}, cs.buttons, [this](int i) {
+            controls_.buttons = i == 1;
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_STOP, "Red button", key_titles(), key_index(cs.red), [this](int i) {
+            controls_.red = controls::kAllKeys[i];
+            send_controls();
+        });
+        list_.add_choice(LV_SYMBOL_STOP, "Blue button", key_titles(), key_index(cs.blue), [this](int i) {
+            controls_.blue = controls::kAllKeys[i];
+            send_controls();
+        });
+        finish_controls_page();
+        lv_obj_t* note = label(page_, "Zero's own Grove port only, never the LoRa cap's.", &zs_font_12, kMuted);
+        lv_obj_set_pos(note, 8, 80);
+    }
+
+    void send_controls() {
+        inputd_.send_line("set " + controls::to_line(controls_));
+        last_controls_push_ = lv_tick_get();
+    }
+
+    void controls_tick() {
+        if (inputd_.ensure()) {
+            inputd_.send_line("status");
+            last_controls_poll_ = lv_tick_get();
+        } else if (inputd_.connected() && lv_tick_elaps(last_controls_poll_) > 1000) {
+            inputd_.send_line("status");
+            last_controls_poll_ = lv_tick_get();
+        }
+        for (auto& r : inputd_.replies()) on_controls_reply(r);
+        show_controls_status();
+    }
+
+    void on_controls_reply(const std::string& r) {
+        if (r.rfind("error ", 0) == 0) {
+            controls_status_ = "error=" + r.substr(6);
+            return;
+        }
+        if (r.rfind("ok ", 0) != 0) return;
+        std::string body = r.substr(3);
+        size_t u = body.find(" scroll_unit=");
+        controls_status_ = u == std::string::npos ? "" : body.substr(u + 1);
+        controls::Settings now = controls_;
+        if (!controls::apply_line(body.substr(0, u), &now).empty()) return;
+        // The service's settings, the first time (a script may have changed them).
+        if (controls_adopt_ && lv_tick_elaps(last_controls_push_) > 1500) {
+            controls_adopt_ = false;
+            if (controls::to_line(now) != controls::to_line(controls_)) {
+                controls_ = now;
+                int keep = list_.focused();
+                page_kind_ == Page::Scroll ? show_scroll() : show_buttons();
+                list_.focus(keep);
+                controls_adopt_ = false;
+            }
+        }
+    }
+
+    // A word from the service's status line ("" when it isn't there).
+    std::string controls_word(const std::string& key) const {
+        std::string l = " " + controls_status_;
+        size_t p = l.find(" " + key + "=");
+        if (p == std::string::npos) return "";
+        p += key.size() + 2;
+        if (key == "error") return l.substr(p);
+        return l.substr(p, l.find(' ', p) - p);
+    }
+
+    void show_controls_status() {
+        if (!status_) return;
+        std::string text;
+        uint32_t color = kMuted;
+        bool scroll = page_kind_ == Page::Scroll;
+        std::string unit = controls_word(scroll ? "scroll_unit" : "buttons_unit"), err = controls_word("error");
+        if (!inputd_.connected()) {
+#if ZS_BACKEND_DEVICE
+            text = "Controls service isn't running (is the Grove app installed?)";
+            color = kWarn;
+#else
+            text = "Simulator: settings only";
+#endif
+        } else if (unit.empty() && !err.empty()) {
+            text = err;
+            color = kBad;
+        } else if ((unit == "off" || unit.empty()) && (scroll ? controls_.scroll : controls_.buttons)) {
+            text = "Starting...";
+        } else if (unit == "off" || unit.empty()) {
+            text = scroll ? "Off. Turn it on to use the wheel as keys." : "Off. Turn it on to use the buttons as keys.";
+        } else if (unit == "found") {
+            text = "Found (firmware " + controls_word("firmware") + "). Turn the wheel to try it.";
+            color = kGood;
+        } else if (unit == "missing") {
+            text = controls_.scroll_port == controls::Port::Cap
+                       ? "Not found. Is it in the LoRa cap's Grove port, and the cap on?"
+                       : "Not found. Is it in the Zero's Grove port?";
+            if (!err.empty()) text = "Not found: " + err;
+            color = kWarn;
+        } else if (unit == "ready") {
+            text = "Ready. Press a button to try it.";
+            color = kGood;
+        } else if (unit == "noisy") {
+            text = "A wire keeps changing: is the LoRa cap on? Its GPS shares these pins.";
+            color = kWarn;
+        } else {
+            text = err.empty() ? unit : err;
+            color = unit == "busy" ? kWarn : kBad;
+        }
+        if (text != status_text_) {
+            status_text_ = text;
+            lv_label_set_text(status_, text.c_str());
+            lv_obj_set_style_text_color(status_, c(color), 0);
+        }
     }
 
     lv_obj_t* make_page() {
@@ -746,8 +964,16 @@ private:
         on_ = on;
         show_lights();
         push();
-        // The 5 V stays on for the mesh or a GPS track that also need it.
-        if (!on && !hal().mesh().running && !track_state().recording) hal().set_ext_power(false);
+        // The 5 V stays on for the mesh, a GPS track or a Scroll in the cap's port.
+        if (!on && !hal().mesh().running && !track_state().recording && !scroll_on_cap()) hal().set_ext_power(false);
+    }
+
+    // The Scroll in use in the LoRa cap's Grove port (which needs the cap's 5 V).
+    bool scroll_on_cap() const {
+        controls::Settings t;
+        std::string line;
+        std::getline(std::ifstream(kInputdState), line);
+        return controls::apply_line(line, &t).empty() && t.scroll && t.scroll_port == controls::Port::Cap;
     }
 
     leds::Rgb color1() const { return color_ < kNColors ? rgb(kColors[color_].rgb) : custom_[0]; }
@@ -941,8 +1167,14 @@ private:
     std::string typed_;
     bool submitted_ = false;
 
-    LeddClient client_;
+    LeddClient client_{kLeddSocket};
     bool adopt_ = false;
+
+    LeddClient inputd_{kInputdSocket};
+    controls::Settings controls_;   // as the service last said, or as we last set them
+    bool controls_adopt_ = false;
+    std::string controls_status_;   // the status line's words from scroll_unit= on
+    uint32_t last_controls_poll_ = 0, last_controls_push_ = 0;
     uint32_t last_poll_ = 0, last_push_ = 0;
     std::string hardware_, hw_error_, reply_error_, status_text_;
 };

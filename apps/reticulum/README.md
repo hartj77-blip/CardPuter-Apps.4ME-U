@@ -13,6 +13,8 @@ person's key. It runs over whatever links you have, at the same time:
   all. Its radio speaks the same over-the-air format as an [RNode](https://unsigned.io/rnode/), so
   it talks to Sideband and NomadNet users with an RNode, and to RNodes on their own.
 - **USB RNode**: an RNode (any board with RNode firmware) on the USB port.
+  [ESP Flasher](../flasher/README.md) can make one from a Heltec LoRa32, LilyGO T-Beam, T-Deck,
+  T3S3 or LoRa32 board (Get RNode for Reticulum).
 
 What it does, in short:
 

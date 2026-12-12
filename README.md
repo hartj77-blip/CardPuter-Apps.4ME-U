@@ -85,7 +85,7 @@ numbers) is made up. [The apps](#the-apps) lists every one.
 <td align="center"><a href="apps/rf/README.md"><img src="docs/screens/rf.png" width="300" alt="RF Tools: Nine tools for a USB radio"></a><br><b>RF Tools</b><br>Nine tools for a USB radio</td>
 </tr>
 <tr>
-<td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files or LauncherHub's"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files or LauncherHub's</td>
+<td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files, LauncherHub's, Meshtastic or RNode"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files, LauncherHub's, Meshtastic or RNode</td>
 </tr>
 </table>
 
@@ -209,7 +209,7 @@ This is where things stand.
 | Every app loads as a module into a real ZeroShell | Yes, in CI |
 | Every app installs, side by side with all the others, and removes cleanly with the real apt on Debian trixie arm64 | Yes, in CI, in a container with Raspberry Pi's repository added |
 | The apps still build against the next ZeroOS (its `main` branch) | Yes, in CI, as a second build of everything |
-| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, address box, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog and esptool output, Grove's LED effects and its Scroll and Dual Button keys, Jellyfin's requests and cover art, Libretro's borders, covers and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, Reticulum's client and Cap LoRa-1262 driver, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
+| Unit tests for the parts that can run without a screen (AI requests, Browser's page engine, address box, requests and full view, Car's phone player and USB live sound, Car v2's spoken directions, Remote Desktop's host list, ESP Flasher's firmware checks, catalog, Meshtastic and RNode answers, and esptool and rnodeconf output, Grove's LED effects and its Scroll and Dual Button keys, Jellyfin's requests and cover art, Libretro's borders, covers and gamepads, Media's Winamp skins, Mesh's Meshtastic protocol and client, Pi-hole's helper and status lines, Reticulum's client and Cap LoRa-1262 driver, RF Tools' DSP, Router's script, the kit's TV video) | Yes, in CI |
 | Mesh against a stand-in Meshtastic radio: its client, and its radio daemon over real sockets with several clients at once | Yes, in CI |
 | Reticulum for real: two of its daemons, with the real Reticulum and LXMF, hear each other and swap messages over a TCP link, from the source and again installed on Debian trixie arm64 ([what it checks](apps/reticulum/README.md#how-it-is-tested)) | Yes, in CI |
 | Pi-hole for real in Debian trixie arm64: Pi-hole's own FTL started, the real blocklist downloaded, a listed name answered with `0.0.0.0`, listening only where the app says, the helper run as the home-screen user ([what it checks](apps/pihole/README.md#how-it-is-built-and-tested)) | Yes, in CI |
@@ -381,7 +381,7 @@ covers the Cap LoRa-1262 and Grove GPS units.
 | App | Id | What it does | Brings |
 | --- | --- | --- | --- |
 | [Dev Tools](apps/dev/README.md) | `dev` | One package, four icons: **Code** (projects in `~/Code`, run with one key), **REPL** (Python, Lua, Node.js, bc, SQLite, a shell), **Git** (status, commit, pull, push, clone) and **Serial** (a serial monitor for Arduino, ESP32 and Pico boards) | git, micro, make, gcc, Lua 5.4, bc, sqlite3 |
-| [ESP Flasher](apps/flasher/README.md) | `flasher` | Flash ESP32 boards on the USB port (Cardputer, Cardputer ADV, StickC, Core, CYD and more): your own `.bin` files, about 400 firmwares for the Cardputer alone from LauncherHub (the catalog M5Launcher uses), or M5Launcher from its GitHub releases. Shows what a file is for and where it goes; board info, back-up and erase | esptool 4.7.0 from upstream (in the package), python3-serial, python3-intelhex |
+| [ESP Flasher](apps/flasher/README.md) | `flasher` | Flash ESP32 boards on the USB port (Cardputer, Cardputer ADV, StickC, Core, LilyGO's T-Deck, T-Beam, T-Display and more, Heltec LoRa32, CYD): your own `.bin` files, about 400 firmwares for the Cardputer alone from LauncherHub (the catalog M5Launcher uses), M5Launcher from its GitHub releases, Meshtastic for about 75 ESP32 boards, or RNode firmware for Reticulum on 11 LoRa boards (set up with rnodeconf, ready for Reticulum's USB RNode). Shows what a file is for and where it goes; board info, back-up and erase | esptool 4.7.0 from upstream and Reticulum 1.6.2's rnodeconf (in the package), python3-serial, python3-intelhex, python3-cryptography |
 | [AI](apps/ai/README.md) | `ai` | Chat with Claude, ChatGPT, Gemini, OpenRouter, Groq, Mistral, a local Ollama server or any OpenAI-compatible server, using your own API key | nothing (requests go through curl, which is in ZeroOS) |
 
 ## Where your files go
@@ -408,11 +408,11 @@ Terminal, SSH, or another computer.
 | `~/Games/covers/<console>/` | Box art, `<game>.png` or `.jpg` | you, Libretro's Get covers |
 | `~/Games/settings` | Libretro's border, picture, carry-on and TV settings | Libretro |
 | `~/Code/` | Your projects | Dev Tools |
-| `~/Firmware/` | ESP32 firmware you downloaded, and back-ups of boards' flash | ESP Flasher |
-| `~/.config/zeroos/flasher` | ESP Flasher's kind of board and speed | ESP Flasher |
+| `~/Firmware/` | ESP32 firmware you downloaded (Meshtastic and RNode in a folder each), and back-ups of boards' flash | ESP Flasher |
+| `~/.config/zeroos/flasher` | ESP Flasher's kinds of board and speed | ESP Flasher |
 | `~/IR/` | Remotes you taught or saved | IR Remote |
 | `~/.cache/zeroos/browser/` | Pages and pictures you opened, to read offline. Safe to delete | Browser |
-| `~/.cache/zeroos/flasher/` | LauncherHub's last answers. Safe to delete | ESP Flasher |
+| `~/.cache/zeroos/flasher/` | LauncherHub's, Meshtastic's and RNode's last answers. Safe to delete | ESP Flasher |
 | `~/.cache/zeroos/jellyfin/` | Cover art from your Jellyfin server, at the size of the screen's cards (mode 700). Emptied when you sign out. Safe to delete | Jellyfin |
 | `~/.config/zeroos/browser/` | Browser's bookmarks, history, settings and cookies (`cookies.txt` holds your sign-ins; mode 600), and in `chromium/` the full view's own cookies and cache | Browser |
 | `~/.config/zeroos/ai.conf` | AI's settings and API keys (mode 600) | AI |
@@ -1148,7 +1148,7 @@ and it will be added. The OS underneath has [its own credits](https://github.com
 | [Pi-hole](https://pi-hole.net): [FTL](https://github.com/pi-hole/FTL) v6.9 (its arm64 release, checked against its SHA-256), the [core scripts](https://github.com/pi-hole/pi-hole) v6.6 (commit `f7c0220`) and the [web interface](https://github.com/pi-hole/web) v6.6.1 (commit `fb699c4`), by Pi-hole, LLC and contributors. FTL includes [dnsmasq](https://thekelleys.org.uk/dnsmasq/doc.html), [SQLite](https://sqlite.org), [CivetWeb](https://github.com/civetweb/civetweb) and more, credited in [FTL's repository](https://github.com/pi-hole/FTL) | Pi-hole, packaged as Pi-hole's installer lays it out. Updates and uninstall point to the Apps app, and the logrotate file is filled in (`apps/pihole/prepare.sh`) | EUPL-1.2 (licence texts in `/usr/share/doc/zeroos-app-pihole/`) |
 | [Pwnagotchi](https://github.com/jayofelony/pwnagotchi) 2.9.5.8 by evilsocket, jayofelony and contributors (commit `43fc990`, the `noai` branch) | Pwnagotchi, run headless with small changes so it runs on Debian's Python packages and never renames or reboots the device (`apps/pwnagotchi/prepare.sh`) | GPL-3.0. See [apps/pwnagotchi/files/THIRD_PARTY.md](apps/pwnagotchi/files/THIRD_PARTY.md) |
 | [bettercap](https://github.com/jayofelony/bettercap) (commit `16a9918`, the `pcapng` branch) and [pwngrid](https://github.com/jayofelony/pwngrid) (commit `913a03f`) by evilsocket and jayofelony, with the [Pwnagotchi caplets](https://github.com/jayofelony/caplets) (commit `3c90f78`) | Pwnagotchi's radio and peer-grid binaries. Built from source by `apps/pwnagotchi/prepare.sh` and shipped in the Pwnagotchi package; the caplets keep bettercap's API on loopback | GPL-3.0. See [apps/pwnagotchi/files/THIRD_PARTY.md](apps/pwnagotchi/files/THIRD_PARTY.md) |
-| [Reticulum](https://github.com/markqvist/Reticulum) 1.6.2 and [LXMF](https://github.com/markqvist/LXMF) 1.3.2 by Mark Qvist, from PyPI ([rns](https://pypi.org/project/rns/1.6.2/), [lxmf](https://pypi.org/project/lxmf/1.3.2/), each checked against its SHA-256) | Reticulum's daemon runs them, unchanged (`apps/reticulum/prepare.sh`) | Reticulum License: MIT-style, with two restrictions on use (licence texts in `/usr/share/doc/zeroos-app-reticulum/`) |
+| [Reticulum](https://github.com/markqvist/Reticulum) 1.6.2 and [LXMF](https://github.com/markqvist/LXMF) 1.3.2 by Mark Qvist, from PyPI ([rns](https://pypi.org/project/rns/1.6.2/), [lxmf](https://pypi.org/project/lxmf/1.3.2/), each checked against its SHA-256) | Reticulum's daemon runs them, unchanged (`apps/reticulum/prepare.sh`). ESP Flasher carries the same `rns` (only its `RNS` package) for `rnodeconf`, which sets up boards flashed with RNode firmware (`apps/flasher/prepare.sh`) | Reticulum License: MIT-style, with two restrictions on use (licence texts in `/usr/share/doc/zeroos-app-reticulum/` and `/usr/share/doc/zeroos-app-flasher/`) |
 | [Ragnar](https://github.com/PierreGode/Ragnar) by PierreGode (commit `313ee7e`), a fork of Bjorn | Ragnar, unmodified apart from one deleted sample image (`web/screen.png`), started by our `zeroos_ragnar.py` | MIT. See [apps/ragnar/files/THIRD_PARTY.md](apps/ragnar/files/THIRD_PARTY.md) |
 
 ### Data and designs
@@ -1198,6 +1198,8 @@ or key.
 | A Reticulum internet hub you choose (lists on [directory.rns.recipes](https://directory.rns.recipes) and [rmap.world](https://rmap.world)), only when you turn **Internet hub** on | Reticulum |
 | [Reddit](https://www.reddit.com) (its own site, loaded by Chromium when you open a Reddit address) | Browser's Reddit reader |
 | [LauncherHub](https://api.launcherhub.net/firmwares?category=cardputer) (`api.launcherhub.net`), the firmware catalog of [M5Launcher](https://github.com/bmorcelli/Launcher) by bmorcelli; the firmware files themselves from [M5Stack's M5Burner](https://docs.m5stack.com/en/download) storage or their authors' GitHub releases; [M5Launcher's releases](https://github.com/bmorcelli/Launcher/releases) on GitHub | ESP Flasher. The firmware is other people's, downloaded unchanged; see [Is the firmware safe?](apps/flasher/README.md#is-the-firmware-safe) |
+| [Meshtastic](https://meshtastic.org)'s API (`api.meshtastic.org`: its boards and releases) and release server (`release.meshtastic.org`: each board's firmware files and manifest), the ones its [web flasher](https://flasher.meshtastic.org) uses | ESP Flasher's Get Meshtastic. Meshtastic's firmware (GPL-3.0), downloaded unchanged |
+| [RNode firmware](https://github.com/markqvist/RNode_Firmware)'s [GitHub releases](https://github.com/markqvist/RNode_Firmware/releases) by Mark Qvist (`release.json` and `rnode_firmware_<board>.zip`) | ESP Flasher's Get RNode for Reticulum. The firmware (GPL-3.0), downloaded unchanged |
 
 ### References
 
@@ -1221,4 +1223,8 @@ or key.
 - [M5Launcher](https://github.com/bmorcelli/Launcher)'s source (`src/onlineLauncher.cpp`, its boards' `OTA_TAG`s
   and release names) for how LauncherHub's API is asked and which board names it uses, and
   Espressif's [image format](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/firmware-image-format.html)
-  docs for what ESP Flasher reads from a `.bin` file's header.
+  docs for what ESP Flasher reads from a `.bin` file's header (and the SHA-256 an app image carries).
+- Meshtastic's [web flasher](https://github.com/meshtastic/web-flasher) (GPL-3.0) for where a fresh
+  Meshtastic install writes each file and how its manifests and partition names are read, and
+  Reticulum's `rnodeconf` (`RNS/Utilities/rnodeconf.py`) for the RNode boards, their EEPROM codes,
+  esptool options and offsets, and how a board is set up after flashing. No code is copied.

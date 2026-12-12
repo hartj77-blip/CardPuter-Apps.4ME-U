@@ -1,0 +1,19 @@
+# pwngrid, the Pwnagotchi peer grid. Installed but NOT enabled: the grid plugin
+# is off by default on ZeroOS (zeroos-pwnagotchi.toml), so this does not run
+# unless you turn the grid on and start it yourself. pwngrid is also what makes
+# the unit's key pair; the launch script does that with openssl instead, so a
+# first hunt needs neither pwngrid nor an account.
+[Unit]
+Description=Pwnagotchi peer grid (pwngrid)
+Documentation=https://pwnagotchi.org
+Wants=network.target
+After=bettercap.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pwngrid -keys /etc/pwnagotchi -peers /etc/pwnagotchi/peers -address 127.0.0.1:8666 -wait -log /etc/pwnagotchi/log/pwngrid-peer.log
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

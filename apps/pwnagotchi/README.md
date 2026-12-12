@@ -15,12 +15,12 @@ moods and hunt are the same.
 handshakes transmits (deauth) and is likely against the law on networks you
 don't have permission for.
 
-> **Scaffold, not yet run on hardware.** The ZeroShell app, the service, the
-> firewall, the adapter detection and the config overlay are written and the
-> app builds. Pwnagotchi itself starts and serves its face and dashboard (tested
-> in CI's way, below), but it can't hunt yet: it needs a monitor-mode USB
-> adapter and **bettercap**, which isn't packaged yet. See
-> [What's left](#whats-left).
+> **Not yet run on hardware.** The ZeroShell app, the service, the firewall, the
+> adapter detection and the config overlay are written, the app builds, and the
+> whole stack is bundled: Pwnagotchi's Python, plus **bettercap** and
+> **pwngrid** built from source. Pwnagotchi starts and serves its face and
+> dashboard (tested in CI's way, below). What hasn't been done is a run on a
+> real Cardputer with a monitor-mode USB adapter. See [What's left](#whats-left).
 
 ## The adapter (required)
 
@@ -75,7 +75,14 @@ bar while it does (ZeroOS 0.9.13 and later). **Turn off** in the app, or
 
 - `pwnagotchi.service` runs Pwnagotchi as root (monitor mode and bettercap need
   it; unlike Bjorn/Ragnar this is not a sandboxed `DynamicUser`).
-  `ExecStartPre` writes the detected adapter into `main.iface`.
+  `ExecStartPre` writes the detected adapter's monitor name into `main.iface`.
+- `bettercap.service` is pulled in by `pwnagotchi.service` (`Requires=`). Its
+  launcher puts the USB adapter into monitor mode (`<adapter>mon`, via
+  `pwnagotchi-monitor`) and runs **bettercap** with the Pwnagotchi caplet.
+  bettercap's REST API stays on `127.0.0.1:8081`; Pwnagotchi drives it there.
+- **pwngrid** (the peer grid) is installed but its service is off: the grid
+  plugin is off by default, and the unit's key pair is made with openssl, so a
+  first hunt needs neither pwngrid nor an account.
 - The web face is on `:8080`; `files/zeroos-pwnagotchi.toml` is the ZeroOS
   overlay on Pwnagotchi's defaults, copied to `/etc/pwnagotchi/config.toml` on
   the first start (your later edits there are kept).
@@ -117,21 +124,19 @@ expected.
 
 ## What's left
 
-1. **bettercap**: Pwnagotchi drives bettercap's REST API to touch the radio.
-   It's a Go binary, not in Debian at a pwnagotchi-compatible version. Needs a
-   `bettercap.service` + `bettercap-launcher` (fetch a release binary, or build
-   it) before Pwnagotchi can actually hunt. The service already `Requires=` it,
-   so until then **Turn on** fails ("Couldn't start"; systemd reports
-   `bettercap.service` not found).
-2. **pwngrid**: the peer grid and handshake upload. Another Go binary; the
-   `grid` plugin is off until it's packaged. It can use the key pair the launch
-   script makes.
-3. **Test on a device with an adapter**: bring-up order (bettercap up, adapter
-   to monitor, Pwnagotchi launches, `/ui` serves a face), the restore-iface
-   path on stop, and whether the Cardputer's RAM holds Pwnagotchi + bettercap.
-   Then bump the pinned commit deliberately.
-4. **Plugins**: only the default plugins have been looked at. Ones that need
-   GPIO, a UPS HAT or Bluetooth tethering won't do anything here.
+1. **Test on a device with a monitor-mode adapter.** Everything is bundled and
+   builds, but the whole chain has only been exercised piece by piece, never on
+   hardware. What to check: the monitor interface comes up on the USB adapter
+   (`pwnagotchi-monitor`), bettercap starts on it and its REST answers, the face
+   at `/ui` and the dashboard serve, handshakes land in
+   `/etc/pwnagotchi/handshakes`, and the restore-iface path hands the adapter
+   back on stop. Then whether the Cardputer's RAM holds Pwnagotchi + bettercap.
+2. **Bump the pins** once it's confirmed on hardware: Pwnagotchi `43fc990`,
+   bettercap `16a9918` (pcapng), pwngrid `913a03f`, caplets `3c90f78`.
+3. **The grid**, if you want it: turn the `grid` plugin back on and enable
+   `pwngrid-peer.service`. It can use the key pair the launch script makes.
+4. **Plugins** beyond the defaults haven't been looked at; ones that need GPIO,
+   a UPS HAT or Bluetooth tethering won't do anything here.
 
 ## Licence
 

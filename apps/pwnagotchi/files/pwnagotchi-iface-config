@@ -10,7 +10,7 @@ IFACE=$(/usr/lib/zeroos/pwnagotchi-iface) || {
     echo "pwnagotchi: plug one in (Atheros AR9271, MediaTek MT7612U, ...); the built-in radio can't do monitor mode." >&2
     exit 1
 }
-echo "pwnagotchi: hunting interface is $IFACE"
+echo "pwnagotchi: adapter $IFACE, monitor interface ${IFACE}mon"
 
 CONF=/etc/pwnagotchi/config.toml
 mkdir -p "$(dirname "$CONF")" /etc/pwnagotchi/log
@@ -29,7 +29,7 @@ with open(path) as fp:
     doc = tomlkit.parse(fp.read())
 if "main" not in doc:
     doc["main"] = tomlkit.table()
-doc["main"]["iface"] = iface
+doc["main"]["iface"] = iface + "mon"
 with open(path + ".tmp", "w") as fp:
     fp.write(tomlkit.dumps(doc))
 PY

@@ -91,6 +91,8 @@ jobs:
           apt-get install -y -qq git ca-certificates curl gpg cmake g++ dpkg-dev python3 file zlib1g-dev maptool osmium-tool >/dev/null
           # Car's prepare.sh builds iPod mode's kernel driver and its client (Go).
           apt-get install -y -qq --no-install-recommends make patch golang-go >/dev/null
+          # Pwnagotchi's prepare.sh builds bettercap and pwngrid (Go, with cgo).
+          apt-get install -y -qq --no-install-recommends libpcap-dev libusb-1.0-0-dev >/dev/null
           apt-get install -y -qq --no-install-recommends pkgconf libvncserver-dev freerdp3-dev librtlsdr-dev >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

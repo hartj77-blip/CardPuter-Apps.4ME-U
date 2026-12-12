@@ -8,6 +8,11 @@
 main.name = "zeroshell"
 main.lang = "en"
 
+# The monitor interface is made on the USB adapter (the built-in radio can't).
+# pwnagotchi runs this to bring it up; bettercap's launcher runs it too.
+main.mon_start_cmd = "/usr/lib/zeroos/pwnagotchi-monitor"
+main.mon_stop_cmd = ""
+
 # The web face EinkView mirrors and the dashboard open from. Auth off: the
 # firewall (zeroos-pwnagotchi-firewall) keeps :8080 to loopback + Tailscale
 # until "Allow network", so there is no login to add here.

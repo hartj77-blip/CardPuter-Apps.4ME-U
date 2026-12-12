@@ -5,11 +5,14 @@
 #     auth off, e-paper display off, account/internet plugins off;
 #   - a launch script that points Pwnagotchi at the vendored tree.
 #
-# NOTE: this vendors the Pwnagotchi Python only. bettercap and pwngrid (both Go
-# binaries) are what actually drive the radio and the grid, and they are not in
-# Debian at pwnagotchi-compatible versions; packaging them is the remaining
-# work (see README "What's left"). Until then the service starts but bettercap
-# is absent, so this has NOT been run end to end on hardware.
+# This also builds the two Go binaries Pwnagotchi needs, from jayofelony's forks
+# (both GPL-3.0), so one install of this package pulls the whole stack:
+#   - bettercap (the pcapng branch), which drives the radio; Pwnagotchi talks to
+#     its REST API on 127.0.0.1:8081;
+#   - pwngrid, the peer grid (installed but off: the grid plugin is off here);
+#   - the Pwnagotchi caplets bettercap loads.
+# Go 1.25 is needed; Debian trixie has 1.24, so the build lets Go fetch the
+# 1.25 toolchain (GOTOOLCHAIN=auto). Not yet run end to end on hardware.
 #
 # COMMIT is upstream's default branch (noai, 2.9.5.8). Its old master branch is
 # stale (no pwnagotchi/cli.py). Bump COMMIT deliberately and re-check on a
@@ -20,7 +23,7 @@ REPO="https://github.com/jayofelony/pwnagotchi"
 COMMIT="43fc990d2baa2b24e62fd1c43ef35877ab6ff11b"   # noai, 2.9.5.8
 DEST="$WORK/pwnagotchi"
 
-[ -f "$DEST/launch" ] && exit 0
+[ -f "$DEST/launch" ] && [ -x "$WORK/bin/bettercap" ] && [ -x "$WORK/bin/pwngrid" ] && exit 0
 rm -rf "$DEST" "$DEST.tmp"
 
 git clone --filter=blob:none "$REPO" "$DEST.tmp"
@@ -29,7 +32,9 @@ rm -rf "$DEST.tmp/.git" "$DEST.tmp/.github"
 # Upstream's Raspberry Pi image build (pi-gen, stages, kernel configs) isn't
 # needed here: only the pwnagotchi package, its licence and README ship.
 rm -rf "$DEST.tmp"/pi-gen-* "$DEST.tmp"/stage3* "$DEST.tmp"/config-* "$DEST.tmp/scripts" \
-       "$DEST.tmp/Makefile" "$DEST.tmp/pwndroid_privacy_policy"
+       "$DEST.tmp/Makefile" "$DEST.tmp/pwndroid_privacy_policy" "$DEST.tmp/.idea" \
+       "$DEST.tmp"/.gitignore "$DEST.tmp"/.gitmodules "$DEST.tmp/CODE_OF_CONDUCT.md" \
+       "$DEST.tmp/CONTRIBUTING.md" "$DEST.tmp/MANIFEST.in"
 
 src_files="${F:-$(cd "$(dirname "$0")" && pwd)/files}"
 
@@ -113,3 +118,47 @@ chmod 0755 "$DEST.tmp/launch"
     || { echo "error: pwnagotchi/defaults.toml not found in the vendored tree" >&2; exit 1; }
 
 mv "$DEST.tmp" "$DEST"
+
+# ---------------------------------------------------------------------------
+# bettercap, pwngrid and the caplets (Go; jayofelony's forks, GPL-3.0).
+# ---------------------------------------------------------------------------
+# Pinned commits: bump deliberately and re-check on hardware.
+BETTERCAP_REPO="https://github.com/jayofelony/bettercap"
+BETTERCAP_COMMIT="16a9918685025642a9920aee9c8f1fd48f40cd32"   # pcapng
+PWNGRID_REPO="https://github.com/jayofelony/pwngrid"
+PWNGRID_COMMIT="913a03fe53d9ae69e70ff070c9d35c6ada071e9c"
+CAPLETS_REPO="https://github.com/jayofelony/caplets"
+CAPLETS_COMMIT="3c90f7871f2c60585ff7c76fb68701ace395285a"
+
+export GOTOOLCHAIN=auto GOFLAGS=-mod=mod CGO_ENABLED=1
+export GOPATH="$WORK/go" GOCACHE="$WORK/go/cache"
+mkdir -p "$WORK/bin" "$WORK/caplets" "$WORK/src"
+
+build_go() {   # <name> <repo> <commit> <go-package-to-build>
+    name=$1; repo=$2; commit=$3; pkg=$4
+    src="$WORK/src/$name"
+    [ -d "$src/.git" ] || git clone --filter=blob:none "$repo" "$src"
+    git -C "$src" checkout -q "$commit"
+    ( cd "$src" && go build -o "$WORK/bin/$name" "$pkg" )
+    [ -x "$WORK/bin/$name" ] || { echo "error: failed to build $name" >&2; exit 1; }
+}
+
+# bettercap: `go build .` from the repo root.
+build_go bettercap "$BETTERCAP_REPO" "$BETTERCAP_COMMIT" "."
+# pwngrid: the command lives under cmd/pwngrid.
+build_go pwngrid "$PWNGRID_REPO" "$PWNGRID_COMMIT" "./cmd/pwngrid/"
+
+# Caplets: take only the two Pwnagotchi ones, and adapt them for ZeroOS:
+#   - drop the hard-coded `set wifi.interface wlan0mon` (the launcher passes
+#     -iface <adapter>mon, and Pwnagotchi sets it again over REST);
+#   - keep the REST API on loopback only (127.0.0.1), not 0.0.0.0.
+caps="$WORK/src/caplets"
+[ -d "$caps/.git" ] || git clone --filter=blob:none "$CAPLETS_REPO" "$caps"
+git -C "$caps" checkout -q "$CAPLETS_COMMIT"
+for cap in pwnagotchi-auto pwnagotchi-manual; do
+    [ -f "$caps/$cap.cap" ] || { echo "error: $cap.cap not found in caplets (changed upstream?)" >&2; exit 1; }
+    sed -e '/^set wifi.interface /d' \
+        -e 's/^set api.rest.address .*/set api.rest.address 127.0.0.1/' \
+        "$caps/$cap.cap" > "$WORK/caplets/$cap.cap"
+    grep -q '^set api.rest.port' "$WORK/caplets/$cap.cap" || { echo "error: $cap.cap has no api.rest.port" >&2; exit 1; }
+done

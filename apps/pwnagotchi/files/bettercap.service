@@ -1,0 +1,25 @@
+# bettercap's REST API, which Pwnagotchi drives to touch the radio. Started by
+# pwnagotchi.service (Requires=), not at boot. Needs root and a monitor-mode
+# USB adapter; the launcher puts the adapter into monitor mode first.
+[Unit]
+Description=bettercap REST API for Pwnagotchi (127.0.0.1:8081)
+Documentation=https://bettercap.org
+Wants=network.target
+After=network.target
+
+[Service]
+Type=simple
+LimitNOFILE=65535
+TasksMax=infinity
+ExecStart=/usr/lib/zeroos/pwnagotchi-bettercap-launcher
+StandardOutput=append:/etc/pwnagotchi/log/bettercap.log
+StandardError=append:/etc/pwnagotchi/log/bettercap.log
+# Low priority, like pwnagotchi.service: spare CPU only.
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

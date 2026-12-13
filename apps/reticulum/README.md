@@ -50,7 +50,7 @@ have (below).
 Reticulum keeps going when you leave the app, and starts again after a reboot: its icon is in the
 status bar while it runs. To stop it, choose **Turn off Reticulum** in **Network**, or **Close App**
 (Del on Reticulum in the Alt + Tab strip). Either way it stays off, after a reboot too, until you
-turn it on again (since Reticulum 1.0.3, with ZeroOS 0.9.15 or newer; before, Close App only
+turn it on again (since Reticulum 1.0.3, with ZeroOS 0.9.16 or newer; before, Close App only
 closed the screen).
 
 The keys are the ones every ZeroOS app uses: **Enter** does the main thing, **Esc** goes back one

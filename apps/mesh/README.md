@@ -43,7 +43,7 @@ straight away), **1** to **9** pick a row, **0** shows every key. In a list, typ
 The radio keeps going when you leave the app, so messages keep arriving: Mesh's icon is in the
 status bar while it runs, and it comes back on by itself after a reboot. To stop it, choose
 **Turn off mesh**, or **Close App** (Del on Mesh in the Alt + Tab strip). Either way it stays off,
-after a reboot too, until you turn it on again (since Mesh 2.1.4, with ZeroOS 0.9.15 or newer;
+after a reboot too, until you turn it on again (since Mesh 2.1.4, with ZeroOS 0.9.16 or newer;
 before, Close App only closed the screen).
 
 ### Chats

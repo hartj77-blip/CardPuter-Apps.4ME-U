@@ -145,6 +145,8 @@ Live TV libraries aren't listed: there's no tuner support.
 
 ## Cover art
 
+<img src="../../docs/screens/jellyfin-music.png" width="480" alt="A music library as a grid of album covers, with the now-playing bar below">
+
 Every card shows the picture Jellyfin's own apps would: an album's cover, a
 film's poster, an episode's still, a library's picture, an artist's photo. A
 track shows its album's cover. In lists of mixed things the picture is
@@ -286,6 +288,8 @@ Tracks in mp3, flac, ogg, opus, m4a or wav play as they are; the server
 converts anything else to mp3.
 
 ## Watching video
+
+<img src="../../docs/screens/jellyfin-video.png" width="480" alt="A video playing full screen, with its progress bar, time, volume and the CPU, memory and frame rate readout">
 
 A film, an episode or a video opens its **page** first, as in Jellyfin's own
 apps: the poster or still, the year, how long it is, its rating, whether you

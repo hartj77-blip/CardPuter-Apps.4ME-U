@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks zeroos-car2-voice (Directions as text) with the recognizer and
-# pw-record standing in as stubs: that it does nothing until switched on,
+# pw-record standing in as stubs: that it doesn't run while switched off,
 # records the sound output only while something plays (or Bluetooth is on)
 # and stops a while after, follows iPod mode to its copy of the sound, and
-# stops (and clears the last direction) when switched off.
+# ends (and clears the last direction) when switched off.
 #   apps/car2/tests/car2-voice-test.sh
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -49,12 +49,19 @@ echo "error: the iPod driver didn't load" > "$T/state"
 is "iPod mode that failed: the output" "$("$V" source)" output
 rm -f "$T/mode" "$T/state"
 
-# The service.
+# Switched off: not wanted (the service's ExecCondition), and "run" ends at once.
+if "$V" wanted; then is "switched off: not wanted" yes no; else is "switched off: not wanted" no no; fi
+echo off > "$T/setting"
+if "$V" wanted; then is "\"off\": not wanted" yes no; else is "\"off\": not wanted" no no; fi
+if timeout 5 "$V" run 2> "$T/log"; then is "switched off: run ends" yes yes; else is "switched off: run ends" no yes; fi
+is "...with nothing listening" "$(cat "$T/calls" 2>/dev/null)" ""
+
+# The service, switched on.
+echo on > "$T/setting"
+if "$V" wanted; then is "switched on: wanted" yes yes; else is "switched on: wanted" no yes; fi
 "$V" run 2> "$T/log" &
 pids=$!
-sleep 3
-is "switched off: nothing listens" "$(cat "$T/calls" 2>/dev/null)" ""
-echo on > "$T/setting"
+runner=$pids
 sleep 3
 is "switched on, nothing plays (a recording doesn't count): nothing listens" "$(cat "$T/calls" 2>/dev/null)" ""
 echo "state: RUNNING" > "$T/asound/card0/pcm0p/sub0/status"
@@ -83,6 +90,7 @@ sleep 3
 is "switched off: the last direction is cleared" "$([ -e "$T/run/direction" ] && echo there || echo gone)" gone
 is "...and the listener has stopped" "$(pgrep -f "sleep 600" -P "$(pgrep -f "$T/bin/listen" | tr '\n' ',' | sed 's/,$//')" 2>/dev/null | wc -l)" 0
 grep -q "switched off" "$T/log" && echo "ok   ...and says so" || { echo "FAIL no 'switched off' in: $(cat "$T/log")"; fails=$((fails + 1)); }
+is "...and the service ends" "$(kill -0 "$runner" 2>/dev/null && echo running || echo ended)" ended
 kill $pids 2>/dev/null || true; wait 2>/dev/null || true; pids=""
 
 # Not installed: says so and stops.

@@ -40,6 +40,12 @@ The keys are the ones every ZeroOS app uses: **Enter** does the main thing, **Es
 step, **Tab** opens the menu of everything the screen can do (and **Ctrl + its letter** does it
 straight away), **1** to **9** pick a row, **0** shows every key. In a list, typing filters it.
 
+The radio keeps going when you leave the app, so messages keep arriving: Mesh's icon is in the
+status bar while it runs, and it comes back on by itself after a reboot. To stop it, choose
+**Turn off mesh**, or **Close App** (Del on Mesh in the Alt + Tab strip). Either way it stays off,
+after a reboot too, until you turn it on again (since Mesh 2.1.4, with ZeroOS 0.9.16 or newer;
+before, Close App only closed the screen).
+
 ### Chats
 
 The channels come first, then the people you've written to, newest first. A row says what was said
@@ -215,6 +221,10 @@ The rest of the package is as before 2.0:
 - `files/meshtasticd-zeroos.conf`: power the cap first, never start at boot (the app starts it),
   start zeroos-meshd with it, run at a lower priority, and be among the first stopped if memory
   runs out;
+- `files/background` (as `/usr/lib/zeroos/background/mesh`, since 2.1.4): tells ZeroShell that
+  Mesh works in the background, so the status bar shows its icon while meshtasticd runs and Close
+  App stops meshtasticd (zeroos-meshd and Allow phones stop with it). ZeroShell then counts Mesh as
+  off and doesn't start it again at boot;
 - `files/zeroos-mesh-firewall` and `files/zeroos-mesh-lan.service`: nothing on these ports asks
   for a login, so an nftables table (`inet zeroos_mesh`) keeps port 4404 to this device always, and
   ports 4403 and 9443 to this device and your tailnet until you allow phones.

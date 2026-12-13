@@ -1,0 +1,5 @@
+#!/bin/sh
+# Close App in ZeroShell's Alt + Tab strip runs this (as the UI user) after
+# stopping zeroos-reticulum: closed means off, as "Turn off Reticulum" does,
+# so it doesn't start again at boot. The app turns it on again.
+rm -f "$HOME/.local/share/zeroos/reticulum/on"

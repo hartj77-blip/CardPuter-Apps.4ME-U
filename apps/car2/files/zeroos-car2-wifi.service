@@ -1,11 +1,19 @@
 # Wi-Fi off while a phone's music plays (Car v2's README.md, "Wi-Fi and
-# Bluetooth"). Installed and started with Car v2. Stands aside while the
-# first Car app's zeroos-car-wifi.service does the same.
+# Bluetooth"). Runs only while Bluetooth is on: no phone can play music
+# without it. Stands aside while the first Car app's zeroos-car-wifi.service
+# does the same.
 [Unit]
 Description=ZeroOS Car v2: Wi-Fi off while a phone's music plays
 After=bluetooth.service NetworkManager.service
+# Started with bluetoothd (ZeroOS runs it only while Bluetooth is on) and
+# stopped with it, which puts Wi-Fi back (ExecStopPost). PartOf, not BindsTo:
+# starting this never starts Bluetooth.
+PartOf=bluetooth.service
 
 [Service]
+# Not at boot, nor at install, while Bluetooth is off (an older version was
+# wanted by multi-user.target, and that link may still be there).
+ExecCondition=/bin/systemctl -q is-active bluetooth.service
 ExecStart=/usr/lib/zeroos/car2-wifi run
 ExecStopPost=/usr/lib/zeroos/car2-wifi restore
 Restart=on-failure
@@ -13,4 +21,4 @@ RestartSec=10
 Nice=10
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=bluetooth.service

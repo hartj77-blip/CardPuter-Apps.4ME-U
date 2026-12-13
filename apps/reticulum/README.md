@@ -47,6 +47,12 @@ It talks to no server of ours: only to the links you turn on.
 **Local network** is on from the start. For the others, go to **Network** and turn on the links you
 have (below).
 
+Reticulum keeps going when you leave the app, and starts again after a reboot: its icon is in the
+status bar while it runs. To stop it, choose **Turn off Reticulum** in **Network**, or **Close App**
+(Del on Reticulum in the Alt + Tab strip). Either way it stays off, after a reboot too, until you
+turn it on again (since Reticulum 1.0.3, with ZeroOS 0.9.16 or newer; before, Close App only
+closed the screen).
+
 The keys are the ones every ZeroOS app uses: **Enter** does the main thing, **Esc** goes back one
 step, **Tab** opens the menu of everything the screen can do (and **Ctrl + its letter** does it
 straight away), **1** to **9** pick a row.
@@ -112,7 +118,7 @@ them; their next announce doesn't change it), **Find a path** and **Forget** (yo
 | **Auto announce** | Every 30 minutes to once a day, or only when you ask. Every 3 hours from the start |
 | **Pass on others' traffic** | Makes the Cardputer a transport node, carrying traffic between other people's links. Off from the start: it costs battery and airtime |
 | **Log**, **About** | Reticulum's own log, newest first; the version, each link's traffic, and the credits |
-| **Turn off Reticulum** | Stops it until you turn it on again. While it's on, it starts again at boot |
+| **Turn off Reticulum** | Stops it until you turn it on again. While it's on, it starts again at boot. **Close App** (Del on Reticulum in the Alt + Tab strip) does the same |
 
 Changing a link or a LoRa setting restarts Reticulum, which takes a few seconds.
 
@@ -178,6 +184,12 @@ Removing the app keeps them. Delete the folder to start again with a new address
   or radio setting changes (exit 75: systemd starts it again), and answers the app. The service is
   enabled at install but only starts once the app has turned Reticulum on (the `on` file in your
   data folder).
+- **Close App** in ZeroShell's Alt + Tab strip: `files/background` (as
+  `/usr/lib/zeroos/background/reticulum`) tells ZeroShell that Reticulum works in the background,
+  so the status bar shows its icon while the service runs, and Close App stops the service and
+  then runs `files/reticulum.off`, which removes the `on` file: closed means off, after a reboot
+  too. The polkit rule (`files/93-zeroos-reticulum.rules`) lets the UI user (uid 1000, whatever
+  its name) start, stop and restart the service.
 - **Reticulum 1.6.2 and LXMF 1.3.2** aren't packaged by Debian, so the package brings them:
   `prepare.sh` downloads the wheels from PyPI and checks each against its pinned SHA-256, and the
   package unpacks them into `/usr/lib/zeroos/reticulum/vendor`. Debian provides the rest

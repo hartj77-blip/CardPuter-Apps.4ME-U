@@ -38,10 +38,10 @@ apps build on.
 
 ## A look at the apps
 
-Twenty-five of the 34, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
-[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). These were
-taken in that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network
-numbers) is made up. [The apps](#the-apps) lists every one.
+Twenty-seven of the 34, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
+[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). Maps and
+Libretro were taken on a real Cardputer Zero. The rest were taken in that browser simulator, so the
+hardware (battery, Wi-Fi, sensors, the server and network numbers) is made up. [The apps](#the-apps) lists every one.
 
 <table>
 <tr>
@@ -86,6 +86,8 @@ numbers) is made up. [The apps](#the-apps) lists every one.
 </tr>
 <tr>
 <td align="center"><a href="apps/flasher/README.md"><img src="docs/screens/flasher.png" width="300" alt="ESP Flasher: Flash ESP32 boards: your files, LauncherHub's, Meshtastic or RNode"></a><br><b>ESP Flasher</b><br>Flash ESP32 boards: your files, LauncherHub's, Meshtastic or RNode</td>
+<td align="center"><a href="apps/maps/README.md"><img src="docs/screens/maps.png" width="300" alt="Maps: An offline map with turn-by-turn directions"></a><br><b>Maps</b><br>An offline map with turn-by-turn directions</td>
+<td align="center"><a href="apps/games/README.md"><img src="docs/screens/games.png" width="300" alt="Libretro: Classic console games with libretro cores"></a><br><b>Libretro</b><br>Classic console games with libretro cores</td>
 </tr>
 </table>
 

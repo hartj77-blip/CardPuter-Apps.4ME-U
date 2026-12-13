@@ -17,7 +17,12 @@
 #     off, nothing else would. The recording is passive, so it doesn't
 #     keep the sound device open itself.
 #
-#   zeroos-car2-voice run     the service: follows the switch and the mode
+# Switched off, it doesn't run at all: the service starts only while the
+# switch is on ("wanted", its ExecCondition), Car v2 starts it when you turn
+# Directions on, and "run" ends when you turn them off.
+#
+#   zeroos-car2-voice run     the service: follows the mode until switched off
+#   zeroos-car2-voice wanted  succeeds if Directions as text is switched on
 #   zeroos-car2-voice source  which of the two it would listen to now (tests)
 set -u
 DIR=${ZEROOS_CAR2_VOICE_RUN:-/run/zeroos-car2}
@@ -133,10 +138,12 @@ run() {
                     echo "zeroos-car2-voice: nothing played for a while: not listening until something does" >&2
                 fi
             fi
-        elif [ -n "$pid" ]; then
+        else
+            # Switched off: nothing more to do until Car v2 starts it again.
             stop
             rm -f "$OUT"
             echo "zeroos-car2-voice: switched off" >&2
+            exit 0
         fi
         sleep "$INTERVAL"
     done
@@ -144,7 +151,8 @@ run() {
 
 case "${1:-run}" in
     run) run ;;
+    wanted) wanted ;;
     listen) listen "${2:-output}" ;;
     source) source_now ;;
-    *) echo "usage: zeroos-car2-voice [run|source]" >&2; exit 2 ;;
+    *) echo "usage: zeroos-car2-voice [run|wanted|source]" >&2; exit 2 ;;
 esac

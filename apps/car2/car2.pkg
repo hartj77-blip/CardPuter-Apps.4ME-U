@@ -6,7 +6,7 @@
 # mode's driver and client into $WORK/ipod.
 NAME="Car v2"
 SUMMARY="Car with spoken directions as text (from Waze or Google Maps on your phone), on the Cardputer and the car's screen; without USB live sound"
-APP_VERSION="2.0.2"
+APP_VERSION="2.0.3"
 # pw-record (pipewire-bin): iPod mode's sound and what Directions as text
 # listens to. aplay (alsa-utils): iPod mode's player. libatomic1: the
 # speech recognizer's library needs it.
@@ -14,8 +14,8 @@ DEPENDS="mtools, dosfstools, fdisk, pipewire-bin, alsa-utils, libatomic1"
 NEEDS="mtools, pipewire-bin"
 # The stick service first: stopping it takes iPod mode's driver out too.
 STOP_ON_REMOVE="zeroos-car2-usb.service zeroos-car2-ipod.service"
-# Wi-Fi off while a phone's music plays (README.md); Directions as text,
-# which waits until it is switched on in Car v2.
+# Wi-Fi off while a phone's music plays (README.md), only while Bluetooth is
+# on; Directions as text, only while it is switched on in Car v2.
 ENABLE="zeroos-car2-wifi.service zeroos-car2-voice.service"
 # BlueALSA (from the base image) takes a phone's music before PipeWire can,
 # then can't play it ("Host is down"): turned off at install (README.md).

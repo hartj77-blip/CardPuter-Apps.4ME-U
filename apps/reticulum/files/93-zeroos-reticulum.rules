@@ -1,9 +1,23 @@
-// Reticulum (README.md): the Reticulum app (ZeroShell, as pi) starts, stops
+// Reticulum (README.md): the Reticulum app (ZeroShell, as the UI user) starts, stops
 // and restarts zeroos-reticulum, and stops Mesh's meshtasticd when the Cap
-// LoRa-1262 moves to Reticulum. Installed with the Reticulum app.
+// LoRa-1262 moves to Reticulum. Close App in the Alt + Tab strip stops it
+// the same way. Installed with the Reticulum app.
+// The UI user is uid 1000: "pi", or the name it was given in Raspberry Pi
+// Imager's settings (which renames pi). Looked up once, when first needed.
+var zeroosReticulumUser = "";
 polkit.addRule(function(action, subject) {
-    if (subject.user != "pi" || action.id != "org.freedesktop.systemd1.manage-units") return;
+    if (action.id != "org.freedesktop.systemd1.manage-units") return;
     var unit = action.lookup("unit"), verb = action.lookup("verb");
+    if (unit != "zeroos-reticulum.service" && unit != "meshtasticd.service") return;
+    var user = zeroosReticulumUser;
+    if (!user) {
+        try {
+            user = zeroosReticulumUser = polkit.spawn(["/usr/bin/id", "-nu", "1000"]).trim();
+        } catch (e) {
+            user = "pi";
+        }
+    }
+    if (subject.user != user) return;
     if (unit == "zeroos-reticulum.service" && ["start", "stop", "restart"].indexOf(verb) >= 0) {
         return polkit.Result.YES;
     }

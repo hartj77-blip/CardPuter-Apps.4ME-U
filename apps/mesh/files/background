@@ -1,0 +1,6 @@
+# ZeroOS: this app works in the background (ZeroShell's ui/background.h).
+# While meshtasticd runs, the status bar shows Mesh's icon, and Close App (Del
+# in the Alt + Tab strip) stops it; zeroos-meshd and Allow phones stop with it
+# (PartOf=, BindsTo=). ZeroShell 0.9.15 or newer then counts Mesh as off, so it
+# doesn't start again at boot.
+meshtasticd.service

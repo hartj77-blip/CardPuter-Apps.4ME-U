@@ -258,7 +258,8 @@ private:
         n_ = 5;   // look at the result soon
     }
 
-    // Directions as text on or off: zeroos-car2-voice.service follows the file.
+    // Directions as text on or off: zeroos-car2-voice.service follows the
+    // file. It runs only while they are on: started here, it ends by itself.
     void directions_toggle(int i) {
         directions_ = !directions_;
         std::string dir = home_dir() + "/.config";
@@ -266,6 +267,7 @@ private:
         mkdir((dir + "/zeroos").c_str(), 0755);
         std::ofstream(directions_path()) << (directions_ ? "on" : "off") << "\n";
         if (!directions_) direction_.clear();
+        else car2_phone::run("systemctl start --no-block zeroos-car2-voice.service");
         shell_toast(directions_ ? "Directions on: they show at the top" : "Directions off");
         rebuild(i);
     }

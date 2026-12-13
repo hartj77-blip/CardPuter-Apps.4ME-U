@@ -39,9 +39,10 @@ apps build on.
 ## A look at the apps
 
 Twenty-seven of the 34, as they look on the Cardputer's 320 x 170 screen. Click one for its guide, or
-[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). Maps and
-Libretro were taken on a real Cardputer Zero. The rest were taken in that browser simulator, so the
-hardware (battery, Wi-Fi, sensors, the server and network numbers) is made up. [The apps](#the-apps) lists every one.
+[try them all in your browser](https://hartj77-blip.github.io/emu-cardputer-os.4me-u/). Maps,
+Libretro, Jellyfin, DigiCam and Media were taken on a real Cardputer Zero. The rest were taken in
+that browser simulator, so the hardware (battery, Wi-Fi, sensors, the server and network numbers) is
+made up. [The apps](#the-apps) lists every one.
 
 <table>
 <tr>

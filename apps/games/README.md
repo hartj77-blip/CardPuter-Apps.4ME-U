@@ -76,6 +76,8 @@ save** in the menu (**D**) deletes the focused game's battery save and save stat
 Once a console has covers, its list of games is narrower and the focused game's box art shows on
 the right. A game without one shows its name there instead.
 
+<img src="../../docs/screens/games.png" width="480" alt="A console's list of games with the box art of the focused game beside it">
+
 Covers live in `~/Games/covers/<console>/` (the folder names from the table above), named like the
 game file without its extension: `Metroid Fusion (USA).png` for `Metroid Fusion (USA).gba`. PNG
 or JPEG (`.png`, `.jpg`, `.jpeg`), any size up to 4096 x 4096; it's shrunk to fit and keeps its shape.
@@ -106,6 +108,9 @@ uses a core it knows for a console (see the table above). A copy in `~/Games/cor
 before the system one.
 
 ## Playing
+
+<img src="../../docs/screens/games-running.png" width="480" alt="A game running full screen, with a note that it carried on where you left off">
+<img src="../../docs/screens/games-menu.png" width="480" alt="The menu over a running game: Resume, Save state, Load state, Swap players 1 and 2, Play on TV">
 
 | Key | |
 | --- | --- |

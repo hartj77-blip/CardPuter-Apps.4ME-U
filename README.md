@@ -1,7 +1,7 @@
-# CardPuter-Apps.4ME-U
+# Apps for the M5Stack Cardputer Zero (ZeroOS)
 
-The apps for [ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U), the operating system
-for the M5Stack Cardputer Zero.
+The apps for [ZeroOS](https://github.com/hartj77-blip/CardPuter-OS.4ME-U), the open-source Linux
+operating system for the M5Stack Cardputer Zero (also written CardputerZero).
 
 ZeroOS itself ships with just three apps: **Apps**, **Settings** (which includes Wi-Fi,
 Bluetooth, and Battery & power) and **Update**. That's

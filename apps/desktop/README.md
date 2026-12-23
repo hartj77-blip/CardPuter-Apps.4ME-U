@@ -67,7 +67,7 @@ bottom. Keys type on the remote computer. The pointer is moved from the keyboard
 | C, A, S, W | Hold Ctrl, Alt, Shift or Win (Cmd on a Mac) for the next key; they add up (Esc C, Esc A, then T) |
 | D | Ctrl+Alt+Del |
 | F, then 1-9, 0, -, = | F1 to F12 |
-| G | Type a backtick (the Cardputer's ` key is Esc) |
+| G | Type a backtick. On a USB or Bluetooth keyboard the ` key is Esc; on the built-in one Sym + W types it too, with ZeroOS 0.9.17 or newer |
 | Tab | Shift+Tab |
 
 In **mouse mode**:

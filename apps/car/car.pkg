@@ -4,14 +4,15 @@
 # Cardputer. prepare.sh builds iPod mode's driver and client into $WORK/ipod.
 NAME="Car"
 SUMMARY="Music for a car stereo over USB (your files, or what plays now, as a stick or as an iPod), Bluetooth audio with the car's buttons, your phone's music to the aux"
-APP_VERSION="1.5.3"
+APP_VERSION="1.5.4"
 # lame and pw-record (pipewire-bin): USB live sound's encoder and its input.
 # aplay (alsa-utils): iPod mode's player.
 DEPENDS="mtools, dosfstools, fdisk, lame, pipewire-bin, alsa-utils"
 NEEDS="mtools, lame"
 # The stick service first: stopping it takes iPod mode's driver out too.
 STOP_ON_REMOVE="zeroos-usb-stick.service zeroos-car-live.service zeroos-car-ipod.service"
-# Wi-Fi off while a phone's music plays (README.md).
+# Wi-Fi off while a phone's music plays (README.md), only while a phone is
+# connected.
 ENABLE="zeroos-car-wifi.service"
 # BlueALSA (from the base image) takes a phone's music before PipeWire can,
 # then can't play it ("Host is down"): turned off at install (README.md).
@@ -41,6 +42,11 @@ payload() {
     install -m 0644 "$ipod"/licenses/* "$D/usr/share/doc/zeroos-app-car/licenses/"
     install -D -m 0755 "$F/zeroos-car-wifi" "$D/usr/lib/zeroos/car-wifi"
     install -D -m 0644 "$F/zeroos-car-wifi.service" "$D/etc/systemd/system/zeroos-car-wifi.service"
+    # Started when a Bluetooth connection opens.
+    install -D -m 0644 "$F/90-zeroos-car-wifi.rules" "$D/etc/udev/rules.d/90-zeroos-car-wifi.rules"
+    # Works in the background: the status bar icon, and Close App stops it.
+    install -D -m 0644 "$F/91-zeroos-car.rules" "$D/etc/polkit-1/rules.d/91-zeroos-car.rules"
+    install -D -m 0644 "$F/background" "$D/usr/lib/zeroos/background/car"
     # uinput: BlueZ turns the car's play/skip buttons into key presses with it.
     install -d "$D/etc/modules-load.d"
     printf 'uinput\nlibcomposite\n' > "$D/etc/modules-load.d/zeroos-car.conf"

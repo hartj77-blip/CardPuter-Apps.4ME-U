@@ -6,6 +6,9 @@
 Description=ZeroOS: Mesh radio daemon
 After=meshtasticd.service
 PartOf=meshtasticd.service
+# Not without it either: with no Cap LoRa-1262 meshtasticd exits, and after
+# five starts systemd gives up. PartOf= alone left this running with no radio.
+BindsTo=meshtasticd.service
 
 [Service]
 # The person using the Cardputer: the history is theirs, in their home.

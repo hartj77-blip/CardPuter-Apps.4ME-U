@@ -1,18 +1,20 @@
 # Wi-Fi off while a phone's music plays and Wi-Fi isn't connected (Car's
-# README.md, "Wi-Fi and Bluetooth"). Runs only while Bluetooth is on: no
-# phone can play music without it.
+# README.md, "Wi-Fi and Bluetooth"). Runs only while a phone is connected:
+# udev starts it when a Bluetooth connection opens
+# (90-zeroos-car-wifi.rules), and it ends by itself when no phone is left.
 [Unit]
 Description=ZeroOS Car: Wi-Fi off while a phone's music plays, unless connected
 After=bluetooth.service NetworkManager.service
-# Started with bluetoothd (ZeroOS runs it only while Bluetooth is on) and
-# stopped with it, which puts Wi-Fi back (ExecStopPost). PartOf, not BindsTo:
-# starting this never starts Bluetooth.
+# Stopped with bluetoothd, which puts Wi-Fi back (ExecStopPost). PartOf, not
+# BindsTo: starting this never starts Bluetooth.
 PartOf=bluetooth.service
 
 [Service]
 # Not at boot, nor at install, while Bluetooth is off (an older version was
 # wanted by multi-user.target, and that link may still be there).
 ExecCondition=/bin/systemctl -q is-active bluetooth.service
+# Nor with nothing connected, nor after "systemctl disable".
+ExecCondition=/usr/lib/zeroos/car-wifi wanted
 ExecStart=/usr/lib/zeroos/car-wifi run
 ExecStopPost=/usr/lib/zeroos/car-wifi restore
 Restart=on-failure
@@ -20,4 +22,6 @@ RestartSec=10
 Nice=10
 
 [Install]
+# Enabled means "may run" (ExecCondition); this also catches a connection
+# that was open before bluetoothd (re)started.
 WantedBy=bluetooth.service

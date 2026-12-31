@@ -1,0 +1,6 @@
+# ZeroOS: this app works in the background (ZeroShell's ui/background.h).
+# While Directions as text is on, or a phone is connected (the Wi-Fi watcher),
+# the status bar shows Car v2's icon. ZeroOS 0.9.17 and older only look at the
+# first unit. Close App (Del in the Alt + Tab strip) stops both, then runs
+# car2.off. The USB modes aren't listed: Car v2 turns those on and off.
+zeroos-car2-voice.service zeroos-car2-wifi.service

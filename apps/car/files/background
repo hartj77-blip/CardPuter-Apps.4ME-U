@@ -1,0 +1,5 @@
+# ZeroOS: this app works in the background (ZeroShell's ui/background.h).
+# While a phone is connected the Wi-Fi watcher runs and the status bar shows
+# Car's icon; Close App (Del in the Alt + Tab strip) stops it until a phone
+# connects again. The USB modes aren't listed: Car turns those on and off.
+zeroos-car-wifi.service

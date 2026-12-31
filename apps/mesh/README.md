@@ -46,6 +46,10 @@ status bar while it runs, and it comes back on by itself after a reboot. To stop
 after a reboot too, until you turn it on again (since Mesh 2.1.4, with ZeroOS 0.9.16 or newer;
 before, Close App only closed the screen).
 
+With no radio found, Mesh stops trying after five starts and nothing of it keeps running (since
+Mesh 2.1.5; before, `zeroos-meshd` stayed). It tries again at the next boot, or when you turn the
+mesh on.
+
 ### Chats
 
 The channels come first, then the people you've written to, newest first. A row says what was said
@@ -200,7 +204,8 @@ phone**, or **Open on monitor**.
   goes to every client; a message one client sends is shown to the others. It writes every message,
   and what became of each one you sent, to the history file. With **Share my position** on it reads
   gpsd and gives the radio your position every two minutes (sooner after moving 100 m). It runs as
-  you (`files/zeroos-meshd.service`, `User=1000`), starts with meshtasticd and stops with it.
+  you (`files/zeroos-meshd.service`, `User=1000`), starts with meshtasticd and stops with it, also when
+  meshtasticd gives up because there is no radio (`BindsTo=`).
 - **The app** (`mesh.cpp`, `chats.cpp`, `nodes.cpp`, `radio.cpp`) is a client like any other: it
   connects to port 4403, reads the history as it grows, and never blocks the screen.
 - **The protocol** (`core/proto.cpp`, `core/pb.h`) is hand-written: Meshtastic's protobuf messages

@@ -10,6 +10,11 @@
 # phone has gone, Wi-Fi comes back on. If you turn Wi-Fi on yourself while
 # the music plays, it stays on until the music stops.
 #
+# Runs only while a phone is connected: udev starts it when a Bluetooth
+# connection opens (90-zeroos-car-wifi.rules), and it ends about a minute
+# after the last phone has gone (or a minute in, if what connected
+# was a keyboard or a speaker).
+#
 # Runs as root (zeroos-car-wifi.service). "zeroos-car-wifi once" does one
 # check, for tests. State lives in $STATE (the marker survives a restart, so
 # Wi-Fi this turned off comes back on after one).
@@ -19,8 +24,11 @@ OFF=$STATE/wifi-off        # we turned Wi-Fi off
 KEEP=$STATE/wifi-keep      # you turned it back on: leave it until the music stops
 QUIET=$STATE/quiet         # checks in a row without the phone playing
 GRACE=${ZEROOS_CAR_WIFI_GRACE:-6}   # x 5 s: pauses between songs don't count
-INTERVAL=5
-RFKILL=${ZEROOS_CAR_WIFI_RFKILL:-/sys/class/rfkill}   # the tests' made-up one
+INTERVAL=${ZEROOS_CAR_WIFI_INTERVAL:-5}
+IDLE=${ZEROOS_CAR_WIFI_IDLE:-12}    # x 5 s without a phone: end. More than $GRACE
+RFKILL=${ZEROOS_CAR_WIFI_RFKILL:-/sys/class/rfkill}   # the tests' made-up ones
+BT=${ZEROOS_CAR_WIFI_BT:-/sys/class/bluetooth}
+phone=0                    # the last check saw a phone's player
 
 # Bluetooth is switched on (what "rfkill list bluetooth" calls not soft
 # blocked). Read from /sys: no program is started to find out.
@@ -31,15 +39,36 @@ bt_on() {
     return 1
 }
 
+# The open Bluetooth connections (hci0:11 ...), from /sys; "" for none.
+links() {
+    set -- "$BT"/hci*:*
+    [ -e "$1" ] && echo "$*"
+}
+
+# Is this device a phone (it sends music)?
+is_phone() { bluetoothctl info "$1" 2>/dev/null | grep -qE 'Audio Source +\(0000110a|Icon: phone'; }
+
+# A phone is connected, playing or not. Its player usually says so already.
+phone_connected() {
+    [ "$phone" = 1 ] && return 0
+    bt_on && [ -n "$(links)" ] || return 1
+    for a in $(bluetoothctl devices Connected 2>/dev/null | sed -nE 's/^Device ([0-9A-Fa-f:]{17}).*/\1/p'); do
+        is_phone "$a" && return 0
+    done
+    return 1
+}
+
 # A phone (it sends music) whose player says "playing". With Bluetooth off
 # there is none, and BlueZ isn't asked: ZeroOS stops bluetoothd while
 # Bluetooth is off, and a question over D-Bus would start it again every 5 s.
 phone_playing() {
-    bt_on || return 1
+    phone=0
+    bt_on && [ -n "$(links)" ] || return 1
     for p in $(busctl --list tree org.bluez 2>/dev/null |
                grep -E '^/org/bluez/hci[0-9]+/dev(_[0-9A-Fa-f]{2}){6}/player[0-9]+$'); do
         a=$(echo "$p" | sed -E 's|.*/dev_([0-9A-Fa-f_]{17})/.*|\1|' | tr _ :)
-        bluetoothctl info "$a" 2>/dev/null | grep -qE 'Audio Source +\(0000110a|Icon: phone' || continue
+        is_phone "$a" || continue
+        phone=1
         busctl get-property org.bluez "$p" org.bluez.MediaPlayer1 Status 2>/dev/null | grep -q '"playing"' && return 0
     done
     return 1
@@ -75,13 +104,30 @@ check() {
     if [ "$n" -ge "$GRACE" ]; then restore; else echo "$n" > "$QUIET"; fi
 }
 
+# Whether to start at all (the service's ExecCondition): something is
+# connected, and nobody switched this off with "systemctl disable" (udev
+# would start it all the same).
+wanted() { [ -n "$(links)" ] && systemctl -q is-enabled zeroos-car-wifi.service 2>/dev/null; }
+
 mkdir -p "$STATE"
 case "${1:-run}" in
     once) check ;;
     restore) restore ;;
+    wanted) wanted ;;
     run)
         # After a restart (or a crash) with Wi-Fi off because of us: back on.
         restore
-        while :; do check; sleep "$INTERVAL"; done ;;
-    *) echo "usage: zeroos-car-wifi [run|once|restore]" >&2; exit 2 ;;
+        idle=0
+        last=$(links)
+        while :; do
+            check
+            now=$(links)
+            if [ "$now" != "$last" ] || phone_connected; then idle=0; else idle=$((idle + 1)); fi
+            last=$now
+            # Looked at once more: a phone that connects just now finds this
+            # still running, and nothing would start it again.
+            if [ "$idle" -ge "$IDLE" ] && [ "$(links)" = "$last" ]; then exit 0; fi
+            sleep "$INTERVAL"
+        done ;;
+    *) echo "usage: zeroos-car-wifi [run|once|restore|wanted]" >&2; exit 2 ;;
 esac

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Close App in ZeroShell's Alt + Tab strip runs this (as the UI user) after
+# stopping the services: closed means Directions as text is off, as when you
+# turn it off in Car v2, so it doesn't start again at boot.
+f=$HOME/.config/zeroos/car2-directions
+[ ! -e "$f" ] || echo off > "$f"

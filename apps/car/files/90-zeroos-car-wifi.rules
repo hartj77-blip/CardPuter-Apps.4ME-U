@@ -1,0 +1,4 @@
+# Car (README.md, "Wi-Fi and Bluetooth"): when a Bluetooth connection opens
+# (the kernel adds hci0:<number>), start the watcher that turns Wi-Fi off
+# while a phone's music plays. It ends by itself if it wasn't a phone.
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci*:*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="zeroos-car-wifi.service"

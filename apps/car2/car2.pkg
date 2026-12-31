@@ -6,7 +6,7 @@
 # mode's driver and client into $WORK/ipod.
 NAME="Car v2"
 SUMMARY="Car with spoken directions as text (from Waze or Google Maps on your phone), on the Cardputer and the car's screen; without USB live sound"
-APP_VERSION="2.0.3"
+APP_VERSION="2.0.4"
 # pw-record (pipewire-bin): iPod mode's sound and what Directions as text
 # listens to. aplay (alsa-utils): iPod mode's player. libatomic1: the
 # speech recognizer's library needs it.
@@ -14,8 +14,8 @@ DEPENDS="mtools, dosfstools, fdisk, pipewire-bin, alsa-utils, libatomic1"
 NEEDS="mtools, pipewire-bin"
 # The stick service first: stopping it takes iPod mode's driver out too.
 STOP_ON_REMOVE="zeroos-car2-usb.service zeroos-car2-ipod.service"
-# Wi-Fi off while a phone's music plays (README.md), only while Bluetooth is
-# on; Directions as text, only while it is switched on in Car v2.
+# Wi-Fi off while a phone's music plays (README.md), only while a phone is
+# connected; Directions as text, only while it is switched on in Car v2.
 ENABLE="zeroos-car2-wifi.service zeroos-car2-voice.service"
 # BlueALSA (from the base image) takes a phone's music before PipeWire can,
 # then can't play it ("Host is down"): turned off at install (README.md).
@@ -53,6 +53,11 @@ payload() {
     install -m 0644 "$ipod"/licenses/* "$D/usr/share/doc/zeroos-app-car2/licenses/"
     install -D -m 0755 "$F/zeroos-car2-wifi" "$D/usr/lib/zeroos/car2-wifi"
     install -D -m 0644 "$F/zeroos-car2-wifi.service" "$D/etc/systemd/system/zeroos-car2-wifi.service"
+    # Started when a Bluetooth connection opens.
+    install -D -m 0644 "$F/90-zeroos-car2-wifi.rules" "$D/etc/udev/rules.d/90-zeroos-car2-wifi.rules"
+    # Works in the background: the status bar icon, and Close App stops it.
+    install -D -m 0644 "$F/background" "$D/usr/lib/zeroos/background/car2"
+    install -D -m 0755 "$F/car2.off" "$D/usr/lib/zeroos/background/car2.off"
     # uinput: BlueZ turns the car's play/skip buttons into key presses with it.
     install -d "$D/etc/modules-load.d"
     printf 'uinput\nlibcomposite\n' > "$D/etc/modules-load.d/zeroos-car2.conf"
